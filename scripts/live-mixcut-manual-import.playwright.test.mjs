@@ -1,6 +1,7 @@
 // Run after npm run build. Only the public UI/HTTP seams agreed in the extraction spec are used.
 // No app routes are mocked; real SQLite, uploads, probing, thumbnails and media serving run.
 import { skipFirstPreviewProxyPrompt, closeSavedMaterialDetails } from './live-mixcut-material-dialogs.playwright.mjs';
+import { desktopImportEnv, installDesktopImportBridge } from './live-mixcut-desktop-bridge.playwright.mjs';
 import assert from 'node:assert/strict';
 import { packagedChromium, stopTestServer } from './live-mixcut-playwright-runtime.mjs';
 import { spawn, spawnSync } from 'node:child_process';
@@ -30,7 +31,7 @@ const checks = [];
 async function start() {
   server = spawn(process.execPath, ['server.js'], {
     cwd: path.join(buildRoot, '.next/standalone'),
-    env: { ...process.env, LIVE_MIXCUT_DATA_ROOT: root, CREATIVE_STUDIO_DATA_ROOT: root,
+    env: { ...process.env, ...desktopImportEnv(), LIVE_MIXCUT_DATA_ROOT: root, CREATIVE_STUDIO_DATA_ROOT: root,
       NEXT_TELEMETRY_DISABLED: '1', HOSTNAME: '127.0.0.1', PORT: String(port) },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -93,17 +94,19 @@ try {
   const q = `?projectId=${projectId}`;
   const providers = await json('/api/providers/script');
   assert(providers.every(provider => !provider.configured), '人工导入不以前置模型配置为条件');
-  await expect(page.getByLabel('选择实拍视频', { exact: true })).toBeEnabled();
+  const bridge = await installDesktopImportBridge(page, origin);
+  await page.reload({ waitUntil: 'networkidle' });
   const tools = page.locator('details').filter({ has: page.locator('summary', { hasText: '导入与分析 ·' }) }).first();
   const openTools = async () => {
     if (!await tools.evaluate(element => element.open)) await tools.locator('summary').first().click();
   };
   await openTools();
   await skipFirstPreviewProxyPrompt(page);
-  await page.getByLabel('选择实拍视频', { exact: true }).setInputFiles(videoPath);
+  await bridge.expectNativePicker();
+  await bridge.chooseFiles([videoPath]);
   await expect.poll(async () => (await json(`${base}/formula/materials${q}`)).bindings.length).toBe(1);
   await openTools();
-  await expect(page.getByText('本次导入 1 个，已存在 0 个，未完成 0 个。', { exact: true })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText('本次登记 1 个原片，已存在 0 个，失败 0 个。', { exact: true })).toBeVisible({ timeout: 30_000 });
   const materials = await json(`${base}/formula/materials${q}`);
   assert.equal(materials.bindings.length, 1);
   assert.equal(materials.bindings[0].logicalCode, 'G1');
@@ -118,7 +121,7 @@ try {
   await video.evaluate(element => { element.muted = true; return element.play(); });
   await expect.poll(() => video.evaluate(element => element.currentTime)).toBeGreaterThan(0.1);
   await video.evaluate(element => element.pause());
-  checks.push('真实界面上传/探测/缩略图/视频播放');
+  checks.push('真实界面原路径登记/探测/缩略图/视频播放');
 
   await page.getByRole('button', { name: '片段／说明', exact: true }).click();
   await page.getByLabel('素材内容说明', { exact: true }).fill('人工确认的测试展示画面。');
@@ -130,8 +133,8 @@ try {
   await expect(page.getByTestId('material-preview-panel').getByText('人工确认的测试展示画面。', { exact: true })).toBeVisible({ timeout: 30_000 });
   await page.screenshot({ path: path.join(evidence, 'material-preview.png'), fullPage: true });
   await openTools();
-  await page.getByLabel('选择实拍视频', { exact: true }).setInputFiles({ name: 'G2_损坏.mp4', mimeType: 'video/mp4', buffer: Buffer.from('invalid media') });
-  await expect(page.getByText(/本次导入 0 个，已存在 0 个，未完成 1 个/)).toBeVisible();
+  await bridge.chooseFiles([{ name: 'G2_损坏.mp4', buffer: Buffer.alloc(0) }]);
+  await expect(page.getByText('本次登记 0 个原片，已存在 0 个，失败 1 个。', { exact: true })).toBeVisible();
   assert.equal((await json(`${base}/formula/materials${q}`)).bindings.length, 1, '坏媒体不能生成成功绑定');
   checks.push('人工素材说明保存；坏媒体错误可见且无成功记录');
 
@@ -213,6 +216,7 @@ try {
   await expect(page.getByRole('checkbox', { name: '选择脚本 2', exact: true })).not.toBeChecked();
   await expect(page.getByText('人工修订后保留的文案。', { exact: true }).first()).toBeVisible();
   assert.deepEqual(aiStarts, [], '上传、编辑、刷新和重启不发起 AI');
+  bridge.cleanup();
   assert.deepEqual(errors, [], '真实界面没有未处理异常');
   checks.push('刷新及生产服务重启后说明/脚本/选择/份数回读；无 AI 启动');
   await page.screenshot({ path: path.join(evidence, 'restarted-inputs.png'), fullPage: true });

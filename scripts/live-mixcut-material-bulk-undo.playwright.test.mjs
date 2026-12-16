@@ -1,6 +1,7 @@
 // 生产构建 + 临时数据根 + 真实 SQLite/媒体 + 公开 API/浏览器界面。
 // 失败与跨窗口竞争在公开批量/单条 PATCH 边界注入，数据库仍是真实事务。
 import { skipFirstPreviewProxyPrompt } from './live-mixcut-material-dialogs.playwright.mjs';
+import { desktopImportEnv, installDesktopImportBridge } from './live-mixcut-desktop-bridge.playwright.mjs';
 import assert from 'node:assert/strict';
 import { packagedChromium, stopTestServer } from './live-mixcut-playwright-runtime.mjs';
 import fs from 'node:fs';
@@ -26,13 +27,13 @@ let server;
 let browser;
 let page;
 let logs = '';
+let bridge;
 
 async function start() {
   server = spawn(process.execPath, ['server.js'], {
     cwd: path.join(buildRoot, '.next/standalone'),
     env: {
-      ...process.env,
-      LIVE_MIXCUT_DATA_ROOT: root,
+      ...process.env, ...desktopImportEnv(), LIVE_MIXCUT_DATA_ROOT: root,
       CREATIVE_STUDIO_DATA_ROOT: root,
       HOSTNAME: '127.0.0.1',
       PORT: String(port),
@@ -96,6 +97,8 @@ try {
   const pageErrors = [];
   page.on('pageerror', error => pageErrors.push(error.message));
   await page.goto(origin, { waitUntil: 'networkidle' });
+  bridge = await installDesktopImportBridge(page, origin);
+  await page.reload({ waitUntil: 'networkidle' });
   await page.getByTestId('new-live-mixcut-store').selectOption('K店');
   await page.getByTestId('new-live-mixcut-product-code').fill('BULK08');
   await page.getByTestId('new-live-mixcut-editor').fill('批量撤销验收');
@@ -121,9 +124,9 @@ try {
   };
   const foldersOf = async part => (await itemNamed(part)).folders;
 
-  await expect(page.getByLabel('选择实拍视频', { exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: '选择视频', exact: true })).toBeEnabled();
   await skipFirstPreviewProxyPrompt(page);
-  await page.getByLabel('选择实拍视频', { exact: true }).setInputFiles(files);
+  await bridge.chooseFiles(files);
   await expect.poll(async () => (await view()).items.length, { timeout: 20_000 }).toBe(5);
 
   await setFolders('G1_钩子', ['hook_opening']);
@@ -297,6 +300,7 @@ try {
   throw error;
 } finally {
   if (browser) await browser.close().catch(() => {});
+  bridge?.cleanup();
   await stop().catch(() => {});
   fs.rmSync(root, { recursive: true, force: true });
 }

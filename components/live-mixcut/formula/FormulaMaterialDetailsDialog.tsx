@@ -520,7 +520,7 @@ export default function FormulaMaterialDetailsDialog({
           {proxyState && !proxyState.originalOnline && proxyState.proxyReadable && <p role="status"
             data-testid="material-proxy-offline-original"
             className="rounded-lg border border-warn/30 bg-warn/5 p-3 text-xs leading-5 text-warn">
-            正在使用代理 · 原片离线。仍可预览、拖动和保存；使用这条素材正式生成前需要重新链接原片。
+            正在使用代理 · 原片离线。仍可预览、拖动和保存；使用这条素材正式生成前需要恢复原片，原路径登记的原片可在素材库重新定位。
           </p>}
           {proxyState && !proxyState.originalOnline && !proxyState.proxyReadable && <p role="status"
             data-testid="material-proxy-unavailable"

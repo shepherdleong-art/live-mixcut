@@ -28,6 +28,19 @@ export function verifyFormulaCandidateCached(db: Database.Database, projectId: s
   const cache = cacheFor(db);
   const cacheKey = key(projectId, assetId, contentFingerprint, options.fast === true);
   const existing = cache.get(cacheKey);
+  if (existing && options.fast) {
+    return existing.then(candidate => {
+      if (!candidate) return null;
+      try {
+        recheckFormulaCandidate(db, projectId, candidate);
+        return candidate;
+      } catch {
+        // 重新链接仍可保留素材身份。用本次请求的来源重验，不让旧路径挡住首次重试。
+        if (cache.get(cacheKey) === existing) cache.delete(cacheKey);
+        return verifyFormulaCandidateCached(db, projectId, assetId, contentFingerprint, sources, signal, options);
+      }
+    });
+  }
   if (existing) return existing;
   const pending = verifyFormulaCandidate(db, projectId, assetId, contentFingerprint, sources, signal, options)
     .then(candidate => {

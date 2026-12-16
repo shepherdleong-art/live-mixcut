@@ -111,7 +111,7 @@ export function saveFormulaSourceSpeechCache(db: Database.Database, projectId: s
     (id,projectId,contentFingerprint,serviceIdentityJson,mediaDurationUs,status,transcriptJson,createdAt)
     VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(projectId, contentFingerprint, serviceIdentityJson) DO NOTHING`)
     .run(randomUUID(), projectId, input.contentFingerprint, input.serviceIdentityJson, result.mediaDurationUs,
-      result.status, JSON.stringify(transcript), new Date().toISOString());
+      result.status, JSON.stringify({ ...transcript, analysisEvidence: result.analysisEvidence }), new Date().toISOString());
   return readFormulaSourceSpeechCache(db, projectId, input.contentFingerprint, input.serviceIdentityJson);
 }
 

@@ -246,6 +246,7 @@ export async function createProductionFixture(options = {}) {
     draft = await request(`${base}/formula/imports${q}`, { action: 'ai', sessionId: draft.id, expectedRevision: inputs.revision,
       expectedDraftRevision: draft.draftRevision, providerId: provider.id }, 'PATCH');
     assert.equal(draft.extraction.state, 'completed');
+    options.beforeConfirmScripts?.({ project, draft });
     await request(`${base}/formula/imports${q}`, { sessionId: draft.id, expectedRevision: inputs.revision,
       expectedDraftRevision: draft.draftRevision, excludedKeys: [] }, 'PUT');
     let notes = await request(`${base}/formula/material-notes${q}`);

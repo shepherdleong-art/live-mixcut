@@ -4,6 +4,8 @@ import path from 'node:path';
 import type Database from 'better-sqlite3';
 import { dataRoot } from '../../data-root.ts';
 import { runFfmpeg } from '../../ffmpeg.ts';
+import { processLifecycle } from '../../process-lifecycle.ts';
+import { waitWithSignal } from '../../wait-with-signal.ts';
 import { assertNoStorageSymlink } from '../../media-core/storage-path.ts';
 import { projectAssetFileIdentity } from '../project-asset-media.ts';
 import { BatchDomainError } from '../errors.ts';
@@ -104,6 +106,7 @@ export async function resolveFormulaPreviewVoiceTrack(input: {
   expectedHash?: string | null;
   now?: () => number;
 }): Promise<FormulaPreviewVoiceTrack> {
+  input.signal.throwIfAborted();
   const now = input.now ?? Date.now;
   const arrangement = arrangementForOutput(input.db, input.projectId, input.batchId, input.planId, input.outputVersionId);
   const identity = previewTrackIdentity(arrangement);
@@ -119,15 +122,19 @@ export async function resolveFormulaPreviewVoiceTrack(input: {
   const startedAt = now();
   let job = jobs.get(target);
   if (!job) {
+    // Range requests share one cache entry. Only process shutdown cancels its generation.
+    const controller = new AbortController();
+    const signal = controller.signal;
+    processLifecycle.requestControllers.add(controller);
     job = (async () => {
       const clipPaths = new Map<string, string>();
       for (const clip of identity.clips) {
-        input.signal.throwIfAborted();
+        signal.throwIfAborted();
         if (clipPaths.has(clip.mediaId)) continue;
         const media = await resolveFormulaPreviewMedia(
           input.db, input.projectId, input.batchId, input.planId,
           identity.basis.selectionStageId, identity.basis.timelineStageId,
-          'audio', clip.mediaId, input.signal,
+          'audio', clip.mediaId, signal,
           { outputVersionId: input.outputVersionId, sourceFingerprint: '' },
         );
         clipPaths.set(clip.mediaId, media.absolutePath);
@@ -140,17 +147,20 @@ export async function resolveFormulaPreviewVoiceTrack(input: {
           clips: identity.clips,
           clipPaths,
           outputPath: temporary,
-        }), { signal: input.signal, timeoutMs: 120_000 });
-        input.signal.throwIfAborted();
+        }), { signal, timeoutMs: 120_000 });
+        signal.throwIfAborted();
         await fs.promises.rename(temporary, target);
       } finally {
         await fs.promises.unlink(temporary).catch(() => undefined);
       }
-    })().finally(() => jobs.delete(target));
+    })().finally(() => {
+      processLifecycle.requestControllers.delete(controller);
+      jobs.delete(target);
+    });
     jobs.set(target, job);
   }
   try {
-    await job;
+    await waitWithSignal(job, input.signal);
   } catch (error) {
     if (input.signal.aborted) input.signal.throwIfAborted();
     throw new BatchDomainError('conflict',

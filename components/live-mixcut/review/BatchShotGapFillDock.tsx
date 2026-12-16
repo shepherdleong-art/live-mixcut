@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useReviewImport } from './useReviewImport';
 import type { BatchOutputClipEditView } from '@/lib/live-mixcut/output-arrangement';
 import type { FormulaShotGap } from '@/lib/live-mixcut/formula/shot-gaps';
 import { formulaShotGapFillRequestKey } from '@/lib/live-mixcut/formula/shot-gap-keys';
@@ -33,14 +34,15 @@ export interface BatchShotGapFillDockProps {
 
 /**
  * 句级缺口的补镜面板：从素材库选一份可用原片（含推荐之外的项目素材）、调入出点、
- * 应用到本句。素材库确实缺所需画面时，可以在这里直接导入新原片；导入只登记项目
+ * 应用到本句。桌面端素材库确实缺所需画面时，可经原生选择器登记原片；导入只登记项目
  * 素材和来源（冻结批次也允许），不重排其他镜头、不改生成请求。缺口时长就是这一句
  * 人声需要的画面长度，取窗等长放进缺口；声音沿用这一句已生成的配音（静音画面），
  * 保留原声的替换由服务端按完整台词核验。
  */
 export default function BatchShotGapFillDock({ projectId, batchId, view, gap, initialAssetId, onPlayFrom, onApply, onAssetImported, onClose }: BatchShotGapFillDockProps) {
+  const { desktop, importing, importError, importNotice, setImportNotice, choose } =
+    useReviewImport(batchId, view.planId);
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const available = useMemo(() => view.poolAssets.filter(asset => !asset.excluded), [view.poolAssets]);
   const suggested = view.gapSuggestions?.[gap.gapId];
   const [assetId, setAssetId] = useState<string>(initialAssetId ?? suggested?.assetId ?? available[0]?.assetId ?? '');
@@ -48,9 +50,6 @@ export default function BatchShotGapFillDock({ projectId, batchId, view, gap, in
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [saving, setSaving] = useState(false);
-  const [importing, setImporting] = useState(false);
-  const [importError, setImportError] = useState('');
-  const [importNotice, setImportNotice] = useState('');
   // 切换素材时在渲染期同步重置：不把 setState 放进 effect，避免级联渲染。
   const [selectionState, setSelectionState] = useState({ assetId, durationSec: asset?.durationSec ?? 0 });
   if (selectionState.assetId !== assetId) {
@@ -100,54 +99,14 @@ export default function BatchShotGapFillDock({ projectId, batchId, view, gap, in
   };
 
   /**
-   * 导入新原片：走现有浏览器上传（落成项目托管副本）。失败只逐条提示可照做的原因，
-   * 当前草稿、缺口位置、素材选择和取窗都不改；成功后刷新成片视图并选中新原片。
+   * 导入新原片：只经桌面原生选择器登记原路径，不提供浏览器上传降级。失败只提示可照做
+   * 的原因，当前草稿、缺口位置、素材选择和取窗都不改；成功后刷新成片视图并选中新原片。
    */
-  const importAssets = async (files?: FileList | null) => {
-    if (importing || saving || (files && !files.length)) return;
-    const bridge = window.desktopBridge;
-    if (!files && !bridge) { fileInputRef.current?.click(); return; }
-    setImporting(true);
-    setImportError('');
-    setImportNotice('');
-    try {
-      if (!files && bridge) {
-        const result = await bridge.chooseMediaFiles({ batchId, planId: view.planId });
-        if (result.failed.length) setImportError(result.failed.map(item => `${item.name}：${item.message}`).join('；'));
-        if (result.assetIds?.length) {
-          await onAssetImported(result.assetIds);
-          setAssetId(result.assetIds[0]);
-          setImportNotice(`已登记 ${result.assetIds.length} 份原片，可预览并应用到本句。`);
-        }
-        return;
-      }
-      if (!files) return;
-      const formData = new FormData();
-      for (let index = 0; index < files.length; index += 1) formData.append('files', files[index]);
-      const response = await fetch(
-        `/api/live-mixcut/batches/${encodeURIComponent(batchId)}/outputs/${encodeURIComponent(view.planId)}/import-media?projectId=${encodeURIComponent(projectId)}`,
-        { method: 'POST', body: formData },
-      );
-      const data = await response.json().catch(() => ({})) as {
-        assetIds?: string[]; errors?: Array<{ filename: string; message: string }>; message?: string;
-      };
-      if (!response.ok) throw new Error(data.message || `导入失败 (${response.status})`);
-      const importedIds = Array.isArray(data.assetIds) ? data.assetIds : [];
-      if (data.errors?.length) {
-        setImportError(data.errors.map(item => `${item.filename}：${item.message}`).join('；'));
-      }
-      if (importedIds.length) {
-        await onAssetImported(importedIds);
-        setAssetId(importedIds[0]);
-        setImportNotice(`已导入 ${importedIds.length} 份原片，可直接预览并应用到本句。`);
-      }
-    } catch (cause) {
-      setImportError(cause instanceof Error ? cause.message : '原片导入失败，请确认文件可正常读取');
-    } finally {
-      setImporting(false);
-      if (fileInputRef.current) fileInputRef.current.value = '';
-    }
-  };
+  const importAsset = () => choose(async ids => {
+    await onAssetImported(ids);
+    setAssetId(ids[0]);
+    setImportNotice(`已登记 ${ids.length} 份原片，可预览并应用到本句。`);
+  });
 
   const apply = async (startFrame: number): Promise<boolean> => {
     if (!asset || saving) return false;
@@ -216,15 +175,14 @@ export default function BatchShotGapFillDock({ projectId, batchId, view, gap, in
             ))}
           </select>
         </label>
-        <input ref={fileInputRef} type="file" accept=".mp4,.mov,.avi,.webm,video/*" multiple
-          className="hidden" data-testid="shot-gap-import-input"
-          onChange={event => { if (event.target.files?.length) void importAssets(event.target.files); }} />
-        <button type="button" className="btn-secondary h-7 px-2.5 text-xs" data-testid="shot-gap-import"
-          disabled={importing || saving || !view.editable}
-          title="素材库缺所需画面时，导入新原片并立即用于这一句"
-          onClick={() => { void importAssets(); }}>
-          {importing ? '导入中…' : '导入素材'}
-        </button>
+        {desktop && (
+          <button type="button" className="btn-secondary h-7 px-2.5 text-xs" data-testid="shot-gap-import"
+            disabled={importing || saving || !view.editable || !batchId?.trim() || !view.planId?.trim()}
+            title="素材库缺所需画面时，从本机选择原片并立即用于这一句"
+            onClick={() => { void importAsset(); }}>
+            {importing ? '选择中…' : '导入素材'}
+          </button>
+        )}
         <span className="text-ink-tertiary">
           {asset ? `原片 ${durationSec > 0 ? durationSec.toFixed(1) : '?'} 秒` : '请选择一份原片'}
           {asset?.usableInUs != null && asset.usableOutUs != null
@@ -267,7 +225,9 @@ export default function BatchShotGapFillDock({ projectId, batchId, view, gap, in
           </div>
         ) : (
           <div className="flex h-full items-center justify-center p-6 text-center text-xs text-ink-tertiary">
-            素材库还没有可用原片。点上方「导入素材」直接导入新原片（冻结批次也允许），再来补这一句。
+            {desktop
+              ? '素材库还没有可用原片。点上方「导入素材」从本机选择原片（冻结批次也允许），再来补这一句。'
+              : '素材库还没有可用原片；请在桌面端导入实拍视频后再补这一句。'}
           </div>
         )}
       </div>

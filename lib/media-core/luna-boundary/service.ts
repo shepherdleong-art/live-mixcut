@@ -577,6 +577,7 @@ function cacheIdentity(input: {
       parser: LUNA_PARSER_METHOD,
     },
     inputs: {
+      ...(input.prepared.analysisProfile ? { analysisProfile: input.prepared.analysisProfile } : {}),
       speechSha256,
       promptInputsSha256,
       asrEvidenceSha256,

@@ -3,6 +3,7 @@
 // 媒体由 ffmpeg 合成；其中口播音轨由本机中文语音生成，便于本机真实播放核对。
 // 这不是用户真实拍摄素材，也不证明真实模型归类质量或人工观感。
 import { skipFirstPreviewProxyPrompt, closeSavedMaterialDetails } from './live-mixcut-material-dialogs.playwright.mjs';
+import { desktopImportEnv, installDesktopImportBridge } from './live-mixcut-desktop-bridge.playwright.mjs';
 import assert from 'node:assert/strict';
 import { packagedChromium, stopTestServer, lunaBoundaryFixture } from './live-mixcut-playwright-runtime.mjs';
 import { createHash } from 'node:crypto';
@@ -371,12 +372,14 @@ let server;
 let browser;
 let page;
 let logs = '';
+let bridge;
 
 async function start() {
   server = spawn(process.execPath, ['server.js'], {
     cwd: path.join(buildRoot, '.next/standalone'),
     env: {
       ...process.env,
+      ...desktopImportEnv(),
       LIVE_MIXCUT_DATA_ROOT: root,
       CREATIVE_STUDIO_DATA_ROOT: root,
       CREATIVE_STUDIO_LIVE_MIXCUT_ENABLE: '1',
@@ -640,6 +643,7 @@ try {
     executablePath: packagedChromium,
   });
   page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+  bridge = await installDesktopImportBridge(page, origin);
   const pageErrors = [];
   page.on('pageerror', error => pageErrors.push(error.message));
   const writePosts = [];
@@ -666,9 +670,9 @@ try {
 
   await page.goto(`${origin}/live-mixcut/${projectId}`, { waitUntil: 'networkidle' });
   await expect(page.getByTestId('material-browser')).toBeVisible({ timeout: 20_000 });
-  await expect(page.getByLabel('选择实拍视频', { exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: '选择视频', exact: true })).toBeEnabled();
   await skipFirstPreviewProxyPrompt(page);
-  await page.getByLabel('选择实拍视频', { exact: true }).setInputFiles(initialFiles);
+  await bridge.chooseFiles(initialFiles);
   await expect.poll(async () => (await api(`${formulaBase}/material-view${q}`)).items.length, { timeout: 30_000 }).toBe(10);
   await expect.poll(async () => (await api(`${formulaBase}/material-view${q}`)).items.flatMap(item => item.sources).length,
     { timeout: 30_000 }).toBe(initialFiles.length);
@@ -690,7 +694,7 @@ try {
   const openImportTools = async () => {
     await expect(importTools).toBeVisible();
     if (await importTools.getAttribute('open') === null) await importTools.locator('summary').first().click();
-    await expect(importTools.getByLabel('选择实拍视频', { exact: true })).toBeVisible();
+    await expect(importTools.getByRole('button', { name: '选择视频', exact: true })).toBeVisible();
   };
   const closeImportTools = async () => {
     if (await importTools.evaluate(details => details.open)) await importTools.locator('summary').first().click();
@@ -861,7 +865,7 @@ try {
 
   // 先导入并分析新素材，再做一次批量分类；撤销只回这一笔批量修改，不回滚新导入和新分析。
   await openImportTools();
-  await page.getByLabel('选择实拍视频', { exact: true }).setInputFiles(lateFile);
+  await bridge.chooseFiles([lateFile]);
   await expect.poll(async () => (await view()).items.length, { timeout: 25_000 }).toBe(11);
   const late = await itemNamed('094508');
   assert(late);
@@ -990,7 +994,10 @@ try {
   await page.getByRole('button', { name: '去生成设置', exact: true }).click();
   await expect(page.getByTestId('script-tab-settings')).toHaveAttribute('aria-pressed', 'true', { timeout: 60_000 });
   const reviewUrl = `/api/live-mixcut/viral/review${q}&batchId=${batchId}`;
-  assert.equal((await api(reviewUrl)).state, 'needs_schedule');
+  const pendingReview = await api(reviewUrl);
+  assert.equal(pendingReview.state, 'needs_schedule');
+  assert.equal(pendingReview.model, null);
+  assert(!calls.some(call => call.kind === 'ranking'), '点击生成前不提前配镜');
   await expect(page.getByRole('heading', { name: '选择脚本与生成设置', exact: true })).toBeVisible({ timeout: 20_000 });
 
   // 在生成设置配置声音和包装，点击生成时才准备编号公式。
@@ -1013,8 +1020,8 @@ try {
   assert.equal(generation.outputCount, 1);
   const review = await api(reviewUrl);
   assert.equal(review.state, 'confirmed');
-  assert.equal(review.model, null);
-  assert(!calls.some(call => call.kind === 'ranking'));
+  assert.equal(review.model?.id, provider.id);
+  assert.equal(calls.filter(call => call.kind === 'ranking').length, 1, '点击生成后按所选模型配镜一次');
   const film = review.films.find(item => item.status === 'planned');
   assert(film, '生成请求已保存初始镜头');
   assert.equal(film.formula.split(' ')[0], speechCode, '编号公式从真实原声口播开始');
@@ -1091,6 +1098,9 @@ try {
   // 只有播放头进入这一句的正片区间时，预览才应该显示同一条字幕。
   const introSec = FINAL_EDIT_INTRO_DURATION_US / 1_000_000;
   await expect.poll(async () => {
+    const audioErrors = await preview.locator('audio').evaluateAll(tracks =>
+      tracks.filter(track => track.error).map(track => track.error.message));
+    assert.deepEqual(audioErrors, [], '播放首句时预览人声轨应能正常解码');
     const playheadSec = Number(await preview.getByLabel('播放位置', { exact: true }).inputValue());
     const label = await preview.locator('svg[role="img"]').getAttribute('aria-label');
     const bodyUs = Math.round((playheadSec - introSec) * 1_000_000);
@@ -1269,6 +1279,7 @@ try {
   throw error;
 } finally {
   if (browser) await browser.close().catch(() => {});
+  bridge?.cleanup();
   await stop().catch(() => {});
   fixture.closeAllConnections();
   await new Promise(resolve => fixture.close(resolve));

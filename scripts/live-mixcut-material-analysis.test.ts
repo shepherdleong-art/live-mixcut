@@ -8,10 +8,11 @@ import ExcelJS from 'exceljs';
 
 // 内存里的数据库 + 假的视觉服务：不调用任何真实模型。
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'formula-analysis-'));
-process.env.LIVE_MIXCUT_DATA_ROOT = root;
+process.env.CREATIVE_STUDIO_DATA_ROOT = process.env.LIVE_MIXCUT_DATA_ROOT = root;
 process.env.CREATIVE_STUDIO_LIVE_MIXCUT_ENABLE = '1';
 const db = new Database(path.join(root, 'workbench.db'));
 try {
+  assert.equal(path.resolve(db.name), path.join(root, 'workbench.db'));
   db.pragma('foreign_keys=ON');
   db.exec("CREATE TABLE projects (id TEXT PRIMARY KEY, name TEXT NOT NULL); INSERT INTO projects VALUES ('p','画面分析');");
   const { runFfmpeg } = await import('../lib/ffmpeg.ts');
@@ -430,6 +431,115 @@ try {
   assert.deepEqual(afterPatch.profile?.manualFields, ['description']);
   assert.notEqual(afterPatch.profile?.id, patched.id, '补齐生成新的 AI 版本并保留人工来源');
 
+  // 工单 07：以真实批次的整理入口和可控视觉服务验证读取路径与等待策略。
+  const proxyBatch = createBatchProduction(db, 'p', '代理分析', undefined, { planningMode: 'formula' });
+  const mov = await video('large.mov', 'blue');
+  registerFormulaAssetBinding(db, 'p', proxyBatch, { assetId: mov, sourcePath: 'G8_蓝.mov' });
+  const paths: string[] = [];
+  const analyzeProxy = () => organizeFormulaMaterialNotes(db, 'p', proxyBatch,
+    { expectedRevision: readFormulaMaterialNotes(db, 'p', proxyBatch).revision },
+    { ...vision, analyze: async input => { paths.push(input.filePath); return vision.analyze(input); } });
+  const disabled = await analyzeProxy();
+  assert.deepEqual(paths, []);
+  assert.match(disabled.run!.errors[0].message, /开启.*代理/);
+  const { setBatchPreviewMode, getPreviewProxyRow } = await import('../lib/live-mixcut/preview-proxy/store.ts');
+  setBatchPreviewMode(db, 'p', proxyBatch, 'enabled');
+  const queue = await import('../lib/live-mixcut/preview-proxy/queue.ts');
+  const { cancelFormulaMaterialAnalysis } = await import('../lib/live-mixcut/formula/material-notes.ts');
+  const release = queue.holdPreviewProxyQueueForTests(db);
+  const light = await video('direct.mp4', 'chartreuse');
+  registerFormulaAssetBinding(db, 'p', proxyBatch, { assetId: light, sourcePath: 'G9_绿.mp4' });
+  const running = analyzeProxy();
+  try {
+    for (let i = 0; i < 200; i++) {
+      const view = readFormulaMaterialNotes(db, 'p', proxyBatch);
+      if (view.items.some(item => item.source.assetId === light && item.analysis)
+        && view.run?.progress.analysisInputs?.[mov] === 'preparing') break;
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
+    const current = readFormulaMaterialNotes(db, 'p', proxyBatch);
+    assert.equal(current.run?.progress.analysisInputs?.[mov], 'preparing');
+    assert.equal(paths.length, 1);
+    assert.equal(queue.pendingPreviewProxyItems(db).length, 1);
+    // Two batches waiting on a shared transcode must not block another batch with ready media.
+    const second = createBatchProduction(db, 'p', '共用等待', undefined, { planningMode: 'formula' });
+    registerFormulaAssetBinding(db, 'p', second, { assetId: mov, sourcePath: 'G8_蓝.mov' });
+    setBatchPreviewMode(db, 'p', second, 'enabled');
+    const secondRun = organizeFormulaMaterialNotes(db, 'p', second,
+      { expectedRevision: readFormulaMaterialNotes(db, 'p', second).revision }, vision);
+    try {
+      const ready = createBatchProduction(db, 'p', '可立即分析', undefined, { planningMode: 'formula' });
+      const readyAsset = await video('another.mp4', 'salmon');
+      registerFormulaAssetBinding(db, 'p', ready, { assetId: readyAsset, sourcePath: 'G13_就绪.mp4' });
+      const result = await organizeFormulaMaterialNotes(db, 'p', ready,
+        { expectedRevision: readFormulaMaterialNotes(db, 'p', ready).revision }, vision);
+      assert.equal(result.run?.state, 'completed');
+      assert.ok(result.items[0].analysis);
+    } finally {
+      const waiting = readFormulaMaterialNotes(db, 'p', second);
+      cancelFormulaMaterialAnalysis(db, 'p', second, { expectedRevision: waiting.revision, runId: waiting.run!.id });
+      await secondRun;
+    }
+    cancelFormulaMaterialAnalysis(db, 'p', proxyBatch, { expectedRevision: current.revision, runId: current.run!.id });
+    assert.equal((await running).run?.state, 'cancelled');
+  } finally { release(); }
+  await queue.waitForPreviewProxyQueue(db);
+  assert.equal(paths.length, 1);
+  paths.length = 0;
+  setBatchPreviewMode(db, 'p', proxyBatch, 'skipped');
+  const prepared = await analyzeProxy();
+  assert.equal(queue.previewProxyStartedOrder(db).filter(id => id === mov).length, 1);
+  assert.deepEqual(paths, [getPreviewProxyRow(db, 'p', mov)?.proxyPath], JSON.stringify(prepared.run?.errors));
+  calls.length = 0;
+  setBatchPreviewMode(db, 'p', proxyBatch, 'enabled');
+  // 代理在模型调用中被替换，迟到结果不能写入任何内容缓存。
+  const { registerLinkedSource, relocateLinkedSource, listAssetSources } = await import('../lib/live-mixcut/media-catalog.ts');
+  const original = path.join(root, 'camera.mov');
+  await runFfmpeg(['-f', 'lavfi', '-i', 'color=pink:s=320x240:r=24:d=3', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', original]);
+  const linked = await registerLinkedSource(db, 'p', { filePath: original });
+  registerFormulaAssetBinding(db, 'p', proxyBatch, { assetId: linked, sourcePath: 'G10_粉.mov' });
+  const before = listFormulaMaterialAnalyses(db, 'p').size;
+  const changedProxy = await organizeFormulaMaterialNotes(db, 'p', proxyBatch,
+    { expectedRevision: readFormulaMaterialNotes(db, 'p', proxyBatch).revision },
+    { ...vision, analyze: async input => {
+      assert.notEqual(input.filePath, original);
+      fs.writeFileSync(input.filePath, 'broken');
+      return vision.analyze(input);
+    } });
+  assert.match(changedProxy.run!.errors[0].message, /代理已变化/);
+  assert.equal(listFormulaMaterialAnalyses(db, 'p').size, before);
+  paths.length = 0;
+  const corrupt = await analyzeProxy();
+  assert.match(corrupt.run!.errors[0].message, /代理已失效/);
+  assert.deepEqual(paths, []);
+  assert.equal(getPreviewProxyRow(db, 'p', linked)?.status, 'failed');
+  const moved = path.join(root, 'moved.mov');
+  fs.renameSync(original, moved);
+  await relocateLinkedSource(db, 'p', linked, { sourceId: listAssetSources(db, linked)[0].id, newFilePath: moved });
+  const { upsertPreviewProxyRow } = await import('../lib/live-mixcut/preview-proxy/store.ts');
+  const fingerprint = getPreviewProxyRow(db, 'p', linked)!.contentFingerprint;
+  upsertPreviewProxyRow(db, { projectId: 'p', assetId: linked, source: listAssetSources(db, linked)[0],
+    contentFingerprint: fingerprint, fingerprint, retry: true });
+  const retried = await analyzeProxy();
+  assert.deepEqual(paths, [path.join(root, 'proxy', 'moved_proxy.mp4')], JSON.stringify(retried.run?.errors));
+  assert.equal(listFormulaMaterialAnalyses(db, 'p').size, before + 1);
+  const swap = path.join(root, 'swap.mp4');
+  await runFfmpeg(['-f', 'lavfi', '-i', 'color=0x975821:s=96x64:r=24:d=3', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', swap]);
+  const swapId = await registerLinkedSource(db, 'p', { filePath: swap });
+  registerFormulaAssetBinding(db, 'p', proxyBatch, { assetId: swapId, sourcePath: 'G11_换.mp4' });
+  const survivor = await video('survivor.mp4', 'wheat');
+  registerFormulaAssetBinding(db, 'p', proxyBatch, { assetId: survivor, sourcePath: 'G12_保留.mp4' });
+  const changedOriginal = await organizeFormulaMaterialNotes(db, 'p', proxyBatch,
+    { expectedRevision: readFormulaMaterialNotes(db, 'p', proxyBatch).revision },
+    { ...vision, analyze: async input => {
+      if (input.assetId === swapId) fs.copyFileSync(moved, swap);
+      return vision.analyze(input);
+    } });
+  assert.ok(calls.includes(swapId));
+  assert.equal(changedOriginal.run?.state, 'failed');
+  assert.ok(changedOriginal.items.find(item => item.source.assetId === survivor)?.analysis);
+  assert.ok(!changedOriginal.items.find(item => item.source.assetId === swapId)?.analysis);
+  assert.equal(listFormulaMaterialAnalyses(db, 'p').size, before + 2);
   console.log('formula-material-analysis: 每段只分析一次、换批次复用、口播补视觉、整池范围、生成前检查、失败重试、旧方法重做与底稿合并通过');
 } finally {
   const { processLifecycle } = await import('../lib/process-lifecycle.ts');

@@ -42,7 +42,8 @@ function sameContentIdentity(left: LunaStageCacheIdentity, right: LunaStageCache
     || JSON.stringify(left.methods) !== JSON.stringify(right.methods)) return false;
   const leftInputs = left.inputs;
   const rightInputs = right.inputs;
-  if (leftInputs.speechSha256 !== rightInputs.speechSha256
+  if (leftInputs.analysisProfile !== rightInputs.analysisProfile
+    || leftInputs.speechSha256 !== rightInputs.speechSha256
     || leftInputs.promptInputsSha256 !== rightInputs.promptInputsSha256
     || leftInputs.asrEvidenceSha256 !== rightInputs.asrEvidenceSha256
     || JSON.stringify(leftInputs.intervalsUs) !== JSON.stringify(rightInputs.intervalsUs)

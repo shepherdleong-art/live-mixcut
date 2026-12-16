@@ -1,0 +1,997 @@
+[
+  {
+    "id": "P1_XC2A_B0001",
+    "streams": [
+      {
+        "codec_name": "h264",
+        "color_space": "bt709",
+        "avg_frame_rate": "50/1",
+        "duration": "12.000000",
+        "nb_frames": "600",
+        "side_data_list": [
+          {}
+        ]
+      },
+      {
+        "codec_name": "pcm_s16be",
+        "avg_frame_rate": "0/0",
+        "duration": "12.000000",
+        "nb_frames": "576000"
+      },
+      {
+        "avg_frame_rate": "0/0",
+        "duration": "12.000000",
+        "nb_frames": "600"
+      }
+    ],
+    "frames": 600,
+    "checks": [
+      {
+        "round": 0,
+        "mode": "A",
+        "hash": "c00984dafc5e5f9dd4619198fa9092a3e1ff8d30b927081a49d9798b5fdb0200",
+        "streams": [
+          {
+            "codec_name": "h264",
+            "color_space": "bt709",
+            "avg_frame_rate": "50/1",
+            "duration": "12.000000",
+            "nb_frames": "600"
+          },
+          {
+            "codec_name": "aac",
+            "avg_frame_rate": "0/0",
+            "duration": "12.000000",
+            "nb_frames": "564"
+          }
+        ],
+        "frames": 600,
+        "maxPtsDeltaMs": 0,
+        "rgbMAE": [
+          2.0386284722222223,
+          1.9822048611111112,
+          1.662181712962963
+        ]
+      },
+      {
+        "round": 0,
+        "mode": "B",
+        "hash": "166d366cad5e42d58029a8a8de9895a4d90bf7c28bc7ab1e3afcf64eb2681ceb",
+        "streams": [
+          {
+            "codec_name": "h264",
+            "color_space": "bt709",
+            "avg_frame_rate": "30000000/599003",
+            "duration": "11.980060",
+            "nb_frames": "600"
+          },
+          {
+            "codec_name": "aac",
+            "avg_frame_rate": "0/0",
+            "duration": "12.000000",
+            "nb_frames": "564"
+          }
+        ],
+        "frames": 600,
+        "maxPtsDeltaMs": 19.999999999999574,
+        "rgbMAE": [
+          2.1203703703703702,
+          2.0276331018518516,
+          1.7139756944444444
+        ]
+      },
+      {
+        "round": 0,
+        "mode": "C",
+        "hash": "0c5845362838afd1e85d58052c9ea0d9a0976fead726c29b2ba4ddec11babe1c",
+        "streams": [
+          {
+            "codec_name": "h264",
+            "color_space": "bt709",
+            "avg_frame_rate": "30000000/599003",
+            "duration": "11.980060",
+            "nb_frames": "600"
+          },
+          {
+            "codec_name": "aac",
+            "avg_frame_rate": "0/0",
+            "duration": "12.000000",
+            "nb_frames": "564"
+          }
+        ],
+        "frames": 600,
+        "maxPtsDeltaMs": 19.999999999999574,
+        "rgbMAE": [
+          2.209201388888889,
+          2.139178240740741,
+          1.8084490740740742
+        ]
+      },
+      {
+        "round": 1,
+        "mode": "B",
+        "hash": "166d366cad5e42d58029a8a8de9895a4d90bf7c28bc7ab1e3afcf64eb2681ceb",
+        "streams": [
+          {
+            "codec_name": "h264",
+            "color_space": "bt709",
+            "avg_frame_rate": "30000000/599003",
+            "duration": "11.980060",
+            "nb_frames": "600"
+          },
+          {
+            "codec_name": "aac",
+            "avg_frame_rate": "0/0",
+            "duration": "12.000000",
+            "nb_frames": "564"
+          }
+        ],
+        "frames": 600,
+        "maxPtsDeltaMs": 19.999999999999574,
+        "rgbMAE": [
+          2.1203703703703702,
+          2.0276331018518516,
+          1.7139756944444444
+        ]
+      },
+      {
+        "round": 1,
+        "mode": "C",
+        "hash": "0c5845362838afd1e85d58052c9ea0d9a0976fead726c29b2ba4ddec11babe1c",
+        "streams": [
+          {
+            "codec_name": "h264",
+            "color_space": "bt709",
+            "avg_frame_rate": "30000000/599003",
+            "duration": "11.980060",
+            "nb_frames": "600"
+          },
+          {
+            "codec_name": "aac",
+            "avg_frame_rate": "0/0",
+            "duration": "12.000000",
+            "nb_frames": "564"
+          }
+        ],
+        "frames": 600,
+        "maxPtsDeltaMs": 19.999999999999574,
+        "rgbMAE": [
+          2.209201388888889,
+          2.139178240740741,
+          1.8084490740740742
+        ]
+      },
+      {
+        "round": 1,
+        "mode": "A",
+        "hash": "c00984dafc5e5f9dd4619198fa9092a3e1ff8d30b927081a49d9798b5fdb0200",
+        "streams": [
+          {
+            "codec_name": "h264",
+            "color_space": "bt709",
+            "avg_frame_rate": "50/1",
+            "duration": "12.000000",
+            "nb_frames": "600"
+          },
+          {
+            "codec_name": "aac",
+            "avg_frame_rate": "0/0",
+            "duration": "12.000000",
+            "nb_frames": "564"
+          }
+        ],
+        "frames": 600,
+        "maxPtsDeltaMs": 0,
+        "rgbMAE": [
+          2.0386284722222223,
+          1.9822048611111112,
+          1.662181712962963
+        ]
+      },
+      {
+        "round": 2,
+        "mode": "C",
+        "hash": "0c5845362838afd1e85d58052c9ea0d9a0976fead726c29b2ba4ddec11babe1c",
+        "streams": [
+          {
+            "codec_name": "h264",
+            "color_space": "bt709",
+            "avg_frame_rate": "30000000/599003",
+            "duration": "11.980060",
+            "nb_frames": "600"
+          },
+          {
+            "codec_name": "aac",
+            "avg_frame_rate": "0/0",
+            "duration": "12.000000",
+            "nb_frames": "564"
+          }
+        ],
+        "frames": 600,
+        "maxPtsDeltaMs": 19.999999999999574,
+        "rgbMAE": [
+          2.209201388888889,
+          2.139178240740741,
+          1.8084490740740742
+        ]
+      },
+      {
+        "round": 2,
+        "mode": "A",
+        "hash": "c00984dafc5e5f9dd4619198fa9092a3e1ff8d30b927081a49d9798b5fdb0200",
+        "streams": [
+          {
+            "codec_name": "h264",
+            "color_space": "bt709",
+            "avg_frame_rate": "50/1",
+            "duration": "12.000000",
+            "nb_frames": "600"
+          },
+          {
+            "codec_name": "aac",
+            "avg_frame_rate": "0/0",
+            "duration": "12.000000",
+            "nb_frames": "564"
+          }
+        ],
+        "frames": 600,
+        "maxPtsDeltaMs": 0,
+        "rgbMAE": [
+          2.0386284722222223,
+          1.9822048611111112,
+          1.662181712962963
+        ]
+      },
+      {
+        "round": 2,
+        "mode": "B",
+        "hash": "166d366cad5e42d58029a8a8de9895a4d90bf7c28bc7ab1e3afcf64eb2681ceb",
+        "streams": [
+          {
+            "codec_name": "h264",
+            "color_space": "bt709",
+            "avg_frame_rate": "30000000/599003",
+            "duration": "11.980060",
+            "nb_frames": "600"
+          },
+          {
+            "codec_name": "aac",
+            "avg_frame_rate": "0/0",
+            "duration": "12.000000",
+            "nb_frames": "564"
+          }
+        ],
+        "frames": 600,
+        "maxPtsDeltaMs": 19.999999999999574,
+        "rgbMAE": [
+          2.1203703703703702,
+          2.0276331018518516,
+          1.7139756944444444
+        ]
+      }
+    ]
+  },
+  {
+    "id": "P2_XC2A_B0133",
+    "streams": [
+      {
+        "codec_name": "h264",
+        "color_space": "bt709",
+        "avg_frame_rate": "50/1",
+        "duration": "1.920000",
+        "nb_frames": "96",
+        "side_data_list": [
+          {}
+        ]
+      },
+      {
+        "codec_name": "pcm_s16be",
+        "avg_frame_rate": "0/0",
+        "duration": "1.920000",
+        "nb_frames": "92160"
+      },
+      {
+        "avg_frame_rate": "0/0",
+        "duration": "1.920000",
+        "nb_frames": "96"
+      }
+    ],
+    "frames": 96,
+    "checks": [
+      {
+        "round": 0,
+        "mode": "A",
+        "hash": "f105257a22383a05c8a0c1135b9dc74b6080f7d532a3cc251da19d47e6d016aa",
+        "streams": [
+          {
+            "codec_name": "h264",
+            "color_space": "bt709",
+            "avg_frame_rate": "50/1",
+            "duration": "1.920000",
+            "nb_frames": "96"
+          },
+          {
+            "codec_name": "aac",
+            "avg_frame_rate": "0/0",
+            "duration": "1.920000",
+            "nb_frames": "91"
+          }
+        ],
+        "frames": 96,
+        "maxPtsDeltaMs": 0,
+        "rgbMAE": [
+          1.71875,
+          1.681712962962963,
+          1.7501446759259258
+        ]
+      },
+      {
+        "round": 0,
+        "mode": "B",
+        "hash": "679cad82d47b9211c7e1d46252bfab04d454081920bd13f6bce271665e0666a2",
+        "streams": [
+          {
+            "codec_name": "h264",
+            "color_space": "bt709",
+            "avg_frame_rate": "4800000/95003",
+            "duration": "1.900060",
+            "nb_frames": "96"
+          },
+          {
+            "codec_name": "aac",
+            "avg_frame_rate": "0/0",
+            "duration": "1.920000",
+            "nb_frames": "91"
+          }
+        ],
+        "frames": 96,
+        "maxPtsDeltaMs": 19.960000000000033,
+        "rgbMAE": [
+          2.115451388888889,
+          1.7293113425925926,
+          1.7452256944444444
+        ]
+      },
+      {
+        "round": 0,
+        "mode": "C",
+        "hash": "fd364b0aaa144f90ac8ce94e7bcce1fcd7987ba3eb8a6f052ba21cf5f4d83b3e",
+        "streams": [
+          {
+            "codec_name": "h264",
+            "color_space": "bt709",
+            "avg_frame_rate": "4800000/95003",
+            "duration": "1.900060",
+            "nb_frames": "96"
+          },
+          {
+            "codec_name": "aac",
+            "avg_frame_rate": "0/0",
+            "duration": "1.920000",
+            "nb_frames": "91"
+          }
+        ],
+        "frames": 96,
+        "maxPtsDeltaMs": 19.960000000000033,
+        "rgbMAE": [
+          2.2463831018518516,
+          1.7034143518518519,
+          1.7449363425925926
+        ]
+      },
+      {
+        "round": 1,
+        "mode": "B",
+        "hash": "679cad82d47b9211c7e1d46252bfab04d454081920bd13f6bce271665e0666a2",
+        "streams": [
+          {
+            "codec_name": "h264",
+            "color_space": "bt709",
+            "avg_frame_rate": "4800000/95003",
+            "duration": "1.900060",
+            "nb_frames": "96"
+          },
+          {
+            "codec_name": "aac",
+            "avg_frame_rate": "0/0",
+            "duration": "1.920000",
+            "nb_frames": "91"
+          }
+        ],
+        "frames": 96,
+        "maxPtsDeltaMs": 19.960000000000033,
+        "rgbMAE": [
+          2.115451388888889,
+          1.7293113425925926,
+          1.7452256944444444
+        ]
+      },
+      {
+        "round": 1,
+        "mode": "C",
+        "hash": "fd364b0aaa144f90ac8ce94e7bcce1fcd7987ba3eb8a6f052ba21cf5f4d83b3e",
+        "streams": [
+          {
+            "codec_name": "h264",
+            "color_space": "bt709",
+            "avg_frame_rate": "4800000/95003",
+            "duration": "1.900060",
+            "nb_frames": "96"
+          },
+          {
+            "codec_name": "aac",
+            "avg_frame_rate": "0/0",
+            "duration": "1.920000",
+            "nb_frames": "91"
+          }
+        ],
+        "frames": 96,
+        "maxPtsDeltaMs": 19.960000000000033,
+        "rgbMAE": [
+          2.2463831018518516,
+          1.7034143518518519,
+          1.7449363425925926
+        ]
+      },
+      {
+        "round": 1,
+        "mode": "A",
+        "hash": "f105257a22383a05c8a0c1135b9dc74b6080f7d532a3cc251da19d47e6d016aa",
+        "streams": [
+          {
+            "codec_name": "h264",
+            "color_space": "bt709",
+            "avg_frame_rate": "50/1",
+            "duration": "1.920000",
+            "nb_frames": "96"
+          },
+          {
+            "codec_name": "aac",
+            "avg_frame_rate": "0/0",
+            "duration": "1.920000",
+            "nb_frames": "91"
+          }
+        ],
+        "frames": 96,
+        "maxPtsDeltaMs": 0,
+        "rgbMAE": [
+          1.71875,
+          1.681712962962963,
+          1.7501446759259258
+        ]
+      },
+      {
+        "round": 2,
+        "mode": "C",
+        "hash": "fd364b0aaa144f90ac8ce94e7bcce1fcd7987ba3eb8a6f052ba21cf5f4d83b3e",
+        "streams": [
+          {
+            "codec_name": "h264",
+            "color_space": "bt709",
+            "avg_frame_rate": "4800000/95003",
+            "duration": "1.900060",
+            "nb_frames": "96"
+          },
+          {
+            "codec_name": "aac",
+            "avg_frame_rate": "0/0",
+            "duration": "1.920000",
+            "nb_frames": "91"
+          }
+        ],
+        "frames": 96,
+        "maxPtsDeltaMs": 19.960000000000033,
+        "rgbMAE": [
+          2.2463831018518516,
+          1.7034143518518519,
+          1.7449363425925926
+        ]
+      },
+      {
+        "round": 2,
+        "mode": "A",
+        "hash": "f105257a22383a05c8a0c1135b9dc74b6080f7d532a3cc251da19d47e6d016aa",
+        "streams": [
+          {
+            "codec_name": "h264",
+            "color_space": "bt709",
+            "avg_frame_rate": "50/1",
+            "duration": "1.920000",
+            "nb_frames": "96"
+          },
+          {
+            "codec_name": "aac",
+            "avg_frame_rate": "0/0",
+            "duration": "1.920000",
+            "nb_frames": "91"
+          }
+        ],
+        "frames": 96,
+        "maxPtsDeltaMs": 0,
+        "rgbMAE": [
+          1.71875,
+          1.681712962962963,
+          1.7501446759259258
+        ]
+      },
+      {
+        "round": 2,
+        "mode": "B",
+        "hash": "679cad82d47b9211c7e1d46252bfab04d454081920bd13f6bce271665e0666a2",
+        "streams": [
+          {
+            "codec_name": "h264",
+            "color_space": "bt709",
+            "avg_frame_rate": "4800000/95003",
+            "duration": "1.900060",
+            "nb_frames": "96"
+          },
+          {
+            "codec_name": "aac",
+            "avg_frame_rate": "0/0",
+            "duration": "1.920000",
+            "nb_frames": "91"
+          }
+        ],
+        "frames": 96,
+        "maxPtsDeltaMs": 19.960000000000033,
+        "rgbMAE": [
+          2.115451388888889,
+          1.7293113425925926,
+          1.7452256944444444
+        ]
+      }
+    ]
+  },
+  {
+    "id": "P1b_XC2A_B0001_noaudio",
+    "streams": [
+      {
+        "codec_name": "h264",
+        "color_space": "bt709",
+        "avg_frame_rate": "50/1",
+        "duration": "11.960000",
+        "nb_frames": "600",
+        "side_data_list": [
+          {}
+        ]
+      }
+    ],
+    "frames": 598,
+    "checks": [
+      {
+        "round": 0,
+        "mode": "A",
+        "hash": "6f4be74ce2a4b11a8a03266726c9cb31ccec49fc1cae1da53cd990fb83d17e5a",
+        "streams": [
+          {
+            "codec_name": "h264",
+            "color_space": "bt709",
+            "avg_frame_rate": "50/1",
+            "duration": "11.960000",
+            "nb_frames": "598"
+          }
+        ],
+        "frames": 598,
+        "maxPtsDeltaMs": 0,
+        "rgbMAE": [
+          2.050636574074074,
+          1.6147280092592593,
+          1.6420717592592593
+        ]
+      },
+      {
+        "round": 0,
+        "mode": "B",
+        "hash": "c4de54add85beacf6218f23b1b65290064e4a76c5e3a98541c2acdb9eff907fd",
+        "streams": [
+          {
+            "codec_name": "h264",
+            "color_space": "bt709",
+            "avg_frame_rate": "29900000/597003",
+            "duration": "11.940060",
+            "nb_frames": "598"
+          }
+        ],
+        "frames": 598,
+        "maxPtsDeltaMs": 19.999999999999574,
+        "rgbMAE": [
+          2.14453125,
+          1.7672164351851851,
+          1.7236689814814814
+        ]
+      },
+      {
+        "round": 0,
+        "mode": "C",
+        "hash": "7f7cec171c9975e06063a2e38878b6e3a11122e125fba7ff5926056d17a953f6",
+        "streams": [
+          {
+            "codec_name": "h264",
+            "color_space": "bt709",
+            "avg_frame_rate": "29900000/597003",
+            "duration": "11.940060",
+            "nb_frames": "598"
+          }
+        ],
+        "frames": 598,
+        "maxPtsDeltaMs": 19.999999999999574,
+        "rgbMAE": [
+          2.2259837962962963,
+          1.8305844907407407,
+          1.806568287037037
+        ]
+      },
+      {
+        "round": 1,
+        "mode": "B",
+        "hash": "c4de54add85beacf6218f23b1b65290064e4a76c5e3a98541c2acdb9eff907fd",
+        "streams": [
+          {
+            "codec_name": "h264",
+            "color_space": "bt709",
+            "avg_frame_rate": "29900000/597003",
+            "duration": "11.940060",
+            "nb_frames": "598"
+          }
+        ],
+        "frames": 598,
+        "maxPtsDeltaMs": 19.999999999999574,
+        "rgbMAE": [
+          2.14453125,
+          1.7672164351851851,
+          1.7236689814814814
+        ]
+      },
+      {
+        "round": 1,
+        "mode": "C",
+        "hash": "7f7cec171c9975e06063a2e38878b6e3a11122e125fba7ff5926056d17a953f6",
+        "streams": [
+          {
+            "codec_name": "h264",
+            "color_space": "bt709",
+            "avg_frame_rate": "29900000/597003",
+            "duration": "11.940060",
+            "nb_frames": "598"
+          }
+        ],
+        "frames": 598,
+        "maxPtsDeltaMs": 19.999999999999574,
+        "rgbMAE": [
+          2.2259837962962963,
+          1.8305844907407407,
+          1.806568287037037
+        ]
+      },
+      {
+        "round": 1,
+        "mode": "A",
+        "hash": "6f4be74ce2a4b11a8a03266726c9cb31ccec49fc1cae1da53cd990fb83d17e5a",
+        "streams": [
+          {
+            "codec_name": "h264",
+            "color_space": "bt709",
+            "avg_frame_rate": "50/1",
+            "duration": "11.960000",
+            "nb_frames": "598"
+          }
+        ],
+        "frames": 598,
+        "maxPtsDeltaMs": 0,
+        "rgbMAE": [
+          2.050636574074074,
+          1.6147280092592593,
+          1.6420717592592593
+        ]
+      },
+      {
+        "round": 2,
+        "mode": "C",
+        "hash": "7f7cec171c9975e06063a2e38878b6e3a11122e125fba7ff5926056d17a953f6",
+        "streams": [
+          {
+            "codec_name": "h264",
+            "color_space": "bt709",
+            "avg_frame_rate": "29900000/597003",
+            "duration": "11.940060",
+            "nb_frames": "598"
+          }
+        ],
+        "frames": 598,
+        "maxPtsDeltaMs": 19.999999999999574,
+        "rgbMAE": [
+          2.2259837962962963,
+          1.8305844907407407,
+          1.806568287037037
+        ]
+      },
+      {
+        "round": 2,
+        "mode": "A",
+        "hash": "6f4be74ce2a4b11a8a03266726c9cb31ccec49fc1cae1da53cd990fb83d17e5a",
+        "streams": [
+          {
+            "codec_name": "h264",
+            "color_space": "bt709",
+            "avg_frame_rate": "50/1",
+            "duration": "11.960000",
+            "nb_frames": "598"
+          }
+        ],
+        "frames": 598,
+        "maxPtsDeltaMs": 0,
+        "rgbMAE": [
+          2.050636574074074,
+          1.6147280092592593,
+          1.6420717592592593
+        ]
+      },
+      {
+        "round": 2,
+        "mode": "B",
+        "hash": "c4de54add85beacf6218f23b1b65290064e4a76c5e3a98541c2acdb9eff907fd",
+        "streams": [
+          {
+            "codec_name": "h264",
+            "color_space": "bt709",
+            "avg_frame_rate": "29900000/597003",
+            "duration": "11.940060",
+            "nb_frames": "598"
+          }
+        ],
+        "frames": 598,
+        "maxPtsDeltaMs": 19.999999999999574,
+        "rgbMAE": [
+          2.14453125,
+          1.7672164351851851,
+          1.7236689814814814
+        ]
+      }
+    ]
+  },
+  {
+    "id": "flat",
+    "streams": [
+      {
+        "codec_name": "h264",
+        "color_space": "bt709",
+        "avg_frame_rate": "50/1",
+        "duration": "1.880000",
+        "nb_frames": "96"
+      },
+      {
+        "codec_name": "pcm_s16be",
+        "avg_frame_rate": "0/0",
+        "duration": "1.920000",
+        "nb_frames": "92160"
+      }
+    ],
+    "frames": 94,
+    "checks": [
+      {
+        "round": "control",
+        "mode": "B",
+        "hash": "3503ead73157f46baeb88e21eda81aecff3207ef79fc52a878c57d57768b1529",
+        "streams": [
+          {
+            "codec_name": "h264",
+            "color_space": "bt709",
+            "avg_frame_rate": "4700000/93003",
+            "duration": "1.860060",
+            "nb_frames": "94"
+          },
+          {
+            "codec_name": "aac",
+            "avg_frame_rate": "0/0",
+            "duration": "1.920000",
+            "nb_frames": "91"
+          }
+        ],
+        "frames": 94,
+        "maxPtsDeltaMs": 19.9600000000002,
+        "rgbMAE": [
+          1.884837962962963,
+          1.9346064814814814,
+          1.99609375
+        ]
+      },
+      {
+        "round": "control",
+        "mode": "C",
+        "hash": "ccd67271db71d3e597339176cf0709868c75b67713569e2ec4346d1395ed8a3d",
+        "streams": [
+          {
+            "codec_name": "h264",
+            "color_space": "bt709",
+            "avg_frame_rate": "4700000/93003",
+            "duration": "1.860060",
+            "nb_frames": "94"
+          },
+          {
+            "codec_name": "aac",
+            "avg_frame_rate": "0/0",
+            "duration": "1.920000",
+            "nb_frames": "91"
+          }
+        ],
+        "frames": 94,
+        "maxPtsDeltaMs": 19.9600000000002,
+        "rgbMAE": [
+          1.9312789351851851,
+          1.9470486111111112,
+          1.9762731481481481
+        ]
+      }
+    ]
+  },
+  {
+    "id": "C1_h264-high-4k50-rot90",
+    "streams": [
+      {
+        "codec_name": "h264",
+        "avg_frame_rate": "50/1",
+        "duration": "1.200000",
+        "nb_frames": "60",
+        "side_data_list": [
+          {}
+        ]
+      },
+      {
+        "codec_name": "aac",
+        "avg_frame_rate": "0/0",
+        "duration": "1.200000",
+        "nb_frames": "58"
+      }
+    ],
+    "frames": 60,
+    "checks": [
+      {
+        "round": "control",
+        "mode": "B",
+        "hash": "47e793367e4142b1a570c9480d2d48d010561b5237d313aa5367e1387d3b2bea",
+        "streams": [
+          {
+            "codec_name": "h264",
+            "avg_frame_rate": "50/1",
+            "duration": "1.200000",
+            "nb_frames": "60"
+          },
+          {
+            "codec_name": "aac",
+            "avg_frame_rate": "0/0",
+            "duration": "1.216000",
+            "nb_frames": "58"
+          }
+        ],
+        "frames": 60,
+        "maxPtsDeltaMs": 19.844000000000083,
+        "rgbMAE": [
+          0.44994212962962965,
+          0.34780092592592593,
+          0.34172453703703703
+        ]
+      },
+      {
+        "round": "control",
+        "mode": "C",
+        "hash": "18209029bfada1da1a3991be694dd8555e6cc00859a696c2250ed43710b45c64",
+        "streams": [
+          {
+            "codec_name": "h264",
+            "avg_frame_rate": "50/1",
+            "duration": "1.200000",
+            "nb_frames": "60"
+          },
+          {
+            "codec_name": "aac",
+            "avg_frame_rate": "0/0",
+            "duration": "1.216000",
+            "nb_frames": "58"
+          }
+        ],
+        "frames": 60,
+        "maxPtsDeltaMs": 19.844000000000083,
+        "rgbMAE": [
+          0.6605902777777778,
+          1.1807002314814814,
+          0.8682002314814815
+        ]
+      }
+    ]
+  },
+  {
+    "id": "C2_h264-high-1080p-rot270",
+    "streams": [
+      {
+        "codec_name": "h264",
+        "avg_frame_rate": "50/1",
+        "duration": "1.200000",
+        "nb_frames": "60",
+        "side_data_list": [
+          {}
+        ]
+      },
+      {
+        "codec_name": "aac",
+        "avg_frame_rate": "0/0",
+        "duration": "1.200000",
+        "nb_frames": "58"
+      }
+    ],
+    "frames": 60,
+    "checks": [
+      {
+        "round": "control",
+        "mode": "B",
+        "hash": "8bdbc67e5642c67b67b8d03ee1285a854eb7b6820f8c1152355b6403c2e4d4ee",
+        "streams": [
+          {
+            "codec_name": "h264",
+            "avg_frame_rate": "50/1",
+            "duration": "1.200000",
+            "nb_frames": "60"
+          },
+          {
+            "codec_name": "aac",
+            "avg_frame_rate": "0/0",
+            "duration": "1.216000",
+            "nb_frames": "58"
+          }
+        ],
+        "frames": 60,
+        "maxPtsDeltaMs": 19.844000000000083,
+        "rgbMAE": [
+          0.7086226851851852,
+          0.3570601851851852,
+          0.38208912037037035
+        ]
+      },
+      {
+        "round": "control",
+        "mode": "C",
+        "hash": "c6e1b777c2d194295d7fa09a3cda5b5fd415c8518c03f769c7dc0e4b33e870ad",
+        "streams": [
+          {
+            "codec_name": "h264",
+            "avg_frame_rate": "50/1",
+            "duration": "1.200000",
+            "nb_frames": "60"
+          },
+          {
+            "codec_name": "aac",
+            "avg_frame_rate": "0/0",
+            "duration": "1.216000",
+            "nb_frames": "58"
+          }
+        ],
+        "frames": 60,
+        "maxPtsDeltaMs": 19.844000000000083,
+        "rgbMAE": [
+          0.7262731481481481,
+          0.5234375,
+          0.5497685185185185
+        ]
+      }
+    ]
+  },
+  {
+    "id": "C3_small-direct-1280x720",
+    "streams": [
+      {
+        "codec_name": "h264",
+        "avg_frame_rate": "25/1",
+        "duration": "0.600000",
+        "nb_frames": "15"
+      },
+      {
+        "codec_name": "aac",
+        "avg_frame_rate": "0/0",
+        "duration": "0.600000",
+        "nb_frames": "30"
+      }
+    ],
+    "frames": 15,
+    "checks": []
+  }
+]

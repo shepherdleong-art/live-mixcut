@@ -8,13 +8,14 @@ import Database from 'better-sqlite3';
 // 使用与工作台相同的 SQLite 日志模式，视觉服务由本地夹具控制。
 // 恢复窗口压到 50ms：验收要的是"限流后恢复"的行为，不是硬等 60 秒。
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'formula-analysis-pool-'));
-process.env.LIVE_MIXCUT_DATA_ROOT = root;
+process.env.CREATIVE_STUDIO_DATA_ROOT = process.env.LIVE_MIXCUT_DATA_ROOT = root;
 process.env.CREATIVE_STUDIO_LIVE_MIXCUT_ENABLE = '1';
 delete process.env.CREATIVE_STUDIO_VOLC_ASR_API_KEY;
 delete process.env.FINAL_EDIT_ALIGNMENT_BASE_URL;
 delete process.env.FINAL_EDIT_ALIGNMENT_API_KEY;
 process.env.CREATIVE_STUDIO_ANALYSIS_RECOVERY_MS = '50';
 const db = new Database(path.join(root, 'workbench.db'));
+assert.equal(path.resolve(db.name), path.join(root, 'workbench.db'));
 const { closeDb } = await import('../lib/db.ts');
 try {
   db.pragma('journal_mode = WAL');
@@ -242,6 +243,14 @@ try {
   const retryActive = { current: 0, max: 0 };
   const firstConcurrency: number[] = [];
   const retryConcurrency: number[] = [];
+  // Media probes complete at different times. Synchronize the simulated responses so the
+  // first four calls really form one 429 wave and the first two retries overlap.
+  const firstRequests = Promise.withResolvers<void>();
+  const firstRetries = Promise.withResolvers<void>();
+  const waveTimeout = setTimeout(() => {
+    firstRequests.resolve();
+    firstRetries.resolve();
+  }, 15_000);
   const limited = { id: 'limited-pool', name: '限流视觉', model: 'limited/1', analyze: async (input: { assetId: string }) => {
     const attempt = (attempts.get(input.assetId) ?? 0) + 1;
     attempts.set(input.assetId, attempt);
@@ -252,15 +261,21 @@ try {
       firstConcurrency.push(currentAnalysisConcurrency('limited-pool'));
     }
     try {
-      await new Promise(resolve => setTimeout(resolve, 10));
-      if (attempt === 1) throw new Error('HTTP 429 rate limit exceeded');
+      if (attempt === 1) {
+        if (firstConcurrency.length === 4) firstRequests.resolve();
+        await firstRequests.promise;
+        throw new Error('HTTP 429 rate limit exceeded');
+      }
+      if (retryActive.current === 2) firstRetries.resolve();
+      await firstRetries.promise;
       return analysis('限流后成功');
     } finally { if (attempt > 1) retryActive.current -= 1; }
   } };
   let notesC = readFormulaMaterialNotes(db, 'p', batchC.batchId);
   notesC = await organizeFormulaMaterialNotes(db, 'p', batchC.batchId,
     { expectedRevision: notesC.revision, rateLimitDelaysMs: [10, 10, 10],
-      analysisConcurrency: { initial: 4, max: 12, throttleDedupeMs: 10_000, recoveryMs: 600_000 } }, limited);
+      analysisConcurrency: { initial: 4, max: 12, throttleDedupeMs: 10_000, recoveryMs: 600_000 } }, limited)
+    .finally(() => clearTimeout(waveTimeout));
   assert.equal(notesC.run?.state, 'completed', '429 退避后全部完成');
   assert.equal(notesC.run?.succeeded, 4);
   assert([...attempts.values()].every(value => value === 2), '每条只重试一次');

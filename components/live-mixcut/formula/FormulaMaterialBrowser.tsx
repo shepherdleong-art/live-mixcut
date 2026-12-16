@@ -785,7 +785,7 @@ export default function FormulaMaterialBrowser({
     : movedOut && visibleItems.length
       ? `已移出 · ${visibleItems.length}`
       : `${visibleItems.length} 条`;
-  const available = Boolean(selected?.available && selected.status !== 'archived');
+  const available = Boolean((selected?.available || selected?.offlineProxyAvailable) && selected.status !== 'archived');
   const inlinePlayerVisible = stepActive && !detailsOpen && (expanded ? false : compact ? mobilePreviewOpen : true);
   const sourceName = selected?.sources[0]?.sourceName ?? '';
   const sourceIssues = selected?.sources.filter(source => source.health !== 'healthy') ?? [];
@@ -987,7 +987,7 @@ export default function FormulaMaterialBrowser({
   }
 
   function openLargeFor(item: FormulaMaterialViewItem): void {
-    if (!item.available || item.status === 'archived') return;
+    if ((!item.available && !item.offlineProxyAvailable) || item.status === 'archived') return;
     if (item.assetId !== selectedAssetId) {
       lastSelectedRef.current = item.assetId;
       setCurrentTime(0);
@@ -1167,6 +1167,8 @@ export default function FormulaMaterialBrowser({
     <p>
       {selected?.available
         ? '这条来源当前不可用，但同一素材仍有其他健康来源可继续使用。'
+        : selected?.offlineProxyAvailable
+          ? '仍可使用已登记的预览代理。正式生成前请恢复原片。'
         : changedSource
           ? '原片内容与登记身份不一致，不能继续预览或用于正式生成。'
           : '原片暂不可读，预览和正式生成暂不可用；素材资料与绑定仍保留。'}
@@ -1181,9 +1183,9 @@ export default function FormulaMaterialBrowser({
             : `重新定位原片${relocatableIssues.length > 1 ? `（${source.sourceName}）` : ''}`}
         </button>)}
       </div>
-      : <p className={styles.sourceHealthHint}>重新定位原片仅桌面版可用；浏览器端请重新选择原片导入。</p>)}
+      : <p className={styles.sourceHealthHint}>重新定位原片仅桌面版可用；请在桌面端打开工作台定位原片，或恢复素材盘后重新检查。</p>)}
     {relocatableIssues.length === 0 && <p className={styles.sourceHealthHint}>
-      托管副本不可用，请重新导入同一内容；不会把低清预览代理当作正式素材。
+      工作台数据中的历史托管副本不可用；请恢复工作台数据或从备份恢复原文件。不会把低清预览代理当作正式素材。
     </p>}
     {relocateError && <p role="alert" className={styles.sourceHealthError}>{relocateError}</p>}
   </div> : null;
@@ -1395,8 +1397,14 @@ export default function FormulaMaterialBrowser({
             </div>
             : <div className={styles.empty} data-testid="material-empty">
               <Icon name="image" size={32} />
-              <strong>{query ? '当前文件夹没有匹配素材' : '这个文件夹还没有素材'}</strong>
-              <p>可以换个关键词，或到「全部素材」继续查看；未分类不会删除素材。</p>
+              <strong>{query ? '当前文件夹没有匹配素材'
+                : view.items.length === 0 ? '还没有实拍素材' : '这个文件夹还没有素材'}</strong>
+              <p>{query ? '可以换个关键词，或到「全部素材」继续查看；未分类不会删除素材。'
+                : view.items.length === 0
+                  ? desktopBridgeAvailable
+                    ? '在左侧「导入与分析」用「选择视频」或「选择文件夹」登记本机原片，不复制、不改写原片。'
+                    : '网页版不提供上传。需要新增实拍视频时，请在桌面端打开工作台登记原片。'
+                  : '到「全部素材」继续查看，或在右侧为这段素材勾选用途；未分类不会删除素材。'}</p>
               {query && <button type="button" className={styles.emptyButton} onClick={() => setSearch('')}>清除搜索</button>}
             </div>}
         </div>
@@ -1478,7 +1486,7 @@ export default function FormulaMaterialBrowser({
             {inlinePlayerVisible ? renderVideo('material-preview', styles.video)
               : <div className={styles.unavailable}>{selected.status === 'archived' ? '素材已归档，不能播放'
                 : selected.sources.some(source => source.excludedReason === 'preview') ? '预览代理文件已排除，原片不可用'
-                  : selected.available ? '打开预览后播放' : '素材文件不可用'}</div>}
+                  : available ? '打开预览后播放' : '素材文件不可用'}</div>}
             {movedOut && <p className={styles.movedHint} role="status" data-testid="material-moved-out">
               已移出「{folderLabel(folder)}」，预览和播放位置保留
             </p>}

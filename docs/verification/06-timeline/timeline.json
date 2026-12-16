@@ -1,0 +1,221 @@
+[
+  {
+    "label": "idle",
+    "startToDragMs": 8230,
+    "releaseMs": 8321,
+    "originalDraws": 25,
+    "after": [
+      [
+        159,
+        74,
+        960
+      ],
+      [
+        152,
+        69,
+        960
+      ]
+    ],
+    "original": [
+      [
+        91,
+        18,
+        1440
+      ],
+      [
+        54,
+        0,
+        1440
+      ]
+    ],
+    "draws": 140,
+    "end": 6.36,
+    "cutGapMs": 70,
+    "videoVoiceP95ms": 46.89,
+    "voiceMusicP95ms": 3.23,
+    "avSamples": 140,
+    "seekDrawRelativeToUpMs": 62
+  },
+  {
+    "label": "B",
+    "startToDragMs": 8585,
+    "releaseMs": 8856,
+    "originalDraws": 30,
+    "after": [
+      [
+        223,
+        92,
+        960
+      ],
+      [
+        293,
+        139,
+        960
+      ]
+    ],
+    "original": [
+      [
+        94,
+        18,
+        1440
+      ],
+      [
+        0,
+        0,
+        0
+      ]
+    ],
+    "draws": 142,
+    "end": 6.36,
+    "cutGapMs": 54,
+    "videoVoiceP95ms": 151.12,
+    "voiceMusicP95ms": 9.66,
+    "avSamples": 141,
+    "seekDrawRelativeToUpMs": -12,
+    "load": {
+      "mode": "B",
+      "round": 0,
+      "wallMs": 25772,
+      "cpuSeconds": 329.67,
+      "ready": 3,
+      "strictPass": 2,
+      "validationWarnings": 1,
+      "additionalAttempts": 3,
+      "cacheMs": 4,
+      "cacheEncodes": 0,
+      "bytes": 2606035,
+      "gpu": {
+        "samples": 7,
+        "gpuAvg": 27.142857142857142,
+        "gpuMax": 63,
+        "memAvg": 12,
+        "decoderAvg": 2.2857142857142856,
+        "encoderAvg": 20.428571428571427,
+        "usedMemoryAvgMiB": 1780.7142857142858,
+        "usedMemoryMaxMiB": 1912
+      },
+      "engines": {
+        "3d": {
+          "avg": 7.5,
+          "max": 29,
+          "samples": 24
+        },
+        "videodecode": {
+          "avg": 4.5,
+          "max": 7,
+          "samples": 2
+        },
+        "videoencode": {
+          "avg": 9.166666666666666,
+          "max": 22,
+          "samples": 12
+        },
+        "cuda": {
+          "avg": 10.9,
+          "max": 31,
+          "samples": 10
+        },
+        "copy": {
+          "avg": 1.6666666666666667,
+          "max": 3,
+          "samples": 9
+        }
+      }
+    },
+    "encodeWindowMs": [
+      139,
+      23519
+    ]
+  },
+  {
+    "label": "C",
+    "startToDragMs": 8417,
+    "releaseMs": 8638,
+    "originalDraws": 27,
+    "after": [
+      [
+        218,
+        68,
+        960
+      ],
+      [
+        290,
+        129,
+        960
+      ]
+    ],
+    "original": [
+      [
+        94,
+        20,
+        1440
+      ],
+      [
+        0,
+        0,
+        1440
+      ]
+    ],
+    "draws": 160,
+    "end": 6.36,
+    "cutGapMs": 54,
+    "videoVoiceP95ms": 88.25,
+    "voiceMusicP95ms": 20.63,
+    "avSamples": 159,
+    "seekDrawRelativeToUpMs": -31,
+    "load": {
+      "mode": "C",
+      "round": 0,
+      "wallMs": 17368,
+      "cpuSeconds": 190.72,
+      "ready": 3,
+      "strictPass": 2,
+      "validationWarnings": 1,
+      "additionalAttempts": 3,
+      "cacheMs": 5,
+      "cacheEncodes": 0,
+      "bytes": 3308447,
+      "gpu": {
+        "samples": 9,
+        "gpuAvg": 29.88888888888889,
+        "gpuMax": 42,
+        "memAvg": 1.7777777777777777,
+        "decoderAvg": 2.888888888888889,
+        "encoderAvg": 11.777777777777779,
+        "usedMemoryAvgMiB": 1988.4444444444443,
+        "usedMemoryMaxMiB": 2249
+      },
+      "engines": {
+        "3d": {
+          "avg": 2.40625,
+          "max": 4,
+          "samples": 32
+        },
+        "copy": {
+          "avg": 6.484848484848484,
+          "max": 15,
+          "samples": 33
+        },
+        "videodecode": {
+          "avg": 4.666666666666667,
+          "max": 14,
+          "samples": 6
+        },
+        "cuda": {
+          "avg": 2.4,
+          "max": 4,
+          "samples": 15
+        },
+        "videoencode": {
+          "avg": 5.533333333333333,
+          "max": 10,
+          "samples": 15
+        }
+      }
+    },
+    "encodeWindowMs": [
+      152,
+      15280
+    ]
+  }
+]

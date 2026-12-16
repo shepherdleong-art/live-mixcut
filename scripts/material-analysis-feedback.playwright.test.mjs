@@ -1,6 +1,7 @@
 // 素材分析反馈的最小生产验收：一条成功、一条由本机假模型返回 HTTP 451。
 // 不读取正式任务，不调用真实供应商。
 import { skipFirstPreviewProxyPrompt } from './live-mixcut-material-dialogs.playwright.mjs';
+import { desktopImportEnv, installDesktopImportBridge } from './live-mixcut-desktop-bridge.playwright.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -72,6 +73,7 @@ let server;
 let browser;
 let page;
 let logs = '';
+let bridge;
 
 async function json(url, body, method = 'POST') {
   const response = await fetch(`${origin}${url}`, body === undefined ? undefined : {
@@ -120,7 +122,7 @@ async function stop() {
 try {
   server = spawn(process.execPath, ['server.js'], {
     cwd: path.join(buildRoot, '.next/standalone'),
-    env: { ...process.env, LIVE_MIXCUT_DATA_ROOT: root, CREATIVE_STUDIO_DATA_ROOT: root,
+    env: { ...process.env, ...desktopImportEnv(), LIVE_MIXCUT_DATA_ROOT: root, CREATIVE_STUDIO_DATA_ROOT: root,
       CREATIVE_STUDIO_VOLC_ASR_API_KEY: '', CREATIVE_STUDIO_VOLC_ASR_URL: '',
       HOSTNAME: '127.0.0.1', PORT: String(port), NEXT_TELEMETRY_DISABLED: '1' },
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -153,20 +155,27 @@ try {
   const pageErrors = [];
   page.on('pageerror', error => pageErrors.push(error.message));
   await page.goto(`${origin}/live-mixcut/${project.id}`, { waitUntil: 'networkidle' });
+  bridge = await installDesktopImportBridge(page, origin);
+  await page.reload({ waitUntil: 'networkidle' });
   await page.getByRole('combobox', { name: 'AI 模型', exact: true }).selectOption(provider.id);
   const importTools = page.locator('details').filter({ has: page.locator('summary', { hasText: '导入与分析 ·' }) }).first();
   const openImportTools = async () => {
     if (!await importTools.evaluate(details => details.open)) await importTools.locator('summary').first().click();
-    await expect(page.getByLabel('选择实拍视频', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: '选择视频', exact: true })).toBeVisible();
   };
   await skipFirstPreviewProxyPrompt(page);
-  await page.getByLabel('选择实拍视频', { exact: true }).setInputFiles(videos);
+  await bridge.chooseFiles(videos);
   await expect.poll(async () => (await notes()).items.length, { timeout: 20_000 }).toBe(2);
   // 给成功素材设定有效片段，隔离本用例的画面 451 与 Luna 边界服务。
   const rangesUrl = `/api/live-mixcut/batches/${project.batchId}/formula/ranges?projectId=${project.id}`;
   const ranges = await json(rangesUrl, undefined, 'GET');
   const successAsset = ranges.items.find(item => item.names.includes(successName));
   assert(successAsset);
+  // 原路径登记延迟探测媒体。先在线打开原片，取得保存片段需要的可信时长。
+  const media = await fetch(`${origin}/api/live-mixcut/assets/${successAsset.assetId}/preview?projectId=${project.id}&original=1`);
+  assert.equal(media.status, 200);
+  assert.equal(media.headers.get('x-preview-source'), 'original');
+  await media.arrayBuffer();
   await json(rangesUrl, { assetId: successAsset.assetId, contentFingerprint: successAsset.contentFingerprint,
     expectedInputRevision: ranges.inputRevision, expectedRangeRevision: 0, confirmed: true,
     ranges: [{ inUs: 0, outUs: 560_000 }] }, 'PUT');
@@ -382,6 +391,7 @@ try {
 } finally {
   releaseFailure();
   if (browser) await browser.close();
+  bridge?.cleanup();
   await stop();
   fixture.closeAllConnections();
   await new Promise(resolve => fixture.close(resolve));

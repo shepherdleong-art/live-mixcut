@@ -1,4 +1,4 @@
-import { seedLiveMixcutProjects, seedFormulaMaterialAnalysis } from './live-mixcut-test-helpers.ts';
+import { seedLiveMixcutProjects, seedFormulaManualRanges, seedFormulaMaterialAnalysis } from './live-mixcut-test-helpers.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -16,6 +16,7 @@ process.env.CREATIVE_STUDIO_LIVE_MIXCUT_ENABLE = '1';
 process.env.FINAL_EDIT_ALIGNMENT_BASE_URL = 'https://alignment.example';
 process.env.FINAL_EDIT_ALIGNMENT_API_KEY = 'fixture';
 const db = new Database(path.join(root, 'test.db'));
+assert.equal(path.resolve(db.name), path.join(root, 'test.db'));
 const originalFetch = globalThis.fetch;
 try {
   const { checkBatchProductionReadiness } = await import('../lib/live-mixcut/readiness.ts');
@@ -62,7 +63,7 @@ try {
   const musicFingerprint = await computeFingerprintFromFile(musicPath);
   db.prepare('INSERT INTO final_edit_bgm_tracks (id,relativePath,fileFingerprint,durationUs,status) VALUES (?,?,?,?,?)')
     .run('music', 'bgm/tone.wav', musicFingerprint, 8_000_000, 'ready');
-  const source = path.join(root, 'source.mp4'), silent = path.join(root, 'silent.mp4'), voice = path.join(root, 'voice.wav');
+  const source = path.join(root, 'source.mov'), silent = path.join(root, 'silent.mp4'), voice = path.join(root, 'voice.wav');
   // 0–5s = 220Hz, 5–6s = 660Hz, 6–7s = 880Hz, 7–8s = 220Hz.
   // A wrong 0s seek is distinguishable from the two seconds actually selected.
   await runFfmpeg(['-f', 'lavfi', '-i', 'color=green:s=64x64:r=24:d=8', '-f', 'lavfi', '-i',
@@ -75,18 +76,58 @@ try {
     const assetId = await registerManagedCopy(db, 'p', { sourcePath: file });
     registerFormulaAssetBinding(db, 'p', batchId, { assetId, sourcePath: name });
   }
-  await seedFormulaMaterialAnalysis({ db }, 'p', batchId);
+  const { organizeFormulaMaterialNotes, readFormulaMaterialNotes } = await import('../lib/live-mixcut/formula/material-notes.ts');
+  const { VIDEO_ACTION_ANALYSIS_METHOD } = await import('../lib/media-core/adapters/video-analysis.ts');
+  const vo = getFormulaMaterialIndex(db, 'p', batchId).bindings.find(b => b.logicalCode === 'VO1')!;
+  const store = await import('../lib/live-mixcut/preview-proxy/store.ts');
+  const queue = await import('../lib/live-mixcut/preview-proxy/queue.ts');
+  const { statIdentityJson } = await import('../lib/live-mixcut/media-catalog.ts');
+  store.setBatchPreviewMode(db, 'p', batchId, 'enabled');
+  queue.enqueueBatchPreviewProxies(db, 'p', batchId);
+  queue.kickPreviewProxyQueue(db);
+  await queue.waitForPreviewProxyQueue(db);
+  const row = store.getPreviewProxyRow(db, 'p', vo.assetId)!;
+  assert.equal(row.status, 'ready', row.failureReason ?? '');
+  await runFfmpeg(['-f', 'lavfi', '-i', 'color=red:s=64x64:r=24:d=8', '-f', 'lavfi', '-i',
+    'sine=frequency=1230:duration=8', '-c:a', 'aac', '-c:v', 'libx264', '-y', row.proxyPath]);
+  store.updatePreviewProxyRow(db, row.id, { status: 'ready', mediaJson: JSON.stringify({
+    ...JSON.parse(row.mediaJson), ...await (await import('../lib/ffmpeg.ts')).probeVideoMedia(row.proxyPath),
+    proxyIdentity: statIdentityJson(fs.statSync(row.proxyPath)),
+  }) });
+  const rgb = path.join(root, 'sample.rgb');
+  async function color(file: string, at: number) {
+    await runFfmpeg(['-ss', String(at), '-i', file, '-vf', 'scale=1:1', '-frames:v', '1', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-y', rgb]);
+    return fs.readFileSync(rgb);
+  }
+  let proxyRead = false;
+  globalThis.fetch = async () => Response.json({ text: '好擦洗。', words: [{ word: '好擦洗', start: 5.125, end: 6.875 }] });
+  const notes = await organizeFormulaMaterialNotes(db, 'p', batchId,
+    { expectedRevision: readFormulaMaterialNotes(db, 'p', batchId).revision },
+    { id: 'fixture', name: '画面验证', model: 'fixture', async analyze({ assetId, filePath }) {
+      if (assetId === vo.assetId) {
+        const [r,g,b] = await color(filePath, 5.5);
+        assert.ok(r > 200 && g < 40 && b < 40, '分析应读取红色代理');
+        proxyRead = true;
+      }
+      return { method: VIDEO_ACTION_ANALYSIS_METHOD, durationUs: assetId === vo.assetId ? 8_000_000 : 2_000_000,
+        folders: [], summary: '展示', sellingPoints: [], semanticTags: [], qualityIssues: [], coverFrameTimesUs: [],
+        usableRanges: [{ startUs: 0, endUs: 1_000_000, qualityScore: 1 }],
+        scenes: [{ startUs: 0, endUs: 1_000_000, description: '展示', labels: [], qualityScore: 1 }] };
+    } });
+  assert.deepEqual(notes.run?.errors, []);
+  assert.ok(proxyRead);
+  seedFormulaManualRanges({ db }, 'p', batchId);
   const book = new ExcelJS.Workbook();
   book.addWorksheet('脚本').addRows([
     ['序号', '平台', '镜头数', '预估时长(s)', '画面分镜(逻辑镜号组合)', '脚本文案'], [141, '抖音', 2, 3, 'VO1 G1', '好擦洗。坐得稳。'],
   ]);
   const imported = await createFormulaImportSession(db, 'p', batchId, { kind: 'scripts', filename: '脚本.xlsx',
-    bytes: Buffer.from(await book.xlsx.writeBuffer()), expectedRevision: 2 });
-  confirmFormulaImportSession(db, 'p', batchId, imported.id, { expectedRevision: 2, excludedKeys: [] });
+    bytes: Buffer.from(await book.xlsx.writeBuffer()), expectedRevision: notes.revision });
+  confirmFormulaImportSession(db, 'p', batchId, imported.id, { expectedRevision: notes.revision, excludedKeys: [] });
   const production = defaultFormulaProductionSettings();
   production.packaging = { mode: 'none', templateIds: [] }; // Audio-only regression; real packaging has its own generation/render test.
   production.audio = { mode: 'mixed', tts: { providerId: 'vapi-qwen3-tts', voice: 'Cherry', speed: 1 } };
-  const settings = await saveFormulaSettings(db, 'p', batchId, { expectedInputRevision: 3, expectedSettingsRevision: 0,
+  const settings = await saveFormulaSettings(db, 'p', batchId, { expectedInputRevision: notes.revision + 1, expectedSettingsRevision: 0,
     scriptsSessionId: imported.id, settings: { selections: [{ key: '1:2', copies: 1 }], bgm: { mode: 'none', trackIds: [] }, production,
       timing: { mode: 'fixed', scope: 'body', overrideDurationSec: 3, speechMarginMs: 125 } } });
   // 生成只认「分析素材」留下的口播区间：先放一条同一服务身份下的识别结果。
@@ -100,7 +141,7 @@ try {
       words: [{ text: '好擦洗', startUs: 5_125_000, endUs: 6_875_000 }], audioStreamIndex: 0,
       transcriptionIdentity: speechService.identity },
   });
-  const request = await createFormulaGenerationRequest(db, 'p', batchId, { requestKey: 'render-audio', settingsId: settings.saved!.id, expectedInputRevision: 3 });
+  const request = await createFormulaGenerationRequest(db, 'p', batchId, { requestKey: 'render-audio', settingsId: settings.saved!.id, expectedInputRevision: notes.revision + 1 });
   globalThis.fetch = async (url, init) => String(url).endsWith('/audio/speech')
     ? Response.json({ output: { audio: { data: fs.readFileSync(voice).toString('base64') } } })
     : init?.body instanceof FormData && init.body.has('prompt')
@@ -121,6 +162,21 @@ try {
     [[5_000_000, 7_000_000, 0, 2_000_000], [0, 1_000_000, 2_000_000, 3_000_000]]);
   const renderInput = { db, projectId: 'p', batchId, batchVersionId: request.batchVersionId, planId, outputVersionId: view.outputVersionId!,
     outputSize: { width: 64, height: 64 } };
+  // Chromium may abandon a preload as playback opens a second range on the same voice track.
+  const { resolveFormulaPreviewVoiceTrack } = await import('../lib/live-mixcut/formula/preview-voice-track.ts');
+  const preload = new AbortController();
+  const track = (signal: AbortSignal) => resolveFormulaPreviewVoiceTrack({
+    ...renderInput, signal, expectedHash: view.formulaPreview!.audioTimeline.voiceTrack!.contentHash,
+  });
+  const preloading = track(preload.signal);
+  const playback = track(new AbortController().signal);
+  preload.abort();
+  const [cancelled, playing] = await Promise.allSettled([preloading, playback]);
+  assert.equal(cancelled.status, 'rejected');
+  if (playing.status === 'rejected') throw playing.reason;
+  assert.equal(playing.value.mimeType, 'audio/flac');
+  assert.ok(fs.statSync(playing.value.absolutePath).size > 0);
+  assert.equal((await track(new AbortController().signal)).cacheHit, true);
   const expectedRenderHash = computeFullRenderContractHash({ ...resolveFullRenderContract(db, view.outputVersionId!),
     outputWidth: 64, outputHeight: 64 });
   const beforeRender = (db.prepare('SELECT arrangementJson FROM live_mixcut_output_versions WHERE id=?')
@@ -207,6 +263,8 @@ try {
   }
   const decoded = await samples(result.videoAbsolutePath);
   const intro = 20 / 25;
+  const [red, green, blue] = await color(result.videoAbsolutePath, intro + 0.5);
+  assert.ok(green > red + 40 && green > blue + 40, '正式成片应读取绿色原片');
   function rms(pcm: Float32Array, start: number, duration: number) {
     const from = Math.round(start * 48_000), count = Math.round(duration * 48_000);
     let sum = 0;

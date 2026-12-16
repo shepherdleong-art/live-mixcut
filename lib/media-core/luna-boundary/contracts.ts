@@ -128,6 +128,7 @@ export interface LunaStageCacheIdentity {
     parser: string;
   };
   inputs: {
+    analysisProfile?: string;
     speechSha256: string | null;
     /** Prompt-relevant source labels are cached even when the image inputs are identical. */
     promptInputsSha256: string;

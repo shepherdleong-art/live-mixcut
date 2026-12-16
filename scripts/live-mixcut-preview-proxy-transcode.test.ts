@@ -86,6 +86,23 @@ test('cancellation and shutdown drain a stalled version check before returning',
   assert.equal(await waitForFfmpegIdle(0), 0);
 });
 
+test('CPU batch proxies preserve variable frame timing for analysis', async t => {
+  withCpuOverride(t, 'cpu');
+  const request = await batchRequest(t);
+  request.sourcePath = path.join(path.dirname(request.temporaryPath), 'camera.mov');
+  request.profile.cpuFilter = previewProxyScaleFilter();
+  await runFfmpeg(['-f', 'lavfi', '-i', 'testsrc2=s=160x90:r=25:d=4',
+    '-vf', "select='lt(n,20)+not(mod(n,4))+gte(n,80)'", '-fps_mode', 'vfr',
+    '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', request.sourcePath]);
+  const run = createPreviewProxyTranscodeRunner({ log() {} });
+  const result = await run(request, { timeoutMs: 30_000 });
+  assert.equal(result.encoder, 'libx264');
+  const { analysisClock } = await import('../lib/live-mixcut/formula/analysis-clock.ts');
+  const clock = await analysisClock(request.sourcePath, request.temporaryPath);
+  assert.equal(clock.evidence.frames, 55);
+  assert.equal(clock.evidence.maxDeltaUs, 0);
+});
+
 test('the controlled cache profile encodes the first video and all optional audio on CPU', async (t) => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'preview-proxy-transcode-'));
   t.after(() => fs.rm(directory, { recursive: true, force: true }));
@@ -294,12 +311,13 @@ test('an unavailable NVIDIA path cools for one minute and force-CPU ignores cach
   ]);
 });
 
-test('input-specific NVENC rejection retries CPU without cooling the hardware path', async (t) => {
+test('NVENC rejection cools only matching inputs until expiry', async (t) => {
   withCpuOverride(t);
   const request = await batchRequest(t);
   let fail = true;
+  let time = 0;
   const launched: string[] = [];
-  const run = createPreviewProxyTranscodeRunner({
+  const run = createPreviewProxyTranscodeRunner({ now: () => time,
     resolvePath: () => 'test-ffmpeg',
     async run(args) {
       if (args.includes('lavfi')) { launched.push('probe'); return; }
@@ -318,8 +336,11 @@ test('input-specific NVENC rejection retries CPU without cooling the hardware pa
   assert.equal(result.attempts, 2);
   assert.equal(result.encoder, 'libx264');
   assert.match(result.fallbackReasons[0], /Invalid input width/);
+  await run({ ...request, sourcePath: 'same-format.mov' }, { timeoutMs: 20_000 });
+  await run({ ...request, media: { ...request.media!, rotation: 180 } }, { timeoutMs: 20_000 });
+  time += 61_000;
   await run(request, { timeoutMs: 20_000 });
-  assert.deepEqual(launched, ['probe', 'h264_nvenc', 'libx264', 'h264_nvenc']);
+  assert.deepEqual(launched, ['probe', 'h264_nvenc', 'libx264', 'libx264', 'h264_nvenc', 'h264_nvenc']);
 });
 
 test('an NVENC session failure skips all other NVENC attempts and cools only the current binary', async (t) => {
@@ -595,4 +616,101 @@ test('a requested CUDA decode is confirmed only by runtime decoder evidence and 
   const software = await run(request, { timeoutMs: 20_000 });
   assert.equal(software.actualDecode, 'CPU');
   assert.deepEqual(logs, [unconfirmed, confirmed, software]);
+});
+
+const camera = {
+  width: 2160, height: 3840, codedWidth: 3840, codedHeight: 2160, rotation: 90,
+  videoCodec: 'h264', pixelFormat: 'yuv422p10le', fps: 50, averageFps: 50, colorSpace: 'bt709',
+};
+
+test('04 camera tries hardware decode first then uploads CPU frames and scales before rotation', async t => {
+  withCpuOverride(t);
+  const request = { ...await batchRequest(t), media: camera };
+  const routes: string[] = [];
+  const run = createPreviewProxyTranscodeRunner({
+    enableCameraUpload: true,
+    resolvePath: () => 'ffmpeg',
+    async run(args, options) {
+      if (args.includes('lavfi')) return;
+      if (args.includes('-hwaccel')) {
+        routes.push('decode');
+        throw new Error('Failed setup for format cuda: hwaccel initialisation returned error.');
+      }
+      routes.push(args[args.indexOf('-vf') + 1]);
+      options?.onStderrChunk?.('[graph 0 input from stream 0:0 @ 001] pixfmt:yuv422p10le\n[Parsed_scale_cuda_2 @ 002] w:3840 h:2160 fmt:nv12 -> w:1280 h:720 fmt:nv12');
+    },
+  });
+  const result = await run(request, { timeoutMs: 20000 });
+  assert.deepEqual(routes, ['decode', 'format=nv12,hwupload_cuda,scale_cuda=1280:720:format=nv12,hwdownload,format=nv12,transpose=cclock,format=yuv420p']);
+  assert.equal(result.actualScale, 'CUDA');
+  assert.equal(result.actualDecode, 'CPU');
+});
+
+test('incompatible upload cools only the measured format and preserves hardware controls', async t => {
+  withCpuOverride(t);
+  const request = await batchRequest(t);
+  const routes: string[] = [];
+  let control = false;
+  let clock = 0;
+  const run = createPreviewProxyTranscodeRunner({
+    enableCameraUpload: true,
+    resolvePath: () => 'ffmpeg', now: () => clock, log() {},
+    async run(args, options) {
+      if (args.includes('lavfi')) return;
+      assert.equal(options?.timeoutMs, 20000 - clock % 300);
+      clock += 100;
+      if (args.includes('-hwaccel')) {
+        routes.push('decode');
+        if (!control) throw new Error('Hardware does not support this format');
+      } else if (args.some(value => value.includes('hwupload_cuda'))) {
+        routes.push('C');
+        throw new Error("No such filter: 'hwupload_cuda'");
+      } else routes.push(args.includes('h264_nvenc') ? 'B' : 'A');
+    },
+  });
+  for (const media of [camera, camera, { ...camera, pixelFormat: 'yuv420p' }]) {
+    clock = 0;
+    control = media.pixelFormat === 'yuv420p';
+    const result = await run({ ...request, media }, { timeoutMs: 20000 });
+    assert.equal(result.actualScale, '未确认');
+    if (!control) assert.match(result.fallbackReasons.join(' '), /hwupload_cuda/);
+  }
+  assert.deepEqual(routes, ['decode', 'C', 'B', 'B', 'decode']);
+});
+
+test('probe filter failure keeps software scaling with NVENC available', async t => {
+  withCpuOverride(t);
+  const request = await batchRequest(t);
+  const run = createPreviewProxyTranscodeRunner({
+    resolvePath: () => 'ffmpeg', log() {},
+    async run(args, options) {
+      if (args.includes('lavfi')) throw new Error("No such filter: 'scale_cuda'");
+      assert.ok(args.includes(request.profile.cpuFilter));
+      options?.onStderrChunk?.('[Parsed_scale_0 @ 012] w:3840 h:2160 fmt:yuv420p -> w:1280 h:720 fmt:yuv420p');
+    },
+  });
+  const result = await run(request, { timeoutMs: 20000 });
+  assert.equal(result.encoder, 'h264_nvenc');
+  assert.equal(result.actualScale, 'CPU');
+  assert.match(result.fallbackReasons.join(' '), /scale_cuda/);
+});
+test('06 camera defaults to B after hardware decode fails and reuses that decision', async t => {
+  withCpuOverride(t);
+  const request = { ...await batchRequest(t), media: camera };
+  const routes: string[] = [];
+  const run = createPreviewProxyTranscodeRunner({
+    resolvePath: () => 'ffmpeg', log() {},
+    async run(args) {
+      if (args.includes('lavfi')) return;
+      if (args.includes('-hwaccel')) {
+        routes.push('decode');
+        throw new Error('Hardware does not support this format');
+      }
+      assert.ok(args.includes('h264_nvenc'));
+      routes.push(args.some(value => value.includes('hwupload_cuda')) ? 'C' : 'B');
+    },
+  });
+  await run(request, { timeoutMs: 20000 });
+  await run(request, { timeoutMs: 20000 });
+  assert.deepEqual(routes, ['decode', 'B', 'B']);
 });

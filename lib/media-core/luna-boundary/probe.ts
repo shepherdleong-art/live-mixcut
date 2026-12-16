@@ -37,6 +37,7 @@ export interface LunaSourceIdentity {
 }
 
 export interface LunaPreparedVideo {
+  analysisProfile?: string;
   timing: LunaVideoTiming;
   frames: LunaPreparedFrame[];
   source: LunaSourceIdentity;
@@ -347,6 +348,7 @@ export async function probeLunaVideoStreamTiming(input: {
  */
 export async function prepareLunaVideo(input: {
   filePath: string;
+  packetsOnly?: boolean;
   signal?: AbortSignal;
 }): Promise<LunaPreparedVideo> {
   input.signal?.throwIfAborted();
@@ -370,6 +372,9 @@ export async function prepareLunaVideo(input: {
 
   // Fall back to decoded frame probing only when container packets lack usable PTS.
   const packetsComplete = packets.length > 0 && frameValues.length === packets.length;
+  if (input.packetsOnly && (!packetsComplete || (Number(stream.nb_frames) > 0 && Number(stream.nb_frames) !== packets.length))) {
+    throw new Error('时间映射缺少完整的 packet PTS，请重新准备代理');
+  }
   if (!packetsComplete) {
     json = await readProbeJson(input.filePath, input.signal);
     input.signal?.throwIfAborted();

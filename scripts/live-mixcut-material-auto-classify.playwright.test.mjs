@@ -2,6 +2,7 @@
 // Covers ticket 05 in the actual folder browser: no-script analyse-all, automatic
 // classification, retry, stop/late-response rejection, manual precedence and restart.
 import { skipFirstPreviewProxyPrompt } from './live-mixcut-material-dialogs.playwright.mjs';
+import { desktopImportEnv, installDesktopImportBridge } from './live-mixcut-desktop-bridge.playwright.mjs';
 import assert from 'node:assert/strict';
 import { packagedChromium, stopTestServer } from './live-mixcut-playwright-runtime.mjs';
 import fs from 'node:fs';
@@ -107,6 +108,7 @@ let server;
 let browser;
 let page;
 let logs = '';
+let bridge;
 async function start() {
   const env = { ...process.env };
   delete env.CREATIVE_STUDIO_VOLC_ASR_API_KEY;
@@ -115,7 +117,7 @@ async function start() {
   delete env.FINAL_EDIT_ALIGNMENT_API_KEY;
   server = spawn(process.execPath, ['server.js'], {
     cwd: path.join(buildRoot, '.next/standalone'),
-    env: { ...env, LIVE_MIXCUT_DATA_ROOT: root, CREATIVE_STUDIO_DATA_ROOT: root,
+    env: { ...env, ...desktopImportEnv(), LIVE_MIXCUT_DATA_ROOT: root, CREATIVE_STUDIO_DATA_ROOT: root,
       CREATIVE_STUDIO_LIVE_MIXCUT_ENABLE: '1', HOSTNAME: '127.0.0.1', PORT: String(port),
       NEXT_TELEMETRY_DISABLED: '1' },
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -182,6 +184,8 @@ try {
   const pageErrors = [];
   page.on('pageerror', error => pageErrors.push(error.message));
   await page.goto(origin, { waitUntil: 'networkidle' });
+  bridge = await installDesktopImportBridge(page, origin);
+  await page.reload({ waitUntil: 'networkidle' });
   await page.getByTestId('new-live-mixcut-store').selectOption('K店');
   await page.getByTestId('new-live-mixcut-product-code').fill('CLASS05');
   await page.getByTestId('new-live-mixcut-editor').fill('自动归类验收');
@@ -208,9 +212,9 @@ try {
   };
 
   await page.getByRole('button', { name: '准备素材', exact: true }).click();
-  await expect(page.getByLabel('选择实拍视频', { exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: '选择视频', exact: true })).toBeEnabled();
   await skipFirstPreviewProxyPrompt(page);
-  await page.getByLabel('选择实拍视频', { exact: true }).setInputFiles(initialFiles);
+  await bridge.chooseFiles(initialFiles);
   await expect.poll(async () => (await view()).items.length, { timeout: 20_000 }).toBe(4);
   await page.waitForTimeout(1_800);
   assert.equal(calls.length, 0, '导入和首次刷新不得调用模型');
@@ -281,7 +285,8 @@ try {
   await expect(page.getByTestId('material-folder-pain_opening')).toContainText('1');
 
   // 一轮启动后再导入一条：本轮不暗中加入；占住响应时人工勾选，迟到 AI 不能覆盖。
-  await page.getByLabel('选择实拍视频', { exact: true }).setInputFiles(lateFile);
+  await setImportToolsOpen(true);
+  await bridge.chooseFiles([lateFile]);
   await expect.poll(async () => (await view()).items.length, { timeout: 20_000 }).toBe(5);
   const callsBeforeLate = calls.length;
   await page.waitForTimeout(1_500);
@@ -343,6 +348,7 @@ try {
   throw error;
 } finally {
   if (browser) await browser.close();
+  bridge?.cleanup();
   await stop().catch(() => {});
   await new Promise(resolve => fixture.close(() => resolve()));
   fs.rmSync(root, { recursive: true, force: true });

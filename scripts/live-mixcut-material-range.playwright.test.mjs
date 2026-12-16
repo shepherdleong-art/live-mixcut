@@ -10,6 +10,7 @@ import net from 'node:net';
 import { spawn, spawnSync } from 'node:child_process';
 import { chromium, expect } from '@playwright/test';
 import ffmpeg from 'ffmpeg-static';
+import { desktopImportEnv, installDesktopImportBridge } from './live-mixcut-desktop-bridge.playwright.mjs';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'live-mixcut-material-range-ui-'));
 const evidence = path.resolve('outputs/verification/13-material-range');
@@ -26,6 +27,7 @@ let server;
 let browser;
 let page;
 let logs = '';
+let bridge;
 
 async function api(url, body, method = 'POST') {
   const response = await fetch(`${origin}${url}`, body === undefined ? undefined : {
@@ -39,7 +41,7 @@ async function api(url, body, method = 'POST') {
 try {
   server = spawn(process.execPath, ['server.js'], {
     cwd: path.resolve('.next/standalone'),
-    env: { ...process.env, LIVE_MIXCUT_DATA_ROOT: root, CREATIVE_STUDIO_DATA_ROOT: root,
+    env: { ...process.env, ...desktopImportEnv(), LIVE_MIXCUT_DATA_ROOT: root, CREATIVE_STUDIO_DATA_ROOT: root,
       CREATIVE_STUDIO_LIVE_MIXCUT_ENABLE: '1', HOSTNAME: '127.0.0.1', PORT: String(port),
       NEXT_TELEMETRY_DISABLED: '1' },
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -83,7 +85,9 @@ try {
   await api(`${base}/imports?${q}`, undefined, 'GET');
 
   await page.goto(taskUrl, { waitUntil: 'networkidle' });
-  await page.getByLabel('选择实拍视频', { exact: true }).setInputFiles(videoPath);
+  bridge = await installDesktopImportBridge(page, origin);
+  await page.reload({ waitUntil: 'networkidle' });
+  await bridge.chooseFiles([videoPath]);
   await expect.poll(async () => (await api(`${base}/material-view?${q}`, undefined, 'GET')).items.length,
     { timeout: 30_000 }).toBe(1);
   // 批次首次导入后提示一次预览代理；这里先跳过，片段编辑器仍会按需准备缩略图。
@@ -260,6 +264,7 @@ try {
   throw error;
 } finally {
   if (browser) await browser.close().catch(() => {});
+  bridge?.cleanup();
   if (server && server.exitCode === null) {
     server.kill('SIGTERM');
     await new Promise(resolve => {

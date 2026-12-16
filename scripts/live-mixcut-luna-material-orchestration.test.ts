@@ -38,13 +38,14 @@ import {
 
 const US = 1_000_000;
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'luna-material-orchestration-'));
-process.env.LIVE_MIXCUT_DATA_ROOT = root;
+process.env.CREATIVE_STUDIO_DATA_ROOT = process.env.LIVE_MIXCUT_DATA_ROOT = root;
 process.env.CREATIVE_STUDIO_LIVE_MIXCUT_ENABLE = '1';
 delete process.env.CREATIVE_STUDIO_VOLC_ASR_API_KEY;
 delete process.env.FINAL_EDIT_ALIGNMENT_BASE_URL;
 delete process.env.FINAL_EDIT_ALIGNMENT_API_KEY;
 
 const db = new Database(path.join(root, 'workbench.db'));
+assert.equal(path.resolve(db.name), path.join(root, 'workbench.db'));
 const { closeDb } = await import('../lib/db.ts');
 
 type StageCalls = {

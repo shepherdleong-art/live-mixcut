@@ -29,6 +29,7 @@ const proxyRoutes = await import('../app/api/live-mixcut/batches/[id]/formula/pr
 const filmstripRoutes = await import('../app/api/live-mixcut/assets/[assetId]/filmstrip/route.ts');
 const { runFfmpeg, probeVideoMedia } = await import('../lib/ffmpeg.ts');
 const { closeDb, getDb } = await import('../lib/db.ts');
+assert.equal(getDb().name, path.join(root, 'data', 'workbench.db'));
 const { gracefulShutdown } = await import('../lib/shutdown.ts');
 const { createBatchProduction } = await import('../lib/live-mixcut/versions.ts');
 const { registerLinkedSource, listAssetSources } = await import('../lib/live-mixcut/media-catalog.ts');
@@ -71,6 +72,7 @@ let projectId = '';
 let batchA = '';
 let batchB = '';
 const db = getDb();
+assert.ok(path.resolve(db.name).startsWith(root + path.sep), '代理测试数据库必须位于临时根');
 
 try {
   const project = (await readJson(await projectRoutes.POST(new NextRequest('http://localhost/api/live-mixcut/projects', {

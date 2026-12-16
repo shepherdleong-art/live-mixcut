@@ -1,6 +1,7 @@
 // 生产构建 + 临时数据根 + 真实 SQLite/媒体 + 公开 API/浏览器界面。
 // 不调用外部模型；失败与跨窗口竞争只在公开 PATCH 边界注入，持久化仍走真实数据层。
 import { skipFirstPreviewProxyPrompt } from './live-mixcut-material-dialogs.playwright.mjs';
+import { desktopImportEnv, installDesktopImportBridge } from './live-mixcut-desktop-bridge.playwright.mjs';
 import assert from 'node:assert/strict';
 import { packagedChromium, stopTestServer } from './live-mixcut-playwright-runtime.mjs';
 import fs from 'node:fs';
@@ -28,13 +29,13 @@ let server;
 let browser;
 let page;
 let logs = '';
+let bridge;
 
 async function start() {
   server = spawn(process.execPath, ['server.js'], {
     cwd: path.join(buildRoot, '.next/standalone'),
     env: {
-      ...process.env,
-      LIVE_MIXCUT_DATA_ROOT: root,
+      ...process.env, ...desktopImportEnv(), LIVE_MIXCUT_DATA_ROOT: root,
       CREATIVE_STUDIO_DATA_ROOT: root,
       HOSTNAME: '127.0.0.1',
       PORT: String(port),
@@ -95,6 +96,8 @@ try {
   const pageErrors = [];
   page.on('pageerror', error => pageErrors.push(error.message));
   await page.goto(origin, { waitUntil: 'networkidle' });
+  bridge = await installDesktopImportBridge(page, origin);
+  await page.reload({ waitUntil: 'networkidle' });
   await page.getByTestId('new-live-mixcut-store').selectOption('K店');
   await page.getByTestId('new-live-mixcut-product-code').fill('FOLDERS04');
   await page.getByTestId('new-live-mixcut-editor').fill('文件夹验收');
@@ -111,9 +114,9 @@ try {
   const itemNamed = async part => (await view()).items.find(item =>
     item.sources.some(source => source.sourceName.includes(part)));
 
-  await expect(page.getByLabel('选择实拍视频', { exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: '选择视频', exact: true })).toBeEnabled();
   await skipFirstPreviewProxyPrompt(page);
-  await page.getByLabel('选择实拍视频', { exact: true }).setInputFiles(files);
+  await bridge.chooseFiles(files);
   await expect.poll(async () => (await view()).items.length, { timeout: 20_000 }).toBe(3);
   await expect(page.getByRole('button', { name: `查看素材 ${filenames[0]}`, exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: `查看素材 ${filenames[1]}`, exact: true })).toBeVisible();
@@ -345,7 +348,9 @@ try {
   await expect(page.getByRole('button', { name: '开启多选' })).toBeDisabled();
   await expect(page.getByRole('button', { name: '标为废片' })).toBeDisabled();
   await expect(page.getByTestId('material-details-open')).toBeDisabled();
-  await expect(page.getByLabel('选择实拍视频', { exact: true })).toBeDisabled();
+  await page.locator('details:not([open]) > summary').filter({ hasText: '导入与分析 ·' }).click();
+  await expect(page.getByRole('button', { name: '选择视频', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: '选择文件夹', exact: true })).toBeDisabled();
   assert.deepEqual(pageErrors, []);
   fs.writeFileSync(path.join(evidence, 'result.json'), JSON.stringify({
     passedAt: new Date().toISOString(),
@@ -364,6 +369,7 @@ try {
   throw error;
 } finally {
   if (browser) await browser.close().catch(() => {});
+  bridge?.cleanup();
   await stop().catch(() => {});
   fs.rmSync(root, { recursive: true, force: true });
 }

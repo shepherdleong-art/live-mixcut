@@ -1,0 +1,131 @@
+{
+  "input": {
+    "streams": [
+      {
+        "codec_name": "h264",
+        "width": 3840,
+        "height": 2160,
+        "pix_fmt": "yuv422p10le",
+        "color_space": "bt709",
+        "r_frame_rate": "50/1",
+        "avg_frame_rate": "50/1",
+        "start_time": "0.000000",
+        "duration": "1.920000",
+        "rotation": 90
+      },
+      {
+        "codec_name": "pcm_s16be",
+        "r_frame_rate": "0/0",
+        "avg_frame_rate": "0/0",
+        "start_time": "0.000000",
+        "duration": "1.920000"
+      }
+    ],
+    "count": 96,
+    "head": [
+      0,
+      0.02,
+      0.04,
+      0.06
+    ],
+    "tail": [
+      1.84,
+      1.86,
+      1.88,
+      1.9
+    ],
+    "maxDeltaMs": 0,
+    "rgbMeanAbsoluteError": [
+      0,
+      0,
+      0,
+      0
+    ]
+  },
+  "B": {
+    "streams": [
+      {
+        "codec_name": "h264",
+        "width": 720,
+        "height": 1280,
+        "pix_fmt": "yuv420p",
+        "color_space": "bt709",
+        "r_frame_rate": "50/1",
+        "avg_frame_rate": "4800000/95003",
+        "start_time": "0.000000",
+        "duration": "1.900060"
+      },
+      {
+        "codec_name": "aac",
+        "r_frame_rate": "0/0",
+        "avg_frame_rate": "0/0",
+        "start_time": "0.000000",
+        "duration": "1.920000"
+      }
+    ],
+    "count": 96,
+    "head": [
+      0,
+      0.03996,
+      0.04,
+      0.06
+    ],
+    "tail": [
+      1.85996,
+      1.86,
+      1.88,
+      1.9
+    ],
+    "maxDeltaMs": 19.960000000000033,
+    "rgbMeanAbsoluteError": [
+      2.155,
+      1.763,
+      1.745,
+      2.391
+    ]
+  },
+  "C": {
+    "streams": [
+      {
+        "codec_name": "h264",
+        "width": 720,
+        "height": 1280,
+        "pix_fmt": "yuv420p",
+        "color_space": "bt709",
+        "r_frame_rate": "50/1",
+        "avg_frame_rate": "4800000/95003",
+        "start_time": "0.000000",
+        "duration": "1.900060"
+      },
+      {
+        "codec_name": "aac",
+        "r_frame_rate": "0/0",
+        "avg_frame_rate": "0/0",
+        "start_time": "0.000000",
+        "duration": "1.920000"
+      }
+    ],
+    "count": 96,
+    "head": [
+      0,
+      0.03996,
+      0.04,
+      0.06
+    ],
+    "tail": [
+      1.85996,
+      1.86,
+      1.88,
+      1.9
+    ],
+    "maxDeltaMs": 19.960000000000033,
+    "rgbMeanAbsoluteError": [
+      2.289,
+      1.733,
+      1.736,
+      2.53
+    ]
+  },
+  "0001": true,
+  "0133": true
+}

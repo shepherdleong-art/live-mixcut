@@ -709,3 +709,32 @@ export function assertPreviewProxyBatchEditable(
     throw new BatchDomainError('not_found', '批次不存在');
   }
 }
+
+/** 只接受与核验来源、当前规格、登记文件身份一致的成品。 */
+export async function validateAnalysisProxy(row: PreviewProxyRow, source: BatchAssetSourceView,
+  fingerprint: string, original: VideoMediaProbe, signal: AbortSignal): Promise<void> {
+  const invalid = () => new BatchDomainError('invalid_input', '代理已失效或与原片不匹配，请重新准备该条代理后重试');
+  if (row.contentFingerprint !== fingerprint || row.profileVersion !== PREVIEW_PROXY_PROFILE
+    || row.sourceId !== source.id || row.sourceKind !== source.sourceKind
+    || row.sourceDirectory !== sourceDirectoryOf(source)
+    || path.basename(row.proxyPath) !== row.proxyFileName
+    || path.dirname(row.proxyPath) !== proxyDirectoryFor(row.sourceDirectory)
+    || !row.proxyFileName.startsWith(path.parse(sourceNameOf(source)).name + PREVIEW_PROXY_SUFFIX)
+    || !isPreviewProxyArtifact(row.proxyFileName) || row.proxyFileName.toLowerCase().endsWith('.part.mp4')
+    || !isProxyReadable(row)) throw invalid();
+  const registered = JSON.parse(row.mediaJson);
+  const media = await probeVideoMedia(row.proxyPath, { signal }).catch(() => null);
+  signal.throwIfAborted();
+  if (original.hasAudio && media && !media.hasAudio) {
+    throw new BatchDomainError('invalid_input', '原片有声音，但代理缺少音轨，请重新准备该条代理');
+  }
+  // Compare measured streams only. Allow two AAC frames of encoder padding/rounding at 44.1/48 kHz.
+  if (original.audioDurationSource === 'stream' && media?.audioDurationSource === 'stream'
+    && original.audioDurationUs && media.audioDurationUs && media.audioDurationUs + 50_000 < original.audioDurationUs) {
+    throw new BatchDomainError('invalid_input', '代理音轨不完整，请重新准备该条代理');
+  }
+  if (!media || media.errorMessage || !isDirectlyPlayable(media, row.proxyPath)
+    || media.width !== registered.width || media.height !== registered.height
+    || media.durationUs !== registered.durationUs || registered.sourceDurationUs !== original.durationUs
+    || Math.abs(media.width * original.height / original.width - media.height) > 3 || !isProxyReadable(row)) throw invalid();
+}

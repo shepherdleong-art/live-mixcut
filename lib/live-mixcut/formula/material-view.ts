@@ -18,6 +18,7 @@
  * - 任何读取都以素材身份聚合来源；同素材多个旧人工值按最近修订取当前值，历史修订保留。
  */
 import type Database from 'better-sqlite3';
+import { readFrozenAssetPreviewProxy } from '../preview-proxy/store.ts';
 import type { ViralPlatform } from '../viral/platforms.ts';
 import type { BatchAssetStatus, BatchAssetSourceKind } from '../assets.ts';
 import {
@@ -116,6 +117,8 @@ export interface FormulaMaterialViewItem {
   status: BatchAssetStatus;
   /** 至少有一个来源副本可用且未归档。 */
   available: boolean;
+  /** 仅供播放器使用，不影响正式候选。 */
+  offlineProxyAvailable?: boolean;
   disabled: boolean;
   sources: FormulaMaterialViewSource[];
   /** 旧编号别名与素材表定义/脚本引用，按本素材身份聚合。 */
@@ -637,6 +640,12 @@ export function readFormulaMaterialView(db: Database.Database, projectId: string
     return left < right ? -1 : left > right ? 1 : 0;
   });
   const scoped = options.assetId ? ordered.filter(item => item.assetId === options.assetId) : ordered;
+  for (const item of scoped) {
+    if (!item.available && item.status !== 'archived' && item.sources.some(source => !source.excluded)
+      && readFrozenAssetPreviewProxy(db, projectId, item.assetId, item.contentFingerprint)) {
+      item.offlineProxyAvailable = true;
+    }
+  }
   // 资料版本取用途集合版本：说明、片段、平台、类型、编号和用途变化都会推进它，
   // 下游不能只凭导入版本判断资料是否仍是同一份。
   return { revision: collection?.revision ?? index.revision, collectionId: collection?.id ?? null, editable: editing.editable,

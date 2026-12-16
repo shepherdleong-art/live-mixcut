@@ -267,6 +267,8 @@ export interface FormulaLunaBoundaryInput {
   plannedLine: string | null;
   durationUs: number;
   filePath: string;
+  reviewInput?: () => import('./analysis-input.ts').AnalysisInput | undefined;
+  resolveReviewPath?: () => Promise<string>;
   candidate: FormulaVerifiedCandidate;
   manualRange: EffectiveBoundaryManualRange | null;
   manualRangeRevision: number | null;
@@ -606,13 +608,14 @@ export async function runFormulaLunaBoundary(input: FormulaLunaBoundaryInput): P
     };
   }
 
+  let reviewPath = input.filePath;
   let prepared: LunaPreparedVideo | null = null;
   let preparationIssue: string | null = null;
   const assertSourceUnchanged = () => {
     if (!prepared) return;
     let stat: fs.Stats;
     try {
-      stat = fs.statSync(input.filePath);
+      stat = fs.statSync(reviewPath);
     } catch {
       throw new Error('原片在 Luna 分析期间已不可用，本次边界结果未保存');
     }
@@ -628,9 +631,20 @@ export async function runFormulaLunaBoundary(input: FormulaLunaBoundaryInput): P
     }
     const stages = input.stages;
     if (stages) {
+      reviewPath = await input.resolveReviewPath?.() ?? input.filePath;
       try {
-        prepared = await prepareLocally(signal => stages.prepareVideo({ filePath: input.filePath, signal }));
+        prepared = await prepareLocally(signal => stages.prepareVideo({ filePath: reviewPath, signal }));
+        const review = input.reviewInput?.();
+        const clock = review?.clock;
+        if (clock) {
+          // Keep proxy packet PTS and time base for seeking, label model frames on the original timeline.
+          if (prepared.frames.length !== clock.evidence.frames) throw new Error('复核帧时间映射不完整，请重新准备代理');
+          prepared = { ...prepared, analysisProfile: review.evidence.profile,
+            timing: { ...prepared.timing, durationUs: clock.timing.durationUs },
+            frames: prepared.frames.map(frame => ({ ...frame, timeUs: clock.toOriginal(frame.timeUs) })) };
+        }
       } catch (error) {
+        prepared = null;
         input.signal.throwIfAborted();
         const message = error instanceof Error ? error.message : String(error);
         preparationIssue = `Luna 原片时间核验失败：${message}`;
@@ -751,7 +765,7 @@ export async function runFormulaLunaBoundary(input: FormulaLunaBoundaryInput): P
     speech: input.speechEntry,
     visualRequired,
   });
-  const videoStream = prepared ? {
+  const videoStream = prepared && !input.reviewInput?.()?.clock ? {
     startUs: prepared.timing.sourceStartUs,
     endUs: prepared.timing.sourceEndUs,
     durationUs: prepared.timing.durationUs,
@@ -790,6 +804,7 @@ export async function runFormulaLunaBoundary(input: FormulaLunaBoundaryInput): P
     method: FORMULA_LUNA_FINAL_METHOD,
     projectTaskScope: formulaLunaProjectTaskScope(input.projectId),
     contentFingerprint: input.contentFingerprint,
+    reviewEvidence: input.reviewInput?.()?.evidence,
     videoStream,
     provider,
     methods: {

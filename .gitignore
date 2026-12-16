@@ -21,3 +21,6 @@ __pycache__/
 /.scratch/effective-range-editor/preview-build.log
 /.scratch/effective-range-editor/preview-build.json
 /.scratch/gemini-material-input-comparison/generated-page.js
+
+# Local camera copies, temporary databases and Electron profiles from ticket 04
+/.bench-*
