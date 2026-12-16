@@ -23,8 +23,8 @@ import {
 } from '../../media-core/effective-boundary-policy.ts';
 import { dataRoot } from '../../data-root.ts';
 import { sanitizeMessage } from '../../log-sanitize.ts';
-import { ensurePreviewProxyForAnalysis, isPreviewProxyGenerating, pendingPreviewProxyItems } from '../preview-proxy/queue.ts';
-import { getPreviewProxyRow, isDirectlyPlayable, isProxyReadable, validateAnalysisProxy } from '../preview-proxy/store.ts';
+import { ensurePreviewProxyForAnalysis, waitForAnalysisProxy } from '../preview-proxy/queue.ts';
+import { getPreviewProxyRow, isDirectlyPlayable, isProxyReadable, updatePreviewProxyRow, validateAnalysisProxy } from '../preview-proxy/store.ts';
 import { listAssetSources, resolveSourceFilePath } from '../media-catalog.ts';
 import { verifyFormulaCandidateCached, recheckFormulaCandidateCached } from './candidate-cache.ts';
 import type { FormulaVerifiedCandidate } from './candidate-media.ts';
@@ -1271,6 +1271,20 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
     const inputs = new Map<string, Promise<{ filePath: string; check: () => void }>>();
     const states: NonNullable<FormulaMaterialRunProgress['analysisInputs']> = {};
     started.progress.analysisInputs = states;
+    const calls = new Map<string, number>();
+    async function withInputCall<T>(id: string, operation: () => Promise<T>) {
+      assertRunActive();
+      calls.set(id, (calls.get(id) ?? 0) + 1);
+      states[id] = 'calling';
+      writeProgress();
+      try { return await operation(); }
+      finally {
+        const remaining = calls.get(id)! - 1;
+        calls.set(id, remaining);
+        if (!remaining && states[id] === 'calling') states[id] = 'ready';
+        writeProgress();
+      }
+    }
     let waiting = 0;
     let wake: (() => void) | undefined;
     async function prepareInput(candidate: FormulaVerifiedCandidate) {
@@ -1290,11 +1304,8 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
         waiting++;
         wake?.();
         try {
-          while (isPreviewProxyGenerating(db, projectId, assetId)
-            || pendingPreviewProxyItems(db).some(item => item.projectId === projectId && item.assetId === assetId)) {
-            await sleepUnlessAborted(150, signal);
-            assertRunActive();
-          }
+          await waitWithSignal(waitForAnalysisProxy(db, assetId), signal);
+          assertRunActive();
         } finally { waiting--; }
         row = getPreviewProxyRow(db, projectId, assetId);
       }
@@ -1302,7 +1313,17 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
         throw new BatchDomainError('invalid_input', '代理准备失败，请单条重试。' + (row?.failureReason ?? ''));
       }
       const proxy = row;
-      await validateAnalysisProxy(proxy, source, contentFingerprint, candidate.media, signal);
+      try {
+        await validateAnalysisProxy(proxy, source, contentFingerprint, candidate.media, signal);
+      } catch (error) {
+        signal.throwIfAborted();
+        const current = getPreviewProxyRow(db, projectId, assetId);
+        if (current?.status === 'ready' && current.id === proxy.id && current.updatedAt === proxy.updatedAt
+          && current.mediaJson === proxy.mediaJson && current.proxyPath === proxy.proxyPath) {
+          updatePreviewProxyRow(db, proxy.id, { status: 'failed', failureReason: '代理已失效，请重新准备该条代理' });
+        }
+        throw error;
+      }
       return { filePath: proxy.proxyPath, check: () => {
         check();
         const current = getPreviewProxyRow(db, projectId, assetId);
@@ -1326,7 +1347,7 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
         const result = await pending;
         assertRunActive();
         result.check();
-        states[id] = 'ready';
+        if (!calls.get(id)) states[id] = 'ready';
         return result;
       } catch (error) {
         if (states[id] !== 'disabled') states[id] = 'failed';
@@ -1362,17 +1383,14 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
           const { filePath } = media;
           const observed = await callWithRateLimit(visionModel.id, itemSignal, () => {
             media.check();
-            states[item.source.assetId] = 'calling';
-            writeProgress();
-            return visionModel.analyze({
-            filePath, assetId: item.source.assetId, cacheDir, signal: itemSignal,
-            sourceName: item.source.filename, logicalCode: item.source.logicalCode, materialFields: item.source.table?.fields ?? {},
-            combinedBoundary: Boolean(input.lunaBoundary),
-            dynamicGrid: input.dynamicGrid,
-            });
+            return withInputCall(item.source.assetId, () => visionModel.analyze({
+              filePath, assetId: item.source.assetId, cacheDir, signal: itemSignal,
+              sourceName: item.source.filename, logicalCode: item.source.logicalCode, materialFields: item.source.table?.fields ?? {},
+              combinedBoundary: Boolean(input.lunaBoundary),
+              dynamicGrid: input.dynamicGrid,
+            }));
           }, true);
           media.check();
-          states[item.source.assetId] = 'ready';
           assertVideoContentAnalysis(observed);
           const boundary = resolveAutomaticVideoBoundary({ durationUs: candidate.media.durationUs,
             speech: boundarySpeechCaches.get(fingerprint), plannedLine: item.plannedLine,
@@ -1477,9 +1495,8 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
           ...speechService,
           transcribe: transcribeInput => callWithRateLimit(speechProviderKey, speechSignal, () => {
             media?.check();
-            states[item.source.assetId] = 'calling';
-            writeProgress();
-            return speechService.transcribe({ ...transcribeInput, retryDelaysMs: [] });
+            return withInputCall(item.source.assetId,
+              () => speechService.transcribe({ ...transcribeInput, retryDelaysMs: [] }));
           }, false),
         };
         const result = await analyzeFormulaSourceSpeech(db, projectId, {
@@ -1489,7 +1506,6 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
           candidate, analysisPath: media?.filePath,
         }, controlledSpeechService, speechSignal);
         media?.check();
-        if (media) states[item.source.assetId] = 'ready';
         signal.throwIfAborted();
         // 停止、重试或输入变化后，即使上游 HTTP 不响应中止，迟到结果也不能写缓存或引用。
         assertRunActive();
@@ -1670,7 +1686,10 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
             if (!boundaryProviderId) throw new BatchDomainError('invalid_input', '有效片段复核缺少画面供应商');
             const stageSignal = AbortSignal.any([windowSignal ?? signal, AbortSignal.timeout(
               input.boundaryTimeoutMs ?? VISION_TIMEOUT_MS)]);
-            return callWithRateLimit(boundaryProviderId, stageSignal, () => { reviewMedia?.check(); return operation(stageSignal); }, true, onTerminalFailure);
+            return callWithRateLimit(boundaryProviderId, stageSignal, () => {
+              reviewMedia?.check();
+              return withInputCall(item.source.assetId, () => operation(stageSignal));
+            }, true, onTerminalFailure);
           },
           prepareTimeoutMs: input.boundaryTimeoutMs ?? VISION_TIMEOUT_MS,
           assertActive: assertRunActive,

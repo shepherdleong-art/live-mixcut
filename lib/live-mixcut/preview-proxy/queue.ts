@@ -39,6 +39,7 @@ interface QueueState {
   active: Map<string, ActiveItem>;
   pending: Array<QueuedItem & { batchIds: Set<string>; manual: boolean }>;
   resumedBatches: Set<string>;
+  completions?: Map<string, { promise: Promise<void>; resolve: () => void }>;
   options: GenerateProxyOptions;
   /** 测试用闸门：设置后队列停在队首，直到放行。 */
   gate: Promise<void> | null;
@@ -119,13 +120,32 @@ export function ensurePreviewProxyForAnalysis(
   source: ReturnType<typeof listAssetSources>[number], contentFingerprint: string,
 ): boolean {
   if (getBatchPreviewMode(db, projectId, batchId)?.mode !== 'enabled') return false;
-  if (isPreviewProxyGenerating(db, projectId, assetId)
-    || stateFor(db).pending.some(item => sameItem(item, { projectId, assetId }))) return true;
-  upsertPreviewProxyRow(db, { projectId, assetId, contentFingerprint, source,
-    fingerprint: assetFingerprintDigest(contentFingerprint) });
+  if (!isPreviewProxyGenerating(db, projectId, assetId)
+    && !stateFor(db).pending.some(item => sameItem(item, { projectId, assetId }))) {
+    upsertPreviewProxyRow(db, { projectId, assetId, contentFingerprint, source,
+      fingerprint: assetFingerprintDigest(contentFingerprint) });
+  }
   enqueuePreviewProxy(db, projectId, assetId, { batchId });
   kickPreviewProxyQueue(db);
   return true;
+}
+
+// 完成、跳过或取消均唤醒等待者，由调用方复核登记状态。停止分析不取消共享编码。
+export function waitForAnalysisProxy(db: Database.Database, assetId: string): Promise<void> {
+  const state = stateFor(db);
+  if (!state.active.has(assetId) && !state.pending.some(item => item.assetId === assetId)) return Promise.resolve();
+  const completions = state.completions ??= new Map();
+  const existing = completions.get(assetId);
+  if (existing) return existing.promise;
+  let resolve!: () => void;
+  const promise = new Promise<void>(done => { resolve = done; });
+  completions.set(assetId, { promise, resolve });
+  return promise;
+}
+
+function notifyCompletion(state: QueueState, assetId: string) {
+  state.completions?.get(assetId)?.resolve();
+  state.completions?.delete(assetId);
 }
 
 /** 调整已排队的条目，不改变哪一批请求了它。 */
@@ -252,7 +272,9 @@ export function cancelBatchPreviewProxies(db: Database.Database, projectId: stri
   state.pending = state.pending.filter(item => {
     if (item.projectId !== projectId) return true;
     item.batchIds.delete(batchId);
-    return item.manual || item.batchIds.size > 0;
+    const keep = item.manual || item.batchIds.size > 0;
+    if (!keep) notifyCompletion(state, item.assetId);
+    return keep;
   });
 }
 
@@ -367,6 +389,7 @@ async function generateQueuedProxy(state: QueueState, next: ActiveItem, row: Pre
   } finally {
     processLifecycle.requestControllers.delete(controller);
     state.active.delete(next.assetId);
+    notifyCompletion(state, next.assetId);
   }
 }
 
@@ -396,7 +419,10 @@ export function kickPreviewProxyQueue(db: Database.Database): void {
       continue;
     }
     state.pending.splice(index, 1);
-    if (!row || !target || isProxyReadable(row) || row.status === 'not_needed') continue;
+    if (!row || !target || isProxyReadable(row) || row.status === 'not_needed') {
+      notifyCompletion(state, next.assetId);
+      continue;
+    }
     const active = { projectId: next.projectId, assetId: next.assetId, target, progressPercent: null };
     state.active.set(next.assetId, active);
     targets.add(target);

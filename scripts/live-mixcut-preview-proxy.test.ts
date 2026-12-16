@@ -71,6 +71,7 @@ let projectId = '';
 let batchA = '';
 let batchB = '';
 const db = getDb();
+assert.ok(path.resolve(db.name).startsWith(root + path.sep), '代理测试数据库必须位于临时根');
 
 try {
   const project = (await readJson(await projectRoutes.POST(new NextRequest('http://localhost/api/live-mixcut/projects', {

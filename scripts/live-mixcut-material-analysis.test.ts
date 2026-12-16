@@ -467,10 +467,60 @@ try {
   await queue.waitForPreviewProxyQueue(db);
   assert.equal(paths.length, 1);
   paths.length = 0;
+  setBatchPreviewMode(db, 'p', proxyBatch, 'skipped');
   const prepared = await analyzeProxy();
   assert.equal(queue.previewProxyStartedOrder(db).filter(id => id === mov).length, 1);
   assert.deepEqual(paths, [getPreviewProxyRow(db, 'p', mov)?.proxyPath], JSON.stringify(prepared.run?.errors));
   calls.length = 0;
+  setBatchPreviewMode(db, 'p', proxyBatch, 'enabled');
+  // 代理在模型调用中被替换，迟到结果不能写入任何内容缓存。
+  const { registerLinkedSource, relocateLinkedSource, listAssetSources } = await import('../lib/live-mixcut/media-catalog.ts');
+  const original = path.join(root, 'camera.mov');
+  await runFfmpeg(['-f', 'lavfi', '-i', 'color=pink:s=320x240:r=24:d=3', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', original]);
+  const linked = await registerLinkedSource(db, 'p', { filePath: original });
+  registerFormulaAssetBinding(db, 'p', proxyBatch, { assetId: linked, sourcePath: 'G10_粉.mov' });
+  const before = listFormulaMaterialAnalyses(db, 'p').size;
+  const changedProxy = await organizeFormulaMaterialNotes(db, 'p', proxyBatch,
+    { expectedRevision: readFormulaMaterialNotes(db, 'p', proxyBatch).revision },
+    { ...vision, analyze: async input => {
+      assert.notEqual(input.filePath, original);
+      fs.writeFileSync(input.filePath, 'broken');
+      return vision.analyze(input);
+    } });
+  assert.match(changedProxy.run!.errors[0].message, /代理已变化/);
+  assert.equal(listFormulaMaterialAnalyses(db, 'p').size, before);
+  paths.length = 0;
+  const corrupt = await analyzeProxy();
+  assert.match(corrupt.run!.errors[0].message, /代理已失效/);
+  assert.deepEqual(paths, []);
+  assert.equal(getPreviewProxyRow(db, 'p', linked)?.status, 'failed');
+  const moved = path.join(root, 'moved.mov');
+  fs.renameSync(original, moved);
+  await relocateLinkedSource(db, 'p', linked, { sourceId: listAssetSources(db, linked)[0].id, newFilePath: moved });
+  const { upsertPreviewProxyRow } = await import('../lib/live-mixcut/preview-proxy/store.ts');
+  const fingerprint = getPreviewProxyRow(db, 'p', linked)!.contentFingerprint;
+  upsertPreviewProxyRow(db, { projectId: 'p', assetId: linked, source: listAssetSources(db, linked)[0],
+    contentFingerprint: fingerprint, fingerprint, retry: true });
+  const retried = await analyzeProxy();
+  assert.deepEqual(paths, [path.join(root, 'proxy', 'moved_proxy.mp4')], JSON.stringify(retried.run?.errors));
+  assert.equal(listFormulaMaterialAnalyses(db, 'p').size, before + 1);
+  const swap = path.join(root, 'swap.mp4');
+  await runFfmpeg(['-f', 'lavfi', '-i', 'color=0x975821:s=96x64:r=24:d=3', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', swap]);
+  const swapId = await registerLinkedSource(db, 'p', { filePath: swap });
+  registerFormulaAssetBinding(db, 'p', proxyBatch, { assetId: swapId, sourcePath: 'G11_换.mp4' });
+  const survivor = await video('survivor.mp4', 'wheat');
+  registerFormulaAssetBinding(db, 'p', proxyBatch, { assetId: survivor, sourcePath: 'G12_保留.mp4' });
+  const changedOriginal = await organizeFormulaMaterialNotes(db, 'p', proxyBatch,
+    { expectedRevision: readFormulaMaterialNotes(db, 'p', proxyBatch).revision },
+    { ...vision, analyze: async input => {
+      if (input.assetId === swapId) fs.copyFileSync(moved, swap);
+      return vision.analyze(input);
+    } });
+  assert.ok(calls.includes(swapId));
+  assert.equal(changedOriginal.run?.state, 'failed');
+  assert.ok(changedOriginal.items.find(item => item.source.assetId === survivor)?.analysis);
+  assert.ok(!changedOriginal.items.find(item => item.source.assetId === swapId)?.analysis);
+  assert.equal(listFormulaMaterialAnalyses(db, 'p').size, before + 2);
   console.log('formula-material-analysis: 每段只分析一次、换批次复用、口播补视觉、整池范围、生成前检查、失败重试、旧方法重做与底稿合并通过');
 } finally {
   const { processLifecycle } = await import('../lib/process-lifecycle.ts');

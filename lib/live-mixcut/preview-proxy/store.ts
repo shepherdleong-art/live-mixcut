@@ -719,6 +719,7 @@ export async function validateAnalysisProxy(row: PreviewProxyRow, source: BatchA
     || row.sourceDirectory !== sourceDirectoryOf(source)
     || path.basename(row.proxyPath) !== row.proxyFileName
     || path.dirname(row.proxyPath) !== proxyDirectoryFor(row.sourceDirectory)
+    || !row.proxyFileName.startsWith(path.parse(sourceNameOf(source)).name + PREVIEW_PROXY_SUFFIX)
     || !isPreviewProxyArtifact(row.proxyFileName) || row.proxyFileName.toLowerCase().endsWith('.part.mp4')
     || !isProxyReadable(row)) throw invalid();
   const registered = JSON.parse(row.mediaJson);
