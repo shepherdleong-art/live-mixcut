@@ -2,6 +2,7 @@
 // Run after npm run build. SQLite, files, probes and frame extraction stay real.
 // 一键「分析素材」：默认整池可用原片；程序底稿不调模型，画面、用途、停止重试与人工保护在真实界面验证。
 import { skipFirstPreviewProxyPrompt, closeSavedMaterialDetails } from './live-mixcut-material-dialogs.playwright.mjs';
+import { desktopImportEnv, installDesktopImportBridge } from './live-mixcut-desktop-bridge.playwright.mjs';
 import assert from 'node:assert/strict';
 import { packagedChromium, stopTestServer, lunaBoundaryFixture } from './live-mixcut-playwright-runtime.mjs';
 import fs from 'node:fs';
@@ -122,9 +123,10 @@ let server;
 let browser;
 let page;
 let logs = '';
+let bridge;
 async function start() {
   server = spawn(process.execPath, ['server.js'], { cwd: path.join(buildRoot, '.next/standalone'),
-    env: { ...process.env, LIVE_MIXCUT_DATA_ROOT: root, CREATIVE_STUDIO_DATA_ROOT: root,
+    env: { ...process.env, ...desktopImportEnv(), LIVE_MIXCUT_DATA_ROOT: root, CREATIVE_STUDIO_DATA_ROOT: root,
       CREATIVE_STUDIO_VOLC_ASR_URL: `${fixtureOrigin}/asr`, CREATIVE_STUDIO_VOLC_ASR_API_KEY: 'fixture-asr',
       HOSTNAME: '127.0.0.1', PORT: String(port), NEXT_TELEMETRY_DISABLED: '1' }, stdio: ['ignore', 'pipe', 'pipe'] });
   server.stdout.on('data', chunk => { logs += chunk; });
@@ -178,6 +180,8 @@ try {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.goto(origin, { waitUntil: 'networkidle' });
+  bridge = await installDesktopImportBridge(page, origin);
+  await page.reload({ waitUntil: 'networkidle' });
   await page.getByTestId('new-live-mixcut-store').selectOption('K店');
   await page.getByTestId('new-live-mixcut-product-code').fill('ANALYSIS04');
   await page.getByTestId('new-live-mixcut-editor').fill('技术验收');
@@ -215,7 +219,7 @@ try {
   const openImportTools = async () => {
     await expect(importTools).toBeVisible();
     if (await importTools.getAttribute('open') === null) await importTools.locator('summary').first().click();
-    await expect(importTools.getByLabel('选择实拍视频', { exact: true })).toBeVisible();
+    await expect(importTools.getByRole('button', { name: '选择视频', exact: true })).toBeVisible();
   };
   const closeImportTools = async () => {
     if (await importTools.evaluate(details => details.open)) {
@@ -240,9 +244,9 @@ try {
     await card.click();
     await expect(page.getByTestId('material-preview-panel')).toContainText(sourceName);
   };
-  await expect(page.getByLabel('选择实拍视频', { exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: '选择视频', exact: true })).toBeEnabled();
   await skipFirstPreviewProxyPrompt(page);
-  await page.getByLabel('选择实拍视频', { exact: true }).setInputFiles(videos);
+  await bridge.chooseFiles(videos);
   await expect.poll(async () => (await notes()).items.length, { timeout: 15_000 }).toBe(3);
   const initial = await notes();
   const g1Item = initial.items.find(item => item.logicalCode === 'G1');
@@ -392,7 +396,7 @@ try {
     lateFiles.push(file);
   }
   await openImportTools();
-  await page.getByLabel('选择实拍视频', { exact: true }).setInputFiles(lateFiles);
+  await bridge.chooseFiles(lateFiles);
   await expect.poll(async () => (await notes()).items.length, { timeout: 15_000 }).toBe(5);
   assert.deepEqual([...((await notes()).defaultSelection)].sort(),
     (await notes()).items.map(item => item.bindingId).sort(), '运行后新导入的素材进入下一次整池范围');
@@ -476,7 +480,7 @@ try {
     '-f', 'lavfi', '-i', 'sine=frequency=440:duration=3', '-c:v', 'libx264', '-c:a', 'aac', '-pix_fmt', 'yuv420p', '-shortest', voiceFile], { encoding: 'utf8', timeout: 20_000 });
   assert.equal(voiceGenerated.status, 0, voiceGenerated.stderr);
   await openImportTools();
-  await page.getByLabel('选择实拍视频', { exact: true }).setInputFiles(voiceFile);
+  await bridge.chooseFiles([voiceFile]);
   await expect.poll(async () => (await notes()).items.length, { timeout: 15_000 }).toBe(6);
   const voiceCallsBefore = calls.length;
   await openImportTools();
@@ -531,7 +535,7 @@ try {
     visionFailures.set(filename, { status: index < 2 ? 500 : 500 + index, message: index < 2 ? 'shared failure' : `failure ${index}` });
   }
   await openImportTools();
-  await page.getByLabel('选择实拍视频', { exact: true }).setInputFiles(failureFiles);
+  await bridge.chooseFiles(failureFiles);
   await expect.poll(async () => (await notes()).items.length, { timeout: 15_000 }).toBe(13);
   const callsBeforeFailure = calls.length;
   await page.waitForTimeout(1_500);
@@ -594,9 +598,9 @@ try {
   // 已有缓存时再导入同一原片的另一个编号，通过界面分别查看两份模型回答。
   const aliasName = 'P71_受力细节.mp4';
   await openImportTools();
-  await page.getByLabel('选择实拍视频', { exact: true }).setInputFiles({
+  await bridge.chooseFiles([{
     name: aliasName, mimeType: 'video/mp4', buffer: fs.readFileSync(videos[0]),
-  });
+  }]);
   await expect.poll(async () => (await viewNamed(aliasName))?.sources.length).toBe(2);
   await aiModel.selectOption(providerA.id);
   await runAnalysisToCompletion();
@@ -647,6 +651,7 @@ try {
 } finally {
   hold = ''; release();
   if (browser) await browser.close();
+  bridge?.cleanup();
   await stop();
   fixture.closeAllConnections();
   await new Promise(resolve => fixture.close(resolve));

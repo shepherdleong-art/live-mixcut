@@ -5,8 +5,6 @@ import type { FormulaMaterialIndex } from '@/lib/live-mixcut/formula/material-bi
 import type { FormulaMaterialNoteItem, FormulaMaterialNotesView, FormulaMaterialProgressView } from '@/lib/live-mixcut/formula/material-notes';
 import type { FormulaMaterialView } from '@/lib/live-mixcut/formula/material-view';
 import type { DesktopBridge, LinkedImportProgress } from '@/desktop/bridge-types';
-import { groupFormulaVideoUploads, isPreviewProxyUpload } from '@/lib/live-mixcut/formula/video-upload';
-import { fingerprintsEqual } from '@/lib/live-mixcut/fingerprint-format';
 import FormulaMaterialBrowser from './FormulaMaterialBrowser';
 import FormulaMaterialReadinessPanel from './FormulaMaterialReadinessPanel';
 import PreviewProxyDialog from './PreviewProxyDialog';
@@ -61,8 +59,6 @@ export default function FormulaVideoImportPanel({ projectId, batchId, stepActive
   const [index, setIndex] = useState<FormulaMaterialIndex | null>(null);
   const [notes, setNotes] = useState<NotesView | null>(null);
   const [view, setView] = useState<FormulaMaterialView | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [uploading, setUploading] = useState(false);
   const [organizing, setOrganizing] = useState(false);
   const desktopBridge = useSyncExternalStore(subscribeDesktopBridge, readDesktopBridge, readServerDesktopBridge);
   const [linkedBusy, setLinkedBusy] = useState(false);
@@ -72,8 +68,6 @@ export default function FormulaVideoImportPanel({ projectId, batchId, stepActive
   const [error, setError] = useState('');
   const [analysisError, setAnalysisError] = useState('');
   const [reviewError, setReviewError] = useState<{ bindingId: string; message: string } | null>(null);
-  const [progress, setProgress] = useState('');
-  const [failures, setFailures] = useState<Array<{ file: File; message: string }>>([]);
   const [showAllErrors, setShowAllErrors] = useState(false);
   const [dynamicGrid, setDynamicGrid] = useState(false);
   const [detailAssetId, setDetailAssetId] = useState<string | null>(null);
@@ -91,7 +85,6 @@ export default function FormulaVideoImportPanel({ projectId, batchId, stepActive
     return () => window.clearTimeout(timer);
   }, [openAssetRequest?.assetId, externalOpenNonce]);
   const [stopping, setStopping] = useState(false);
-  const controllerRef = useRef<AbortController | null>(null);
   const organizeRef = useRef<AbortController | null>(null);
   const sawRunning = useRef(false);
   const materialsUrl = `/api/live-mixcut/batches/${encodeURIComponent(batchId)}/formula/materials?projectId=${encodeURIComponent(projectId)}`;
@@ -141,7 +134,7 @@ export default function FormulaVideoImportPanel({ projectId, batchId, stepActive
   }, [materialsUrl, notesUrl, viewUrl, inputRevision]);
   const running = notes?.run?.state === 'running';
   const items = notes?.items ?? [];
-  const importBusy = busy || linkedBusy;
+  const importBusy = linkedBusy;
   const analysisBindingIds = notes?.defaultSelection ?? [];
   const models = notes?.videoProviders;
   const selectedModelId = models?.some(model => model.id === aiModelId) ? aiModelId : '';
@@ -285,7 +278,7 @@ export default function FormulaVideoImportPanel({ projectId, batchId, stepActive
     timer = setInterval(() => { void tick(); }, 1500);
     return () => { if (timer) clearInterval(timer); controller.abort(); };
   }, [running, organizing, notesUrl, loadNotes, loadView]);
-  useEffect(() => () => { controllerRef.current?.abort(); organizeRef.current?.abort(); }, []);
+  useEffect(() => () => { organizeRef.current?.abort(); }, []);
 
   // 原生桥接只在桌面壳里存在；浏览器继续用文件输入回退。
   useEffect(() => {
@@ -306,20 +299,18 @@ export default function FormulaVideoImportPanel({ projectId, batchId, stepActive
   async function importLinkedSelection(kind: 'files' | 'folder') {
     const bridge = desktopBridge;
     if (!bridge || linkedBusy || readOnly) return;
-    setLinkedBusy(true); setError(''); setLinkedResult(null); setLinkedProgress(null); setLinkedRequestId(null); setProgress('');
+    setLinkedBusy(true); setError(''); setLinkedResult(null); setLinkedProgress(null); setLinkedRequestId(null);
     try {
       const result = kind === 'files'
         ? await bridge.chooseMediaFiles({ batchId })
         : await bridge.chooseFolder({ batchId });
-      if (!result) return; // 取消文件夹选择
+      if (!result) return;
+      if (result.total === 0 && result.imported === 0 && result.skipped === 0 && result.failed.length === 0) return;
       const failed = result.failed.map(item => ({ name: item.name, message: item.message }));
       setLinkedResult({ imported: result.imported, skipped: result.skipped, failed });
-      setProgress(`本次登记 ${result.imported} 个原片，已存在 ${result.skipped} 个，失败 ${failed.length} 个。`);
-      if (result.total > 0) {
-        await Promise.all([loadIndex(), loadNotes(), loadView()]);
-        await onChanged();
-        if (result.imported > 0) void maybePromptPreviewProxy();
-      }
+      await Promise.all([loadIndex(), loadNotes(), loadView()]);
+      await onChanged();
+      if (result.imported > 0) void maybePromptPreviewProxy();
     } catch (err) {
       setError(err instanceof Error ? err.message : '原片登记失败');
     } finally {
@@ -342,79 +333,6 @@ export default function FormulaVideoImportPanel({ projectId, batchId, stepActive
       if (state.mode === null) setProxyDialog({ open: true, firstRun: true });
     } catch {
       // 提示失败不影响导入本身；用户仍可从素材页打开代理窗口。
-    }
-  }
-
-  async function upload(files: File[]) {
-    if (!index || controllerRef.current) return;
-    // 工作台生成的预览代理与未完成文件不是正式素材，重新选择整个文件夹时跳过。
-    const formal = files.filter(file => !isPreviewProxyUpload(file));
-    if (!formal.length) {
-      setProgress('所选文件都是工作台生成的预览代理，已跳过。');
-      return;
-    }
-    files = formal;
-    const controller = new AbortController();
-    controllerRef.current = controller;
-    setBusy(true); setUploading(true); setError(''); setFailures([]);
-    const groups = groupFormulaVideoUploads(files);
-    const remaining = new Set(groups.batches.flat());
-    const failed = [...groups.rejected];
-    let imported = 0;
-    let reused = 0;
-    try {
-      // 重新选择文件夹后按内容指纹和相对来源核对；同名/同大小不能冒充同一文件。
-      const current = await loadIndex(controller.signal);
-      for (const group of groups.batches) {
-        controller.signal.throwIfAborted();
-        const pending: File[] = [];
-        for (const file of group) {
-          setProgress(`核对文件 ${imported + reused + pending.length + 1} / ${files.length}：${file.name}`);
-          const sourcePath = file.webkitRelativePath || file.name;
-          const known = current.bindings.filter(item => item.sourcePath === sourcePath && item.available);
-          let present = false;
-          if (known.length) {
-            const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
-            const fingerprint = [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('');
-            present = known.some(item => fingerprintsEqual(item.contentFingerprint, fingerprint));
-          }
-          controller.signal.throwIfAborted();
-          if (present) { reused++; remaining.delete(file); } else pending.push(file);
-        }
-        if (!pending.length) continue;
-        const data = new FormData();
-        for (const file of pending) data.append('files', file, file.name);
-        data.append('sourcePaths', JSON.stringify(pending.map(file => file.webkitRelativePath || file.name)));
-        setProgress(`正在复制并核验 ${pending.length} 个视频，已完成 ${imported + reused} / ${files.length}`);
-        try {
-          const result = await read<{ receipts: Array<{ index: number; bindingId?: string }>; errors: Array<{ index: number; message: string }> }>(await fetch(
-            `/api/live-mixcut/assets/import?projectId=${encodeURIComponent(projectId)}&formulaBatchId=${encodeURIComponent(batchId)}`,
-            { method: 'POST', body: data, signal: controller.signal },
-          ));
-          pending.forEach((file, position) => {
-            if (result.receipts?.some(receipt => receipt.index === position && receipt.bindingId)) { imported++; remaining.delete(file); }
-            else { failed.push({ file, message: result.errors?.find(item => item.index === position)?.message ?? '没有收到导入回执，请重试' }); remaining.delete(file); }
-          });
-        } catch (err) {
-          if (controller.signal.aborted) throw err;
-          for (const file of pending) { failed.push({ file, message: err instanceof Error ? err.message : '上传失败' }); remaining.delete(file); }
-        }
-      }
-    } catch (err) {
-      if (!controller.signal.aborted) setError(err instanceof Error ? err.message : '导入失败');
-    } finally {
-      for (const file of remaining) failed.push({ file, message: controller.signal.aborted ? '已停止，重新导入时会核对是否已保存' : '尚未完成，请重试' });
-      setFailures(failed);
-      setProgress(`本次导入 ${imported} 个，已存在 ${reused} 个，未完成 ${failed.length} 个。`);
-      controllerRef.current = null;
-      setBusy(false);
-      setUploading(false);
-      try {
-        await Promise.all([loadIndex(), loadNotes(), loadView()]);
-        await onChanged();
-        if (imported > 0) void maybePromptPreviewProxy();
-      }
-      catch (err) { setError(err instanceof Error ? err.message : '刷新失败'); }
     }
   }
 
@@ -483,28 +401,19 @@ export default function FormulaVideoImportPanel({ projectId, batchId, stepActive
     <div className={browserStyles.toolsPopover}>
       {notice}
       <h2 className="sr-only">素材文件夹与画面分析</h2>
-      <p className="text-xs leading-5 text-ink-secondary">导入原始视频后按八类用途浏览；分类勾选即保存，不移动或重命名原文件。没有编号的素材自动获得软件编号，全部可用原片默认参与画面分析和自动归类，口播取段仍按实际原声。</p>
+      <p className="text-xs leading-5 text-ink-secondary">{desktopBridge
+        ? '用桌面原生选择器登记本机原片，不复制、改名或移动文件。分类勾选即保存；没有编号的素材自动获得软件编号，全部可用原片默认参与画面分析和自动归类。'
+        : '网页版可继续浏览、分析、分类和核对已有素材。需要新增实拍视频时，请在桌面端添加。'}</p>
       <fieldset disabled={readOnly} className="contents">{aiControls}</fieldset>
       <fieldset disabled={readOnly} className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-hairline bg-surface px-2 py-1.5">
         <p className="text-xs font-medium text-ink">导入素材</p>
-        <div className="flex flex-wrap gap-2">
-          {desktopBridge ? <>
-            <button type="button" className="btn-secondary" disabled={importBusy || !index} onClick={() => void importLinkedSelection('files')}>选择视频</button>
-            <button type="button" className="btn-secondary" disabled={importBusy || !index} onClick={() => void importLinkedSelection('folder')}>选择文件夹</button>
-          </> : <>
-            <label className={`inline-flex cursor-pointer items-center rounded-lg border border-hairline bg-surface px-2.5 py-1.5 text-xs text-ink focus-within:ring-2 focus-within:ring-accent ${importBusy || !index ? 'opacity-50' : 'hover:bg-surface-subtle'}`}><span>选择视频</span>
-              <input className="sr-only" type="file" multiple accept=".mp4,.mov,.avi,.webm" aria-label="选择实拍视频" disabled={importBusy || !index}
-                onChange={event => { const files = Array.from(event.target.files ?? []); event.target.value = ''; if (files.length) void upload(files); }} />
-            </label>
-            <label className={`inline-flex cursor-pointer items-center rounded-lg border border-hairline bg-surface px-2.5 py-1.5 text-xs text-ink focus-within:ring-2 focus-within:ring-accent ${importBusy || !index ? 'opacity-50' : 'hover:bg-surface-subtle'}`}><span>选择文件夹</span>
-              <input className="sr-only" type="file" multiple {...{ webkitdirectory: '' }} aria-label="选择实拍文件夹" disabled={importBusy || !index}
-                onChange={event => { const files = Array.from(event.target.files ?? []); event.target.value = ''; if (files.length) void upload(files); }} />
-            </label>
-          </>}
-        </div>
+        {desktopBridge && <div className="flex flex-wrap gap-2">
+          <button type="button" className="btn-secondary" disabled={importBusy || !index} onClick={() => void importLinkedSelection('files')}>选择视频</button>
+          <button type="button" className="btn-secondary" disabled={importBusy || !index} onClick={() => void importLinkedSelection('folder')}>选择文件夹</button>
+        </div>}
         <p className="w-full text-xs leading-5 text-ink-secondary">{desktopBridge
-          ? '默认登记原片路径。开启预览代理后，代理保存在原片文件夹的 proxy 子目录。'
-          : '网页导入会将视频复制到工作台数据目录。开启预览代理后，代理保存在托管副本旁的 proxy 子目录。'}</p>
+          ? '登记原片路径，不复制原片。开启预览代理后，代理保存在原片文件夹的 proxy 子目录。'
+          : '网页版不提供上传；请在桌面端添加实拍视频，已有素材可继续浏览、分析、分类和核对。'}</p>
         {desktopBridge && linkedProgress && <p role="status" className="text-xs text-ink-secondary">
           {linkedProgress.status === 'processing'
             ? `正在登记 ${linkedProgress.name}（第 ${linkedProgress.completed + 1} / ${linkedProgress.total} 条）`
@@ -514,32 +423,17 @@ export default function FormulaVideoImportPanel({ projectId, batchId, stepActive
                 ? `已存在 ${linkedProgress.completed} / ${linkedProgress.total}：${linkedProgress.name}`
                 : `登记失败 ${linkedProgress.completed} / ${linkedProgress.total}：${linkedProgress.name}`}
         </p>}
-        {progress && <p role="status" className="text-xs text-ink-secondary">{progress}</p>}
+        {linkedResult && <p role="status" className="text-xs text-ink-secondary">
+          本次登记 {linkedResult.imported} 个原片，已存在 {linkedResult.skipped} 个，失败 {linkedResult.failed.length} 个。
+        </p>}
         {linkedBusy && linkedRequestId && <button type="button" className="btn-secondary"
           onClick={() => { void desktopBridge?.cancelLinkedImport(linkedRequestId); }}>停止本次导入</button>}
-        {uploading && <button type="button" className="btn-secondary" onClick={() => controllerRef.current?.abort()}>停止本次导入</button>}
-        {desktopBridge ? <details className="w-full text-xs text-ink-secondary"><summary className="cursor-pointer">托管复制（会把文件复制到工作台）</summary>
-          <div className="mt-1 flex flex-wrap gap-2">
-            <label className={`inline-flex cursor-pointer items-center rounded-lg border border-hairline bg-surface px-2.5 py-1.5 text-xs text-ink focus-within:ring-2 focus-within:ring-accent ${importBusy || !index ? 'opacity-50' : 'hover:bg-surface-subtle'}`}><span>选择视频并复制</span>
-              <input className="sr-only" type="file" multiple accept=".mp4,.mov,.avi,.webm" aria-label="选择实拍视频并托管复制" disabled={importBusy || !index}
-                onChange={event => { const files = Array.from(event.target.files ?? []); event.target.value = ''; if (files.length) void upload(files); }} />
-            </label>
-            <label className={`inline-flex cursor-pointer items-center rounded-lg border border-hairline bg-surface px-2.5 py-1.5 text-xs text-ink focus-within:ring-2 focus-within:ring-accent ${importBusy || !index ? 'opacity-50' : 'hover:bg-surface-subtle'}`}><span>选择文件夹并复制</span>
-              <input className="sr-only" type="file" multiple {...{ webkitdirectory: '' }} aria-label="选择实拍文件夹并托管复制" disabled={importBusy || !index}
-                onChange={event => { const files = Array.from(event.target.files ?? []); event.target.value = ''; if (files.length) void upload(files); }} />
-            </label>
-          </div>
-          <p className="mt-1 max-w-xl">这条备选会把原片复制到工作台托管；单文件不超过 256 MiB，每次请求不超过 100 个文件、512 MiB。关闭页面后可重新选择原文件夹，已保存且内容相同的文件会跳过。</p>
-        </details> : <details className="ml-auto text-xs text-ink-secondary"><summary className="cursor-pointer">格式与重复导入</summary>
-          <p className="mt-1 max-w-xl">单文件不超过 256 MiB；每次请求不超过 100 个文件、512 MiB。关闭页面后可重新选择原文件夹，已保存且内容相同的文件会跳过。同内容的新来源不重复算一条素材；同名但内容不同会分别保存。</p>
+        {desktopBridge && <details className="w-full text-xs text-ink-secondary"><summary className="cursor-pointer">去重与失败处理</summary>
+          <p className="mt-1 max-w-xl">同一路径重复登记会跳过；同内容的其他路径复用素材身份，同名但内容不同分别保存。可选择整个文件夹并包含子目录；代理目录和未完成文件不登记。单条失败不影响其余原片，停止后重新选择可只补未完成的项。</p>
         </details>}
         {linkedResult && linkedResult.failed.length > 0 && <ul className="max-h-28 w-full overflow-auto text-xs text-fail">
           {linkedResult.failed.map((item, i) => <li key={i}>{item.name}：{item.message}</li>)}
         </ul>}
-        {failures.length > 0 && <div className="space-y-2">
-          <ul className="max-h-28 w-full overflow-auto text-xs text-fail">{failures.map((item, i) => <li key={i}>{item.file.webkitRelativePath || item.file.name}：{item.message}</li>)}</ul>
-          <button type="button" className="btn-secondary" disabled={importBusy} onClick={() => void upload(failures.map(item => item.file))}>重试未完成文件</button>
-        </div>}
       </fieldset>
       {error && <p role="alert" className="mt-2 text-sm text-fail">{error}</p>}
       {analysisError && <p role="alert" className="mt-2 text-sm text-fail">{analysisError}</p>}
@@ -591,7 +485,7 @@ export default function FormulaVideoImportPanel({ projectId, batchId, stepActive
             </ul>
           </>}
         </div>}
-        {requiresModel && !selectedModelId && <p className="text-xs text-warn">要分析画面或按已有观察补归类，先在「AI 模型」里选一个支持视觉理解的模型；也可以先导入视频并手动填写说明。</p>}
+        {requiresModel && !selectedModelId && <p className="text-xs text-warn">要分析画面或按已有观察补归类，先在「AI 模型」里选一个支持视觉理解的模型；也可以在桌面端登记原片后手动填写说明。</p>}
         {notes?.run && <details open={running} className="space-y-2 text-xs text-ink-secondary">
           <summary className="cursor-pointer">本次分析结果{notes.run.message ? `：${runText} ${notes.run.message}` : `：${runText}`}</summary>
           <div className="mt-2 space-y-2">

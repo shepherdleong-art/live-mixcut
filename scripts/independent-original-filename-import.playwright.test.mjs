@@ -1,6 +1,7 @@
 // Production build + real UI + real upload API + temporary SQLite and FFmpeg media.
 // No provider is configured: import and reload must not start a model call.
 import { skipFirstPreviewProxyPrompt } from './live-mixcut-material-dialogs.playwright.mjs';
+import { desktopImportEnv, installDesktopImportBridge } from './live-mixcut-desktop-bridge.playwright.mjs';
 import assert from 'node:assert/strict';
 import { packagedChromium, stopTestServer } from './live-mixcut-playwright-runtime.mjs';
 import crypto from 'node:crypto';
@@ -36,6 +37,7 @@ async function start() {
       ...process.env,
       LIVE_MIXCUT_DATA_ROOT: root,
       CREATIVE_STUDIO_DATA_ROOT: root,
+      ...desktopImportEnv(),
       HOSTNAME: '127.0.0.1',
       PORT: String(port),
       NEXT_TELEMETRY_DISABLED: '1',
@@ -104,9 +106,11 @@ try {
   const { project } = await api(`/api/live-mixcut/projects/${projectId}`, undefined, 'GET');
   const viewUrl = `/api/live-mixcut/batches/${project.batchId}/formula/material-view?projectId=${projectId}`;
 
-  await expect(page.getByLabel('选择实拍视频', { exact: true })).toBeEnabled();
+  const bridge = await installDesktopImportBridge(page, origin);
+  await page.reload({ waitUntil: 'networkidle' });
+  await bridge.expectNativePicker();
   await skipFirstPreviewProxyPrompt(page);
-  await page.getByLabel('选择实拍视频', { exact: true }).setInputFiles(video);
+  await bridge.chooseFiles([video]);
   await expect.poll(async () => (await api(viewUrl, undefined, 'GET')).items.length, { timeout: 20_000 }).toBe(1);
   let view = await api(viewUrl, undefined, 'GET');
   assert.match(view.items[0].sources[0].logicalCode, /^M[0-9]+$/);
@@ -137,8 +141,8 @@ try {
 
   const importTools = page.locator('details').filter({ has: page.locator('summary', { hasText: '导入与分析 ·' }) }).first();
   if (!(await importTools.evaluate(element => element.open))) await importTools.locator('summary').first().click();
-  await page.getByLabel('选择实拍视频', { exact: true }).setInputFiles(video);
-  await expect(page.getByText(/已存在 1 个/)).toBeVisible({ timeout: 20_000 });
+  await bridge.chooseFiles([video]);
+  await expect(page.getByText('本次登记 0 个原片，已存在 1 个，失败 0 个。', { exact: true })).toBeVisible({ timeout: 20_000 });
   view = await api(viewUrl, undefined, 'GET');
   assert.equal(view.items.length, 1);
   assert.equal(view.items[0].sources.length, 1);
@@ -155,6 +159,7 @@ try {
     sourcePath: view.items[0].sources[0].sourcePath, itemCount: view.items.length,
     sourceCount: view.items[0].sources.length, originalFileUnchanged: true, modelRequests,
   }, null, 2));
+  bridge.cleanup();
   console.log(`independent-original-filename-import: 浏览器导入 ${code}，详情显示原文件名/来源/软件编号，重载与重复导入稳定`);
 } catch (error) {
   if (page) {

@@ -12,6 +12,7 @@ import { chromium, expect } from '@playwright/test';
 import Database from 'better-sqlite3';
 import ExcelJS from 'exceljs';
 import ffmpeg from 'ffmpeg-static';
+import { desktopImportEnv, installDesktopImportBridge } from './live-mixcut-desktop-bridge.playwright.mjs';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'live-mixcut-script-review-ui-'));
 const evidence = path.resolve('outputs/verification/12-script-review');
@@ -28,6 +29,7 @@ let server;
 let browser;
 let page;
 let logs = '';
+let bridge;
 
 async function api(url, body, method = 'POST') {
   const response = await fetch(`${origin}${url}`, body === undefined ? undefined : {
@@ -41,7 +43,7 @@ async function api(url, body, method = 'POST') {
 async function start() {
   server = spawn(process.execPath, ['server.js'], {
     cwd: path.resolve('.next/standalone'),
-    env: { ...process.env, LIVE_MIXCUT_DATA_ROOT: root, CREATIVE_STUDIO_DATA_ROOT: root,
+    env: { ...process.env, ...desktopImportEnv(), LIVE_MIXCUT_DATA_ROOT: root, CREATIVE_STUDIO_DATA_ROOT: root,
       CREATIVE_STUDIO_LIVE_MIXCUT_ENABLE: '1', HOSTNAME: '127.0.0.1', PORT: String(port),
       NEXT_TELEMETRY_DISABLED: '1' },
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -96,8 +98,10 @@ try {
   assert.equal(made.status, 0, made.stderr);
 
   await page.goto(taskUrl, { waitUntil: 'networkidle' });
-  await expect(page.getByLabel('选择实拍视频', { exact: true })).toBeEnabled();
-  await page.getByLabel('选择实拍视频', { exact: true }).setInputFiles(videoPath);
+  bridge = await installDesktopImportBridge(page, origin);
+  await page.reload({ waitUntil: 'networkidle' });
+  await expect(page.getByRole('button', { name: '选择视频', exact: true })).toBeEnabled();
+  await bridge.chooseFiles([videoPath]);
   await expect.poll(async () => (await api(`${base}/material-view?${q}`, undefined, 'GET')).items.length,
     { timeout: 30_000 }).toBe(1);
 
@@ -219,6 +223,7 @@ try {
   throw error;
 } finally {
   if (browser) await browser.close().catch(() => {});
+  bridge?.cleanup();
   if (server && server.exitCode === null) {
     server.kill('SIGTERM');
     await new Promise(resolve => {

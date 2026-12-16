@@ -156,7 +156,13 @@ async function postLinkedFiles(
           signal,
         });
         if (!response.ok) {
-          throw new Error(`原片登记失败（HTTP ${response.status}）`);
+          const payload: unknown = await response.json().catch(() => null);
+          const message = payload && typeof payload === 'object'
+            && typeof (payload as { message?: unknown }).message === 'string'
+            && (payload as { message: string }).message.length <= 300
+            ? (payload as { message: string }).message
+            : `原片登记失败（HTTP ${response.status}）`;
+          throw new Error(message);
         }
         const payload: unknown = await response.json().catch(() => null);
         const receipt = parseLinkedImportResponse(payload);

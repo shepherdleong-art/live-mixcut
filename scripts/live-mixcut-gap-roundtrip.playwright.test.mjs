@@ -3,6 +3,7 @@
 // 覆盖工单 09（T3）：生成设置按当前勾选报缺口；点缺口跳到那一段原片；
 // 保存人工片段后回来，勾选、份数与未保存设置仍在，脚本就绪状态更新，请求数不变。
 import { skipFirstPreviewProxyPrompt, closeSavedMaterialDetails } from './live-mixcut-material-dialogs.playwright.mjs';
+import { desktopImportEnv, installDesktopImportBridge } from './live-mixcut-desktop-bridge.playwright.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -42,7 +43,7 @@ async function api(url, body, method = 'POST') {
 try {
   server = spawn(process.execPath, ['server.js'], {
     cwd: path.resolve('.next/standalone'),
-    env: { ...process.env, LIVE_MIXCUT_DATA_ROOT: root, CREATIVE_STUDIO_DATA_ROOT: root,
+    env: { ...process.env, ...desktopImportEnv(), LIVE_MIXCUT_DATA_ROOT: root, CREATIVE_STUDIO_DATA_ROOT: root,
       CREATIVE_STUDIO_LIVE_MIXCUT_ENABLE: '1', HOSTNAME: '127.0.0.1', PORT: String(port),
       NEXT_TELEMETRY_DISABLED: '1' },
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -86,11 +87,13 @@ try {
   await api(`${base}/imports?${q}`, undefined, 'GET');
 
   await page.goto(taskUrl, { waitUntil: 'networkidle' });
-  const fileInput = page.getByLabel('选择实拍视频', { exact: true });
+  const bridge = await installDesktopImportBridge(page, origin);
+  await page.reload({ waitUntil: 'networkidle' });
   await skipFirstPreviewProxyPrompt(page);
-  await fileInput.setInputFiles([gapVideo, unusedVideo]);
+  await bridge.chooseFiles([gapVideo, unusedVideo]);
   await expect.poll(async () => (await api(`${base}/material-view?${q}`, undefined, 'GET')).items.length,
     { timeout: 40_000 }).toBe(2);
+  bridge.cleanup();
 
   // 导入两条脚本：脚本 01 只用已就绪的 M77；脚本 02 缺 M128。
   const workbook = new ExcelJS.Workbook();

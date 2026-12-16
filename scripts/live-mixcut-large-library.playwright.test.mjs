@@ -2,6 +2,7 @@
 // 验证完整查询结果的分页浏览、全选/批量/撤销、播放器生命周期和五个视口。
 import assert from 'node:assert/strict';
 import { packagedChromium, stopTestServer } from './live-mixcut-playwright-runtime.mjs';
+import { desktopImportEnv, installDesktopImportBridge } from './live-mixcut-desktop-bridge.playwright.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -51,7 +52,7 @@ async function start() {
     cwd: path.join(buildRoot, '.next/standalone'),
     env: {
       ...process.env,
-      LIVE_MIXCUT_DATA_ROOT: root,
+      ...desktopImportEnv(), LIVE_MIXCUT_DATA_ROOT: root,
       CREATIVE_STUDIO_DATA_ROOT: root,
       HOSTNAME: '127.0.0.1',
       PORT: String(port),
@@ -187,6 +188,7 @@ assert.equal(files.length, 300);
 assert.equal(new Set(files.map(file => fs.statSync(file).size + ':' + path.basename(file))).size, 300);
 
 let pageErrors = [];
+let bridge;
 const originalRequests = [];
 const thumbnailRequests = [];
 const activePreviewRequests = new Set();
@@ -257,9 +259,12 @@ try {
   const folderResult = (folder = 'all', query = '') =>
     api(`${base}/material-folders?${q}&folder=${folder}${query ? `&q=${encodeURIComponent(query)}` : ''}`, undefined, 'GET');
 
-  await expect(page.getByLabel('选择实拍视频', { exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: '选择视频', exact: true })).toBeEnabled();
+  bridge = await installDesktopImportBridge(page, origin);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await bridge.expectNativePicker();
   const importStarted = Date.now();
-  await page.getByLabel('选择实拍视频', { exact: true }).setInputFiles(files);
+  await bridge.chooseFiles(files);
   // 首次代理选择出现在全部上传和资料刷新结束后；此时才读取这一批的 300 个内容指纹。
   const proxyDialog = page.getByRole('dialog', { name: '预览代理', exact: true });
   await expect(proxyDialog).toBeVisible({ timeout: 360_000 });
@@ -605,6 +610,7 @@ try {
   throw error;
 } finally {
   if (browser) await browser.close().catch(() => {});
+  bridge?.cleanup();
   await stop().catch(() => {});
   fs.rmSync(root, { recursive: true, force: true });
 }
