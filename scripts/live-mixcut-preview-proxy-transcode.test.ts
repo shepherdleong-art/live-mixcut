@@ -596,3 +596,78 @@ test('a requested CUDA decode is confirmed only by runtime decoder evidence and 
   assert.equal(software.actualDecode, 'CPU');
   assert.deepEqual(logs, [unconfirmed, confirmed, software]);
 });
+
+const camera = {
+  width: 2160, height: 3840, codedWidth: 3840, codedHeight: 2160, rotation: 90,
+  videoCodec: 'h264', pixelFormat: 'yuv422p10le', fps: 50, averageFps: 50, colorSpace: 'bt709',
+};
+
+test('04 camera tries hardware decode first then uploads CPU frames and scales before rotation', async t => {
+  withCpuOverride(t);
+  const request = { ...await batchRequest(t), media: camera };
+  const routes: string[] = [];
+  const run = createPreviewProxyTranscodeRunner({
+    resolvePath: () => 'ffmpeg',
+    async run(args, options) {
+      if (args.includes('lavfi')) return;
+      if (args.includes('-hwaccel')) {
+        routes.push('decode');
+        throw new Error('Failed setup for format cuda: hwaccel initialisation returned error.');
+      }
+      routes.push(args[args.indexOf('-vf') + 1]);
+      options?.onStderrChunk?.('[graph 0 input from stream 0:0 @ 001] pixfmt:yuv422p10le\n[Parsed_scale_cuda_2 @ 002] w:3840 h:2160 fmt:nv12 -> w:1280 h:720 fmt:nv12');
+    },
+  });
+  const result = await run(request, { timeoutMs: 20000 });
+  assert.deepEqual(routes, ['decode', 'format=nv12,hwupload_cuda,scale_cuda=1280:720:format=nv12,hwdownload,format=nv12,transpose=cclock,format=yuv420p']);
+  assert.equal(result.actualScale, 'CUDA');
+  assert.equal(result.actualDecode, 'CPU');
+});
+
+test('incompatible upload cools only the measured format and preserves hardware controls', async t => {
+  withCpuOverride(t);
+  const request = await batchRequest(t);
+  const routes: string[] = [];
+  let control = false;
+  let clock = 0;
+  const run = createPreviewProxyTranscodeRunner({
+    resolvePath: () => 'ffmpeg', now: () => clock, log() {},
+    async run(args, options) {
+      if (args.includes('lavfi')) return;
+      assert.equal(options?.timeoutMs, 20000 - clock % 300);
+      clock += 100;
+      if (args.includes('-hwaccel')) {
+        routes.push('decode');
+        if (!control) throw new Error('Hardware does not support this format');
+      } else if (args.some(value => value.includes('hwupload_cuda'))) {
+        routes.push('C');
+        throw new Error("No such filter: 'hwupload_cuda'");
+      } else routes.push(args.includes('h264_nvenc') ? 'B' : 'A');
+    },
+  });
+  for (const media of [camera, camera, { ...camera, pixelFormat: 'yuv420p' }]) {
+    clock = 0;
+    control = media.pixelFormat === 'yuv420p';
+    const result = await run({ ...request, media }, { timeoutMs: 20000 });
+    assert.equal(result.actualScale, '未确认');
+    if (!control) assert.match(result.fallbackReasons.join(' '), /hwupload_cuda/);
+  }
+  assert.deepEqual(routes, ['decode', 'C', 'B', 'B', 'decode']);
+});
+
+test('probe filter failure keeps software scaling with NVENC available', async t => {
+  withCpuOverride(t);
+  const request = await batchRequest(t);
+  const run = createPreviewProxyTranscodeRunner({
+    resolvePath: () => 'ffmpeg', log() {},
+    async run(args, options) {
+      if (args.includes('lavfi')) throw new Error("No such filter: 'scale_cuda'");
+      assert.ok(args.includes(request.profile.cpuFilter));
+      options?.onStderrChunk?.('[Parsed_scale_0 @ 012] w:3840 h:2160 fmt:yuv420p -> w:1280 h:720 fmt:yuv420p');
+    },
+  });
+  const result = await run(request, { timeoutMs: 20000 });
+  assert.equal(result.encoder, 'h264_nvenc');
+  assert.equal(result.actualScale, 'CPU');
+  assert.match(result.fallbackReasons.join(' '), /scale_cuda/);
+});
