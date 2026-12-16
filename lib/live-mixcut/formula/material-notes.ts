@@ -23,6 +23,8 @@ import {
 } from '../../media-core/effective-boundary-policy.ts';
 import { dataRoot } from '../../data-root.ts';
 import { sanitizeMessage } from '../../log-sanitize.ts';
+import { ensurePreviewProxyForAnalysis, waitForAnalysisProxy } from '../preview-proxy/queue.ts';
+import { getPreviewProxyRow, isDirectlyPlayable, isProxyReadable, updatePreviewProxyRow, validateAnalysisProxy } from '../preview-proxy/store.ts';
 import { listAssetSources, resolveSourceFilePath } from '../media-catalog.ts';
 import { verifyFormulaCandidateCached, recheckFormulaCandidateCached } from './candidate-cache.ts';
 import type { FormulaVerifiedCandidate } from './candidate-media.ts';
@@ -182,6 +184,7 @@ export interface FormulaMaterialProgressCounter {
   reused?: number;
 }
 export interface FormulaMaterialRunProgress {
+  analysisInputs?: Record<string, 'preparing' | 'disabled' | 'failed' | 'ready' | 'calling'>;
   organize: { total: number; done: number; failed: number };
   video: { total: number; done: number; failed: number };
   review: { total: number; done: number; failed: number };
@@ -265,6 +268,7 @@ function parseProgress(value: string): FormulaMaterialRunProgress {
     const parsed = JSON.parse(value) as Partial<FormulaMaterialRunProgress> | null;
     const base = emptyProgress();
     return {
+      analysisInputs: parsed?.analysisInputs,
       organize: { ...base.organize, ...(parsed?.organize ?? {}) },
       video: { ...base.video, ...(parsed?.video ?? {}) },
       review: { ...base.review, ...(parsed?.review ?? {}) },
@@ -1263,6 +1267,93 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
       finalizeAssetEvidence(item.source.assetId);
       started.progress.video.done += 1;
     };
+    // 按素材共享验证和等待。只有已经进入转码队列的等待者让出本批工作窗口。
+    const inputs = new Map<string, Promise<{ filePath: string; check: () => void }>>();
+    const states: NonNullable<FormulaMaterialRunProgress['analysisInputs']> = {};
+    started.progress.analysisInputs = states;
+    const calls = new Map<string, number>();
+    async function withInputCall<T>(id: string, operation: () => Promise<T>) {
+      assertRunActive();
+      calls.set(id, (calls.get(id) ?? 0) + 1);
+      states[id] = 'calling';
+      writeProgress();
+      try { return await operation(); }
+      finally {
+        const remaining = calls.get(id)! - 1;
+        calls.set(id, remaining);
+        if (!remaining && states[id] === 'calling') states[id] = 'ready';
+        writeProgress();
+      }
+    }
+    let waiting = 0;
+    let wake: (() => void) | undefined;
+    async function prepareInput(candidate: FormulaVerifiedCandidate) {
+      const { assetId, contentFingerprint } = candidate;
+      const check = () => recheckFormulaCandidateCached(db, projectId, candidate);
+      check();
+      const source = listAssetSources(db, assetId).find(row => row.id === candidate.sourceId);
+      if (!source) throw new BatchDomainError('invalid_input', '原片来源已变更，请重新链接后重试');
+      const filePath = resolveSourceFilePath(candidate.location);
+      if (isDirectlyPlayable(candidate.media, filePath)) return { filePath, check };
+      let row = getPreviewProxyRow(db, projectId, assetId);
+      if (!row || row.status === 'pending' || row.status === 'generating') {
+        if (!ensurePreviewProxyForAnalysis(db, projectId, batchId, assetId, source, contentFingerprint)) {
+          states[assetId] = 'disabled';
+          throw new BatchDomainError('invalid_input', '缺少分析代理，请开启批次预览代理后重试');
+        }
+        waiting++;
+        wake?.();
+        try {
+          await waitWithSignal(waitForAnalysisProxy(db, assetId), signal);
+          assertRunActive();
+        } finally { waiting--; }
+        row = getPreviewProxyRow(db, projectId, assetId);
+      }
+      if (!row || row.status !== 'ready') {
+        throw new BatchDomainError('invalid_input', '代理准备失败，请单条重试。' + (row?.failureReason ?? ''));
+      }
+      const proxy = row;
+      try {
+        await validateAnalysisProxy(proxy, source, contentFingerprint, candidate.media, signal);
+      } catch (error) {
+        signal.throwIfAborted();
+        const current = getPreviewProxyRow(db, projectId, assetId);
+        if (current?.status === 'ready' && current.id === proxy.id && current.updatedAt === proxy.updatedAt
+          && current.mediaJson === proxy.mediaJson && current.proxyPath === proxy.proxyPath) {
+          updatePreviewProxyRow(db, proxy.id, { status: 'failed', failureReason: '代理已失效，请重新准备该条代理' });
+        }
+        throw error;
+      }
+      return { filePath: proxy.proxyPath, check: () => {
+        check();
+        const current = getPreviewProxyRow(db, projectId, assetId);
+        if (!current || current.id !== proxy.id || current.sourceId !== candidate.sourceId
+          || current.contentFingerprint !== contentFingerprint || current.proxyPath !== proxy.proxyPath
+          || current.mediaJson !== proxy.mediaJson || !isProxyReadable(current)) {
+          throw new BatchDomainError('invalid_input', '分析代理已变化，请重新准备该条后重试');
+        }
+      } };
+    }
+    async function analysisInput(candidate: FormulaVerifiedCandidate) {
+      const id = candidate.assetId;
+      try {
+        let pending = inputs.get(id);
+        if (!pending) {
+          states[id] = 'preparing';
+          writeProgress();
+          pending = prepareInput(candidate);
+          inputs.set(id, pending);
+        }
+        const result = await pending;
+        assertRunActive();
+        result.check();
+        if (!calls.get(id)) states[id] = 'ready';
+        return result;
+      } catch (error) {
+        if (states[id] !== 'disabled') states[id] = 'failed';
+        throw error;
+      } finally { writeProgress(); }
+    }
     const analyzeVideo = async (item: FormulaMaterialNoteItem) => {
       const timeoutMs = input.visionTimeoutMs ?? VISION_TIMEOUT_MS;
       const visionModel = started.visionModel;
@@ -1286,15 +1377,20 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
         }
         const cacheDir = path.join(dataRoot(), 'storage', 'live-mixcut', 'analysis', started.id, item.bindingId);
         try {
-          // 单条超时覆盖核验、排队和模型调用，不再有整轮 15 分钟总超时。
+          const media = await analysisInput(candidate);
           // 文件名和素材表写着这段素材想拍什么；托管副本的路径看不出来。
-          const filePath = resolveSourceFilePath(candidate.location);
-          const observed = await callWithRateLimit(visionModel.id, itemSignal, () => visionModel.analyze({
-            filePath, assetId: item.source.assetId, cacheDir, signal: itemSignal,
-            sourceName: item.source.filename, logicalCode: item.source.logicalCode, materialFields: item.source.table?.fields ?? {},
-            combinedBoundary: Boolean(input.lunaBoundary),
-            dynamicGrid: input.dynamicGrid,
-          }), true);
+          const itemSignal = AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]);
+          const { filePath } = media;
+          const observed = await callWithRateLimit(visionModel.id, itemSignal, () => {
+            media.check();
+            return withInputCall(item.source.assetId, () => visionModel.analyze({
+              filePath, assetId: item.source.assetId, cacheDir, signal: itemSignal,
+              sourceName: item.source.filename, logicalCode: item.source.logicalCode, materialFields: item.source.table?.fields ?? {},
+              combinedBoundary: Boolean(input.lunaBoundary),
+              dynamicGrid: input.dynamicGrid,
+            }));
+          }, true);
+          media.check();
           assertVideoContentAnalysis(observed);
           const boundary = resolveAutomaticVideoBoundary({ durationUs: candidate.media.durationUs,
             speech: boundarySpeechCaches.get(fingerprint), plannedLine: item.plannedLine,
@@ -1392,18 +1488,24 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
         const candidate = await waitWithSignal(verifyFormulaCandidateCached(db, projectId, item.source.assetId, item.source.contentFingerprint,
           listAssetSources(db, item.source.assetId).map(source => ({ id: source.id, location: source.locationJson })), signal, { fast: true }), itemSignal);
         if (!candidate) throw new BatchDomainError('invalid_input', '原片无法核验，请检查素材后重试');
+        const media = candidate.media.hasAudio ? await analysisInput(candidate) : null;
+        const speechSignal = AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]);
         const speechService = resolveFormulaSpeechService(started.speechService);
         const controlledSpeechService: SpeechTranscriptionAdapter = {
           ...speechService,
-          transcribe: transcribeInput => callWithRateLimit(speechProviderKey, itemSignal,
-            () => speechService.transcribe({ ...transcribeInput, retryDelaysMs: [] }), false),
+          transcribe: transcribeInput => callWithRateLimit(speechProviderKey, speechSignal, () => {
+            media?.check();
+            return withInputCall(item.source.assetId,
+              () => speechService.transcribe({ ...transcribeInput, retryDelaysMs: [] }));
+          }, false),
         };
         const result = await analyzeFormulaSourceSpeech(db, projectId, {
           assetId: item.source.assetId, contentFingerprint: item.source.contentFingerprint,
           sources: [{ id: candidate.sourceId, location: candidate.location }],
           // 这里只取得同内容共用的原始转写，绑定的计划台词在读取转写时分别清洗。
-          candidate,
-        }, controlledSpeechService, itemSignal);
+          candidate, analysisPath: media?.filePath,
+        }, controlledSpeechService, speechSignal);
+        media?.check();
         signal.throwIfAborted();
         // 停止、重试或输入变化后，即使上游 HTTP 不响应中止，迟到结果也不能写缓存或引用。
         assertRunActive();
@@ -1542,7 +1644,12 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
           || factsUseMergedOpeningPolicy(decisionStart?.facts);
         const allowFormalTail = Boolean(input.reviewBoundaryOnly || isGridTrial
           || factsUseFormalTailPolicy(decisionStart?.facts));
+        let reviewMedia: Awaited<ReturnType<typeof analysisInput>> | undefined;
         const result = await runFormulaLunaBoundary({
+          resolveReviewPath: async () => {
+            reviewMedia = await analysisInput(candidate);
+            return reviewMedia.filePath;
+          },
           projectId,
           contentFingerprint: item.source.contentFingerprint,
           inputFingerprint: item.inputFingerprint,
@@ -1579,11 +1686,15 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
             if (!boundaryProviderId) throw new BatchDomainError('invalid_input', '有效片段复核缺少画面供应商');
             const stageSignal = AbortSignal.any([windowSignal ?? signal, AbortSignal.timeout(
               input.boundaryTimeoutMs ?? VISION_TIMEOUT_MS)]);
-            return callWithRateLimit(boundaryProviderId, stageSignal, () => operation(stageSignal), true, onTerminalFailure);
+            return callWithRateLimit(boundaryProviderId, stageSignal, () => {
+              reviewMedia?.check();
+              return withInputCall(item.source.assetId, () => operation(stageSignal));
+            }, true, onTerminalFailure);
           },
           prepareTimeoutMs: input.boundaryTimeoutMs ?? VISION_TIMEOUT_MS,
           assertActive: assertRunActive,
           assertCurrent: () => {
+            reviewMedia?.check();
             if (!inputIsCurrent(item)) throw new BatchDomainError('conflict', '素材输入已变更，本次边界结果已丢弃');
             const latestManual = manualSnapshot();
             if (latestManual.revision !== manualStart.revision
@@ -1781,13 +1892,15 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
       // 每项结束后重新取就绪任务，一份共享转写也可以同时唤起多个编号。
       // 批内准备窗口跟随可用供应商，实际出网时分别领取对应供应商的共享额度。
       while (!signal.aborted) {
-        while (active.size < workLimit() && (boundaryCursor < boundaryWork.length || cursor < work.length)) {
+        while (active.size - waiting < workLimit() && (boundaryCursor < boundaryWork.length || cursor < work.length)) {
           const next = boundaryCursor < boundaryWork.length ? boundaryWork[boundaryCursor++] : work[cursor++];
           const task = runWork(next).finally(() => active.delete(task));
           active.add(task);
         }
         if (!active.size) break;
-        await Promise.race(active);
+        const queued = new Promise<void>(resolve => { wake = resolve; });
+        await Promise.race([...active, queued]);
+        wake = undefined;
       }
       signal.throwIfAborted();
     } finally {

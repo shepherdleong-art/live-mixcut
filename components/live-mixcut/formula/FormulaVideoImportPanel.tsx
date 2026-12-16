@@ -342,7 +342,16 @@ export default function FormulaVideoImportPanel({ projectId, batchId, stepActive
     ? <div className="space-y-1"><div className="flex justify-between text-xs text-ink-secondary"><span>{label}</span><span>{value.done} / {value.total}{value.reused ? ` · 复用 ${value.reused}` : ''}{value.failed ? ` · ${value.failed} 条失败` : ''}</span></div>
       <div className="h-1.5 overflow-hidden rounded bg-surface-subtle"><span className="block h-full bg-accent" style={{ width: `${Math.min(100, Math.round(value.done / value.total * 100))}%` }} /></div></div>
     : null;
+  const inputStates = Object.values(runProgress?.analysisInputs ?? {});
+  const inputStatus = [
+    ['preparing', '正在准备代理'], ['disabled', '等待开启批次预览代理'],
+    ['failed', '代理准备失败，请单条重试'], ['calling', '正在调用模型'],
+  ].map(([state, label]) => {
+    const count = inputStates.filter(value => value === state).length;
+    return count && (running || state === 'failed' || state === 'disabled') ? label + ' ' + count + ' 条' : '';
+  }).filter(Boolean).join(' · ');
   const stageProgress = <>
+    {inputStatus && <p role="status" className="text-xs text-ink-secondary">{inputStatus}</p>}
     {stage('本地整理', runProgress?.organize)}
     {stage('画面分析', runProgress?.video)}
     {stage('原声与拍摄口令', runProgress?.speech)}
