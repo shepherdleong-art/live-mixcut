@@ -180,7 +180,9 @@ export function createFormulaStageExecutor(resolveModel: (request: FormulaGenera
           reportProgress({ phase: 'formula_voice_narration', description: '整稿配音一次合成，并把真实逐词时间对齐回原文行', percent: 0.1 });
           let synthesized: FormulaNarrationResult;
           try {
-            synthesized = await synthesizeFormulaNarration(db, claim.task.projectId, { text: wholeText, service: input.service }, signal);
+            synthesized = await synthesizeFormulaNarration(db, claim.task.projectId, {
+              text: wholeText, service: input.service, forceRealign: claim.attempt.attemptNumber > 1,
+            }, signal);
           } catch (error) {
             signal.throwIfAborted();
             if (error instanceof BatchDomainError) throw new BatchDomainError(error.code, `整稿配音合成失败：${error.message}`);

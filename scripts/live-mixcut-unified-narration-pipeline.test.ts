@@ -325,14 +325,14 @@ try {
     assert.ok(Math.abs((previewGain - beforePreviewGain) - (-4)) <= 0.001, '预览音量 = 自动调平 + 手动 -4dB');
   }
 
-  // 2. 对齐失败（错数字）→ 任务失败可见；重试只重试对齐，不再合成整段声音。
+  // 2. 结构对齐失败（词跨行：整段字表通过但无法无歧义映回行）→ 失败可见；重试只重跑对齐，不再合成整段声音。
   {
-    alignmentMode = 'digit';
+    alignmentMode = 'crossLine';
     const beforeSynth = syntheses;
     const retryBatch = await setupBatch('整稿对齐重试', true, 'narration', 'Ethan');
     await runAll('retry-initial');
     assert.equal(syntheses - beforeSynth, 1, '首次整稿合成一次并保存声音');
-    assert.equal(readFormulaVoiceNarrationResult(db, retryBatch.selectStageId), null, '错数字不能产出可用对齐结果');
+    assert.equal(readFormulaVoiceNarrationResult(db, retryBatch.selectStageId), null, '跨行词不能产出可用对齐结果');
     const failedStage = db.prepare(`SELECT n.id FROM live_mixcut_formula_voice_narration_stages n
       JOIN live_mixcut_formula_voice_stages v ON v.id=n.voiceStageId WHERE v.selectionStageId=? ORDER BY v.revision DESC LIMIT 1`)
       .get(retryBatch.selectStageId) as { id: string };
@@ -342,6 +342,8 @@ try {
       { id: string; status: string; errorMessage: string };
     assert.equal(failedTask.status, 'failed');
     assert.ok(failedTask.errorMessage.includes('整稿配音未可靠对齐'), failedTask.errorMessage);
+    assert.ok(failedTask.errorMessage.includes('cross_line_word'), failedTask.errorMessage);
+    assert.ok(failedTask.errorMessage.includes('跨'), failedTask.errorMessage);
     assert.ok(failedTask.errorMessage.includes('可重试对齐'), failedTask.errorMessage);
     assert.equal(scheduleRow(retryBatch.planId), undefined, '对齐失败不发布残缺成片');
     alignmentMode = 'good';
@@ -357,9 +359,9 @@ try {
     assert.equal(retrySchedule.timeline.sounds.filter(sound => sound.kind === 'narration').length, 1);
   }
 
-  // 3. 结构对齐失败（词跨行，通过整段字符合并校验但无法无歧义映回行）→ 失败明确，显式回退逐行成功排片/审片。
+  // 3. 对齐失败（错数字：整段字表不通过）→ 失败明确，显式回退逐行成功排片/审片。
   {
-    alignmentMode = 'crossLine';
+    alignmentMode = 'digit';
     const beforeSynth = syntheses;
     const fallbackBatch = await setupBatch('整稿回退逐行', true, 'narration', 'Nofish');
     await runAll('fallback-initial');
@@ -373,16 +375,16 @@ try {
       WHERE t.workType='formula_stage' AND t.targetId=? ORDER BY t.createdAt DESC,t.rowid DESC LIMIT 1`).get(failedStage.id) as
       { id: string; status: string; errorMessage: string };
     assert.equal(failedTask.status, 'failed');
-    assert.ok(failedTask.errorMessage.includes('整稿配音未可靠对齐（cross_line_word）'), failedTask.errorMessage);
-    assert.ok(failedTask.errorMessage.includes('跨'), failedTask.errorMessage);
+    assert.ok(failedTask.errorMessage.includes('整稿配音未可靠对齐'), failedTask.errorMessage);
+    assert.ok(failedTask.errorMessage.includes('重试对齐'), failedTask.errorMessage);
     assert.equal(scheduleRow(fallbackBatch.planId), undefined);
     alignmentMode = 'good';
     const fallback = fallbackFormulaVoiceNarrationPerLine(db, 'p', fallbackBatch.batchId, fallbackBatch.planId,
-      { reason: '整稿逐词跨行，显式回退逐行配音' });
+      { reason: '整稿数字对齐失败，显式回退逐行配音' });
     assert.equal(fallback.status, 'queued');
     assert.equal(fallback.fallback.version, 'per-line/1');
     assert.equal(fallback.fallback.from, 'single-take/1');
-    assert.equal(fallback.fallback.reason, '整稿逐词跨行，显式回退逐行配音');
+    assert.equal(fallback.fallback.reason, '整稿数字对齐失败，显式回退逐行配音');
     assert.equal(fallback.fallback.failedStageId, failedStage.id);
     assert.notEqual(fallback.narrationStageId, failedStage.id, '创建同片新 narration stage');
     const synthBeforeFallbackRun = syntheses;
@@ -392,7 +394,7 @@ try {
     assert.equal(perLineResult.narrationMode, 'per-line/1');
     assert.equal(perLineResult.unifiedNarration, undefined, '回退结果不冒充整稿对齐');
     assert.equal(perLineResult.unifiedNarrationFallback?.version, 'per-line/1');
-    assert.equal(perLineResult.unifiedNarrationFallback?.reason, '整稿逐词跨行，显式回退逐行配音');
+    assert.equal(perLineResult.unifiedNarrationFallback?.reason, '整稿数字对齐失败，显式回退逐行配音');
     assert.deepEqual(perLineResult.items.map(item => item.lineIndex), [0, 1, 2]);
     assert.deepEqual(perLineResult.items.map(item => item.text), scriptLines);
     assert.equal(syntheses - synthBeforeFallbackRun, 2, '逐行只合成两个唯一文本（重复行复用逐行缓存）');
