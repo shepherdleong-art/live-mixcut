@@ -17,3 +17,13 @@ Execution: claimed
 - [ ] 扩展 scripts/live-mixcut-line-matching.test.ts、live-mixcut-shot-gap-draft.test.ts 和 live-mixcut-scheduling-hard-range.test.ts。记录候选召回损失和复核量。
 
 ## Comments
+
+2026-12-17 实现进度（后端规则已合入，待 06 接入统一审片投影后关闭第一条 UI 验收）：
+
+- 提交 `f51fd7c`、`e94d048`、`feff895`、`2635740`，集成合并 `6f5626f`（已包含 03）。
+- 新增 `lib/media-core/action-evidence.ts` 与 `lib/live-mixcut/editorial/action-state-policy.ts`：版本化多动作/稳定状态事实（对象、位置、前后状态、原片微秒、证据时间点、不确定原因）；整句独立 need；eligible/rejected/uncertain 三态；TakePolicy 与最终实际区间复验。
+- 视觉分析可选返回 actions 列表并映射回原片时间；持久化只增量 patch `actionEvidence`，不覆盖旧单 action/边界；冻结快照新规则写 `/3`，旧 `/1`、`/2` 保持原读法。
+- 配镜显式 `editorialRulesVersion='action-state-evidence/1'` 才启用 `/2` 短候选 ID 协议；模型只认程序发出的 candidateId/factId，程序映回真实绑定/文件/时段；同号多文件不广播分数，同片多动作不按 assetId 吞并，新规则不以 3 分否决唯一合格候选；人工固定锁文件并选合格动作窗，不确定单列。旧 `/1` 与新 `/2` 指纹隔离、未知版本 fail closed。
+- 排片主镜、borrow 0.5s、补镜、替代、尾延都使用同一 TakePolicy；validate 对最终 clip 再验安全窗/required/forbidden，旧无 policy 输入仍走原检查。指标记录 issuedCandidates/rejectedRefs/overflowRefs/eligible/rejected/uncertain/evidenceCalls/evidenceCacheHits。
+- 已实跑：`npm run typecheck` 通过；`live-mixcut-action-state-policy`、`live-mixcut-line-matching`、`live-mixcut-shot-gap-draft`、`live-mixcut-scheduling-hard-range`、`live-mixcut-scheduling`、`mixcut-01-replay` 及 03 的 4 项回归通过。`live-mixcut-take-ranges.test.ts:300` 的 B1!==B2 失败为改动前已有，未扩大修改。
+- 已知边界：尚未实现冻结前独立局部视觉补证调用/预算/缓存闭环（缺证保持 uncertain 并留缺口）；固定公式稿仅用保守 inferLineNeed；人工补镜 override 尚无独立 policy 证明；UI 素材池「智能推荐」与右侧「配镜核对」的统一只读投影计划在 06 完成。
