@@ -255,12 +255,38 @@ export interface NarrationTake {
   lineIndex: number;
   text: string;
   durationUs: number;
+  /** 整稿排片用：该行在 25fps 时间轴上占的整帧数；旧逐行输入没有此字段时按 durationUs 向上取整。 */
+  durationFrames?: number;
   /** 逐字时间，相对这段配音音频的开头。 */
   words: SchedulingWord[];
   /** 配音音频的内容指纹（用于下游核验）；没有就按文字和时长生成。 */
   contentFingerprint?: string | null;
   /** 配音音频的存储相对路径（渲染要用）。 */
   relativePath?: string | null;
+}
+
+/** 06：内部统一配音整稿合成后的单行窗口（绝对微秒，整段 WAV 从 0 开始）。 */
+export interface SchedulingUnifiedNarrationLine {
+  lineIndex: number;
+  text: string;
+  speechStartUs: number;
+  speechEndUs: number;
+  windowStartUs: number;
+  windowEndUs: number;
+  words: SchedulingWord[];
+}
+
+/**
+ * 06：显式启用 single-take 时的整稿配音输入。整段只播一次 whole WAV，
+ * 行窗口连续覆盖 [0,durationUs]；行预算、缺口、字幕与切点都读这份真实时间。
+ */
+export interface SchedulingUnifiedNarration {
+  version: 'single-take/1';
+  durationUs: number;
+  relativePath: string;
+  contentFingerprint: string;
+  words: SchedulingWord[];
+  lines: SchedulingUnifiedNarrationLine[];
 }
 
 export interface TimelineClip {
@@ -308,6 +334,9 @@ export interface TimelineSound {
   relativePath?: string | null;
   timingSource?: 'manual';
   externalNarrationId?: string;
+  /** 06：single-take 整稿配音的整段身份；旧逐行/外部整篇没有此字段。 */
+  narrationId?: string;
+  unifiedNarrationVersion?: 'single-take/1';
 }
 
 export interface TimelineWord {

@@ -11,7 +11,8 @@
  */
 import {
   type BatchShotUsage, type NarrationTake, type SchedulingFile, type SchedulingJudgment, type SchedulingLineGap, type SchedulingLineTake,
-  type SchedulingMark, type SchedulingSlotMaterial, type SchedulingSpeech, type TimelineClip, type TimelinePlan,
+  type SchedulingMark, type SchedulingSlotMaterial, type SchedulingSpeech, type SchedulingUnifiedNarration,
+  type SchedulingUnifiedNarrationLine, type TimelineClip, type TimelinePlan,
   type TimelineSound, type TimelineWord, type VoicePlan,
   BORROW_MAX_US, CUT_FIT_VERSION, MIN_FILLER_US, PREFERRED_MIN_SHOT_US, SCHEDULING_FPS, SCHEDULING_VERSION, SPEECH_MARGIN_US, TAIL_US,
   type CutDecision, type CutFitVersion,
@@ -24,6 +25,9 @@ import { visualDetailOf, showsSurfaceContact, showsVisualDetail } from '../visua
 import { relatedAssetIds } from './voice.ts';
 import { EDITORIAL_RULES_VERSION, verifyActualClip, type EditorialRulesVersion, type TakePolicy } from '../editorial/action-state-policy.ts';
 import { planCutFit, type CutFitShotInput, type PlannedCut, type PlannedFiller } from './cut-fit.ts';
+import {
+  UNIFIED_NARRATION_ID, UNIFIED_NARRATION_SOUND_ID, UNIFIED_NARRATION_VERSION,
+} from '../formula/unified-narration-align.ts';
 
 const FRAME_US = 1_000_000 / SCHEDULING_FPS;
 /** 0.75 秒收尾，在 25fps 下就近取 19 帧。 */
@@ -86,6 +90,96 @@ export interface SchedulingArrangeInput {
    * 外部整篇均分、原声保护或已有缺口时保持旧规则。
    */
   cutFitVersion?: CutFitVersion;
+  /** 06：内部统一配音整稿模式的可选输入；不传走旧逐行/外部整篇。 */
+  unifiedNarration?: SchedulingUnifiedNarration;
+}
+
+/** 整行窗口按 25fps 向上取帧边界，保证画面预算不短于真实声音窗口。 */
+function narrationFrameCeil(us: number): number {
+  return Math.max(0, Math.ceil(us / FRAME_US - 1e-6));
+}
+
+function unifiedNarrationPlanner(plan: VoicePlan, unified: SchedulingUnifiedNarration) {
+  const fail = (message: string): never => { throw new Error(`整稿配音输入无效：${message}`); };
+  if (!unified || unified.version !== UNIFIED_NARRATION_VERSION) fail('版本不是 single-take/1');
+  if (!Number.isSafeInteger(unified.durationUs) || unified.durationUs <= 0) fail('整段音频时长无效');
+  if (typeof unified.relativePath !== 'string' || !unified.relativePath.trim()) fail('缺少整段 WAV 路径');
+  if (typeof unified.contentFingerprint !== 'string' || !unified.contentFingerprint.trim()) fail('缺少整段音频指纹');
+  const expectedLines = plan.lines.filter(line => !line.fate);
+  if (!Array.isArray(unified.lines) || unified.lines.length !== expectedLines.length) {
+    fail(`行窗口数量 ${Array.isArray(unified.lines) ? unified.lines.length : 0} 与需要配音的 ${expectedLines.length} 行不一致`);
+  }
+  const takes = new Map<number, NarrationTake>();
+  const lines = new Map<number, SchedulingUnifiedNarrationLine>();
+  const flatWords: Array<{ text: string; startUs: number; endUs: number }> = [];
+  let previousWindowEndUs = 0;
+  for (let i = 0; i < unified.lines.length; i += 1) {
+    const line = unified.lines[i], expected = expectedLines[i];
+    if (!line || line.lineIndex !== expected.index) {
+      fail(`第 ${i + 1} 个行窗口 lineIndex=${line?.lineIndex} 与应配音第 ${expected.index + 1} 行不一致`);
+    }
+    if (line.text !== expected.text) fail(`第 ${line.lineIndex + 1} 行文本与冻结文案不一致`);
+    if (!Array.isArray(line.words) || !line.words.length) fail(`第 ${line.lineIndex + 1} 行没有逐词时间`);
+    if (!Number.isSafeInteger(line.windowStartUs) || !Number.isSafeInteger(line.windowEndUs)
+      || line.windowEndUs <= line.windowStartUs) fail(`第 ${line.lineIndex + 1} 行窗口无效`);
+    if (line.windowStartUs !== previousWindowEndUs) {
+      fail(`第 ${line.lineIndex + 1} 行窗口未从上一行结束 ${previousWindowEndUs} 微秒连续开始`);
+    }
+    if (line.windowEndUs > unified.durationUs) fail(`第 ${line.lineIndex + 1} 行窗口超过整段音频时长`);
+    if (i === unified.lines.length - 1 && line.windowEndUs !== unified.durationUs) {
+      fail(`最后一行的窗口结束 ${line.windowEndUs} 没有覆盖整段音频时长 ${unified.durationUs}`);
+    }
+    let previousEnd = Number.NEGATIVE_INFINITY;
+    let firstStart: number | null = null, lastEnd: number | null = null;
+    const words: Array<{ text: string; startUs: number; endUs: number }> = [];
+    for (let w = 0; w < line.words.length; w += 1) {
+      const word = line.words[w];
+      if (!word || typeof word.text !== 'string' || !word.text.trim()) fail(`第 ${line.lineIndex + 1} 行第 ${w + 1} 个词无效`);
+      if (!Number.isSafeInteger(word.startUs) || !Number.isSafeInteger(word.endUs) || word.endUs <= word.startUs) {
+        fail(`第 ${line.lineIndex + 1} 行第 ${w + 1} 个词时间无效`);
+      }
+      if (word.startUs < line.windowStartUs || word.endUs > line.windowEndUs) {
+        fail(`第 ${line.lineIndex + 1} 行第 ${w + 1} 个词超出本行窗口`);
+      }
+      if (word.startUs < previousEnd) fail(`第 ${line.lineIndex + 1} 行第 ${w + 1} 个词时间倒退或重叠`);
+      if (w === 0) firstStart = word.startUs;
+      lastEnd = word.endUs;
+      previousEnd = word.endUs;
+      const copy = { text: word.text, startUs: word.startUs, endUs: word.endUs };
+      words.push(copy);
+      flatWords.push(copy);
+    }
+    if (line.speechStartUs !== firstStart || line.speechEndUs !== lastEnd) {
+      fail(`第 ${line.lineIndex + 1} 行 speech 起止不等于首尾真实词边界`);
+    }
+    if (line.speechStartUs < line.windowStartUs || line.speechEndUs > line.windowEndUs) {
+      fail(`第 ${line.lineIndex + 1} 行真实语音超出本行窗口`);
+    }
+    const normalizedLine: SchedulingUnifiedNarrationLine = {
+      lineIndex: line.lineIndex, text: line.text, speechStartUs: line.speechStartUs, speechEndUs: line.speechEndUs,
+      windowStartUs: line.windowStartUs, windowEndUs: line.windowEndUs, words,
+    };
+    lines.set(line.lineIndex, normalizedLine);
+    const startFrame = narrationFrameCeil(line.windowStartUs), endFrame = narrationFrameCeil(line.windowEndUs);
+    if (endFrame <= startFrame) fail(`第 ${line.lineIndex + 1} 行窗口短于 25fps 一帧，无法可靠排画面`);
+    takes.set(line.lineIndex, {
+      lineIndex: line.lineIndex, text: line.text, durationUs: line.windowEndUs - line.windowStartUs,
+      durationFrames: endFrame - startFrame,
+      words: words.map(word => ({ text: word.text, startUs: word.startUs - line.windowStartUs, endUs: word.endUs - line.windowStartUs })),
+      contentFingerprint: unified.contentFingerprint,
+    });
+    previousWindowEndUs = line.windowEndUs;
+  }
+  if (!Array.isArray(unified.words) || unified.words.length !== flatWords.length) {
+    fail('逐词表与各行词窗口数量不一致');
+  }
+  for (let i = 0; i < flatWords.length; i += 1) {
+    const expected = flatWords[i], actual = unified.words[i];
+    if (!actual || actual.text !== expected.text || actual.startUs !== expected.startUs || actual.endUs !== expected.endUs) {
+      fail(`第 ${i + 1} 个词在逐词表与行窗口里不一致`);
+    }
+  }
+  return { takes, lines };
 }
 
 interface PictureRange { inFrame: number; outFrame: number }
@@ -438,11 +532,16 @@ function soundWords(sound: TimelineSound, speech: SchedulingSpeech): TimelineWor
  */
 export function arrangeFormulaTime(input: SchedulingArrangeInput): TimelinePlan {
   const { plan, materials, narrations, judgment } = input;
-  const takes = new Map(narrations.map(take => [take.lineIndex, take]));
-  const missing = plan.lines.filter(line => !line.fate && !takes.has(line.index));
-  if (missing.length) throw new Error(`排时间缺少第 ${missing.map(line => line.index + 1).join('、')} 行的配音`);
-  const badDuration = plan.lines.filter(line => !line.fate && !(takes.get(line.index)!.durationUs > 0));
-  if (badDuration.length) throw new Error(`第 ${badDuration.map(line => line.index + 1).join('、')} 行的配音时长无效`);
+  const unified = input.unifiedNarration ?? null;
+  const unifiedPlan = unified ? unifiedNarrationPlanner(plan, unified) : null;
+  const takes = unifiedPlan ? unifiedPlan.takes : new Map(narrations.map(take => [take.lineIndex, take]));
+  const unifiedLines = unifiedPlan?.lines ?? null;
+  if (!unified) {
+    const missing = plan.lines.filter(line => !line.fate && !takes.has(line.index));
+    if (missing.length) throw new Error(`排时间缺少第 ${missing.map(line => line.index + 1).join('、')} 行的配音`);
+    const badDuration = plan.lines.filter(line => !line.fate && !(takes.get(line.index)!.durationUs > 0));
+    if (badDuration.length) throw new Error(`第 ${badDuration.map(line => line.index + 1).join('、')} 行的配音时长无效`);
+  }
 
   const clips: TimelineClip[] = [];
   const sounds: TimelineSound[] = [];
@@ -496,10 +595,20 @@ export function arrangeFormulaTime(input: SchedulingArrangeInput): TimelinePlan 
     .map(item => item.file).reverse();
 
   let cursor = 0;
+  let unifiedSoundEmitted = false;
+  let unifiedLineCount = 0;
   /** 配音占几帧：向上取整，保证画面窗口不短于声音本身。 */
   const narrationFrames = (durationUs: number): number => Math.max(1, Math.ceil(durationUs / FRAME_US - 1e-6));
-  const lineDurationFrames = (lineIndexes: readonly number[]) => lineIndexes
-    .reduce((total, index) => total + narrationFrames(takes.get(index)!.durationUs), 0);
+  const lineDurationFrames = (lineIndexes: readonly number[]) => {
+    if (unifiedLines) {
+      return lineIndexes.reduce((total, index) => {
+        const line = unifiedLines.get(index);
+        if (!line) throw new Error(`整稿配音缺少第 ${index + 1} 行窗口`);
+        return total + (narrationFrameCeil(line.windowEndUs) - narrationFrameCeil(line.windowStartUs));
+      }, 0);
+    }
+    return lineIndexes.reduce((total, index) => total + narrationFrames(takes.get(index)!.durationUs), 0);
+  };
 
   /** 这一句是不是逐句匹配带进来的（有匹配记录时，补镜只能用本句候选）。 */
   function strictLines(lineIndexes: readonly number[]): boolean {
@@ -535,6 +644,12 @@ export function arrangeFormulaTime(input: SchedulingArrangeInput): TimelinePlan 
 
   /** 一句（或一段文案）在时间轴上每行配音各占哪一段，用来准确记缺口。 */
   function lineWindowsOf(lineIndexes: readonly number[], startFrame: number): Array<{ lineIndex: number; startFrame: number; endFrame: number }> {
+    if (unifiedLines) {
+      return lineIndexes.flatMap(lineIndex => {
+        const line = unifiedLines.get(lineIndex);
+        return line ? [{ lineIndex, startFrame: narrationFrameCeil(line.windowStartUs), endFrame: narrationFrameCeil(line.windowEndUs) }] : [];
+      });
+    }
     let position = startFrame;
     const result: Array<{ lineIndex: number; startFrame: number; endFrame: number }> = [];
     for (const lineIndex of lineIndexes) {
@@ -606,6 +721,38 @@ export function arrangeFormulaTime(input: SchedulingArrangeInput): TimelinePlan 
   }
 
   function speakLines(lineIndexes: readonly number[], startFrame: number): number {
+    if (unified && unifiedLines) {
+      if (!lineIndexes.length) return startFrame;
+      let expectedStart = startFrame;
+      for (const lineIndex of lineIndexes) {
+        const line = unifiedLines.get(lineIndex);
+        if (!line) throw new Error(`整稿配音缺少第 ${lineIndex + 1} 行窗口`);
+        const windowStart = narrationFrameCeil(line.windowStartUs), windowEnd = narrationFrameCeil(line.windowEndUs);
+        if (windowStart !== expectedStart) {
+          throw new Error(`整稿配音行窗口与画面时间不一致：第 ${lineIndex + 1} 行应从第 ${windowStart} 帧开始，实际为第 ${expectedStart} 帧`);
+        }
+        expectedStart = windowEnd;
+      }
+      if (!unifiedSoundEmitted) {
+        const totalFrames = narrationFrameCeil(unified.durationUs);
+        const sound: TimelineSound = {
+          id: UNIFIED_NARRATION_SOUND_ID, kind: 'narration', slotIndex: null,
+          lineIndexes: unified.lines.map(line => line.lineIndex),
+          narrationId: UNIFIED_NARRATION_ID, unifiedNarrationVersion: UNIFIED_NARRATION_VERSION,
+          logicalCode: null, assetId: null, contentFingerprint: unified.contentFingerprint,
+          fileName: null, text: stripEmoji(unified.lines.map(line => line.text).join('\n')),
+          timelineStartFrame: 0, timelineEndFrame: totalFrames, timelineStartUs: 0, timelineEndUs: unified.durationUs,
+          sourceInUs: 0, sourceOutUs: unified.durationUs, relativePath: unified.relativePath,
+        };
+        sounds.push(sound);
+        for (const word of unified.words) {
+          words.push({ soundId: sound.id, text: word.text, startUs: word.startUs, endUs: word.endUs });
+        }
+        unifiedSoundEmitted = true;
+      }
+      unifiedLineCount += lineIndexes.length;
+      return expectedStart;
+    }
     let position = startFrame;
     for (const lineIndex of lineIndexes) {
       const take = takes.get(lineIndex)!;
@@ -1079,6 +1226,10 @@ export function arrangeFormulaTime(input: SchedulingArrangeInput): TimelinePlan 
     }
   }
 
+  if (unified && (!unifiedSoundEmitted || unifiedLineCount !== unified.lines.length)) {
+    throw new Error(`整稿配音没有完整排入所有行窗口：排入 ${unifiedLineCount}/${unified.lines.length} 行`);
+  }
+
   // 末句留空时，最后一段画面停在缺口之前。不能延长它来做收尾，
   // 否则会侵占缺口并把 cursor 回退到配音结束之前。
   if (clips.at(-1)?.timelineEndFrame === cursor) {
@@ -1214,7 +1365,7 @@ export function arrangeFormulaTime(input: SchedulingArrangeInput): TimelinePlan 
     clips, sounds, words, marks, unused, lineGaps,
     totalFrames: cursor,
     totalDurationUs: framesToMicroseconds(cursor),
-    speechEndUs: framesToMicroseconds(speechEndFrame),
+    speechEndUs: unified ? sounds.reduce((maximum, sound) => Math.max(maximum, sound.timelineEndUs), 0) : framesToMicroseconds(speechEndFrame),
     warnings: [...plan.warnings, ...warnings],
     ...(editorialRules ? { editorialRulesVersion: EDITORIAL_RULES_VERSION } : {}),
     ...(cutDecisions.length ? { cutFitVersion: CUT_FIT_VERSION, cutDecisions } : {}),

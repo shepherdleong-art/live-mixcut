@@ -35,6 +35,7 @@ export async function POST(request: NextRequest, route: { params: Promise<{ id: 
       requestKey: input.requestKey, settingsId: input.settingsId, expectedInputRevision: input.expectedInputRevision,
       // 工作台的生成入口一律按新规矩建立批次；旧批次保留自己的 rulesVersion。
       rulesVersion: 'formula-generation/2', backgroundMatching: true, signal: request.signal,
+      ...(input.unifiedNarrationVersion === undefined ? {} : { unifiedNarrationVersion: input.unifiedNarrationVersion }),
     });
     await ensureBatchSchedulerStarted();
     return NextResponse.json({ requestId: result.id, batchVersionId: result.batchVersionId, outputCount: result.outputs.length }, { headers: BATCH_NO_STORE_HEADERS });

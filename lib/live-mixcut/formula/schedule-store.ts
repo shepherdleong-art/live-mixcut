@@ -32,7 +32,8 @@ export function queueFormulaSchedule(db: Database.Database, projectId: string, b
   if (narrationStageId && !readFormulaVoiceNarrationResult(db, selectStage.id)) return;
 
   const input = { formatVersion: 1 as const, schedulingVersion: SCHEDULING_VERSION, voiceStageId, narrationStageId,
-    ...(request.input.cutFitVersion ? { cutFitVersion: request.input.cutFitVersion } : {}) };
+    ...(request.input.cutFitVersion ? { cutFitVersion: request.input.cutFitVersion } : {}),
+    ...(request.input.unifiedNarrationVersion ? { unifiedNarrationVersion: request.input.unifiedNarrationVersion } : {}) };
   const latest = db.prepare('SELECT id,inputJson,revision FROM live_mixcut_formula_schedule_stages WHERE selectionStageId=? ORDER BY revision DESC LIMIT 1')
     .get(selectStage.id) as { id: string; inputJson: string; revision: number } | undefined;
   // 定声音或配音换了（比如审片时恢复了一行），就新排一次；否则沿用同一阶段。

@@ -23,6 +23,10 @@ import type { FormulaJudgmentInput } from './judgment.ts';
 import type { FormulaTtsService } from './narration.ts';
 import type { FormulaExternalNarration } from './external-narration.ts';
 import { formulaNarrationReuseKey } from './narration.ts';
+import {
+  isUnifiedNarrationVersion, UNIFIED_NARRATION_FALLBACK_VERSION,
+  type UnifiedNarrationAlignment, type UnifiedNarrationVersion,
+} from './unified-narration-align.ts';
 import { isFormulaRulesV2 } from './rules-version.ts';
 import { formulaLineMissingText, selectionHasOnlyShotGaps } from './shot-gaps.ts';
 import { queueFormulaSchedule } from './schedule-store.ts';
@@ -61,6 +65,16 @@ export interface FormulaVoiceStageInput {
    * 补镜也只从这里取。旧阶段结果没有这个字段，按旧规矩从素材池补镜。
    */
   lineTakes?: SchedulingLineTake[];
+  /** 06：统一配音显式选择整稿合成试验版本；旧阶段输入没有此字段。 */
+  unifiedNarrationVersion?: UnifiedNarrationVersion;
+  /** 06：显式回退逐行配音的版本与原因；只影响这一修订及之后，不静默混用声源。 */
+  unifiedNarrationFallback?: FormulaUnifiedNarrationFallback;
+}
+export interface FormulaUnifiedNarrationFallback {
+  version: 'per-line/1';
+  from: 'single-take/1';
+  reason: string;
+  failedStageId?: string;
 }
 export interface FormulaVoiceStageResult {
   status: 'ready'; algorithmVersion: 'formula-voice/1'; executionReady: false;
@@ -68,15 +82,31 @@ export interface FormulaVoiceStageResult {
   plan: VoicePlan;
   narrationLines: number[];
   missingCodes: string[];
+  narrationMode?: 'per-line/1' | 'single-take/1';
+  unifiedNarrationFallback?: FormulaUnifiedNarrationFallback;
 }
 export interface FormulaVoiceNarrationItem { id: string; lineIndex: number; text: string }
 export interface FormulaVoiceNarrationStageInput {
   formatVersion: 1; service: FormulaTtsService | null; items: FormulaVoiceNarrationItem[]; reuseKeys: string[];
   externalNarration?: FormulaExternalNarration;
+  unifiedNarrationVersion?: UnifiedNarrationVersion;
+  unifiedNarrationFallback?: FormulaUnifiedNarrationFallback;
+}
+export interface FormulaVoiceNarrationUnifiedResult {
+  version: 'single-take/1';
+  alignmentVersion: UnifiedNarrationAlignment['alignmentVersion'];
+  pausePolicy: UnifiedNarrationAlignment['pausePolicy'];
+  text: string;
+  audio: import('./narration.ts').FormulaNarrationAudio;
+  lines: UnifiedNarrationAlignment['lines'];
+  words: UnifiedNarrationAlignment['words'];
 }
 export interface FormulaVoiceNarrationStageResult {
   status: 'ready'; algorithmVersion: 'formula-narration-stage/2'; executionReady: false;
   items: Array<FormulaVoiceNarrationItem & { audio: import('./narration.ts').FormulaNarrationAudio }>;
+  narrationMode?: 'per-line/1' | 'single-take/1';
+  unifiedNarration?: FormulaVoiceNarrationUnifiedResult;
+  unifiedNarrationFallback?: FormulaUnifiedNarrationFallback;
 }
 export interface FormulaJudgmentStage {
   id: string; selectionStageId: string; revision: number; input: FormulaJudgmentStageInput;
@@ -140,6 +170,19 @@ export function readFormulaVoiceNarrationInput(db: Database.Database, stageId: s
   if (!row) throw new BatchDomainError('not_found', '配音阶段不存在');
   const input = JSON.parse(row.inputJson) as FormulaVoiceNarrationStageInput;
   if (input.formatVersion !== 1) throw new BatchDomainError('conflict', '不支持这次配音的输入版本');
+  if (input.unifiedNarrationVersion !== undefined && !isUnifiedNarrationVersion(input.unifiedNarrationVersion)) {
+    throw new BatchDomainError('conflict', '不支持这次整稿配音的输入版本');
+  }
+  if (input.unifiedNarrationFallback !== undefined) {
+    const fallback = input.unifiedNarrationFallback;
+    if (!fallback || fallback.version !== UNIFIED_NARRATION_FALLBACK_VERSION || fallback.from !== 'single-take/1'
+      || typeof fallback.reason !== 'string' || !fallback.reason.trim() || fallback.reason.length > 500) {
+      throw new BatchDomainError('conflict', '逐行配音回退记录无效');
+    }
+  }
+  if (input.unifiedNarrationVersion && input.externalNarration) {
+    throw new BatchDomainError('conflict', '外部整篇配音不能与内部整稿配音同时启用');
+  }
   return input;
 }
 
@@ -695,7 +738,9 @@ export function queueFormulaV2Plan(db: Database.Database, projectId: string, bat
       materials,
       // 逐句匹配的取段和合格候选：定声音的缺号替代与排时间的取段/补镜共用这一份。
       lineTakes: wholeTakeAudio ? [] : buildFormulaSchedulingLineTakes(db, request, materials, output.planId),
-      judgment: judgment.judgment };
+      judgment: judgment.judgment,
+      ...(mode === 'narration' && !wholeTakeAudio && request.input.unifiedNarrationVersion
+        ? { unifiedNarrationVersion: request.input.unifiedNarrationVersion } : {}) };
     const id = randomUUID();
     db.prepare(`INSERT INTO live_mixcut_formula_voice_stages
       (id,selectionStageId,judgmentStageId,revision,inputJson,createdAt) VALUES (?,?,?,1,?,?)`)
@@ -707,8 +752,9 @@ export function queueFormulaV2Plan(db: Database.Database, projectId: string, bat
 
   const voice = readFormulaVoiceResult(db, selectStage.id);
   if (!voice) return;
+  const latestVoiceStageId = voiceStageId(db, selectStage.id)!;
   const narrationId = db.prepare('SELECT id FROM live_mixcut_formula_voice_narration_stages WHERE voiceStageId=?')
-    .get(voiceStageId(db, selectStage.id)!) as { id: string } | undefined;
+    .get(latestVoiceStageId) as { id: string } | undefined;
   if (voice.narrationLines.length && !narrationId) {
     const items: FormulaVoiceNarrationItem[] = voice.narrationLines.map(lineIndex => ({ id: `line-${lineIndex}`,
       lineIndex, text: voice.plan.lines[lineIndex].text }));
@@ -717,11 +763,21 @@ export function queueFormulaV2Plan(db: Database.Database, projectId: string, bat
       || speechContent(external.text) !== speechContent(lines.join('')))) {
       throw new BatchDomainError('conflict', '外部配音与实际朗读文案不一致，请重新核对整篇配音');
     }
+    const latestVoiceInput = readFormulaVoiceStage(db, latestVoiceStageId).input;
+    const fallback = voice.unifiedNarrationFallback ?? latestVoiceInput.unifiedNarrationFallback;
+    const unifiedVersion = !external && mode === 'narration' && !fallback
+      && isUnifiedNarrationVersion(request.input.unifiedNarrationVersion)
+      ? request.input.unifiedNarrationVersion : undefined;
+    const wholeText = items.map(item => item.text).join('\n');
     const input: FormulaVoiceNarrationStageInput = external
       ? { formatVersion: 1, service: null, items: [{ id: 'line-0', lineIndex: 0, text: external.text }],
         reuseKeys: [`external:${external.id}:${external.audio!.fingerprint}`], externalNarration: external }
       : { formatVersion: 1, service: request.input.ttsService ?? null,
-        items, reuseKeys: narrationReuseKeys(items, request.input.ttsService ?? null) };
+        items,
+        reuseKeys: unifiedVersion ? [formulaNarrationReuseKey(wholeText, request.input.ttsService ?? null)]
+          : narrationReuseKeys(items, request.input.ttsService ?? null),
+        ...(unifiedVersion ? { unifiedNarrationVersion: unifiedVersion } : {}),
+        ...(fallback ? { unifiedNarrationFallback: fallback } : {}) };
     const id = randomUUID();
     db.prepare('INSERT INTO live_mixcut_formula_voice_narration_stages (id,voiceStageId,inputJson,createdAt) VALUES (?,?,?,?)')
       .run(id, voiceStageId(db, selectStage.id)!, JSON.stringify(input), new Date().toISOString());

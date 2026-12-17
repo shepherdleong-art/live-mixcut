@@ -37,7 +37,8 @@ import { linesToNarrate } from '../scheduling/voice.ts';
 import { mapFormulaAudio } from './audio-mapping.ts';
 import { queueFormulaAudioMapping, readFormulaAudioMappingInput } from './audio-mapping-store.ts';
 import { queueFormulaNarration, readFormulaNarrationInput, type FormulaNarrationStageResult } from './narration-store.ts';
-import { assertFormulaNarrationAudio, synthesizeFormulaNarration } from './narration.ts';
+import { assertFormulaNarrationAudio, synthesizeFormulaNarration, type FormulaNarrationResult } from './narration.ts';
+import { alignUnifiedNarration, UNIFIED_NARRATION_VERSION } from './unified-narration-align.ts';
 import { queueFormulaTimeline, readFormulaTimelineInput } from './timeline-store.ts';
 import { buildFormulaTimeline } from './timeline.ts';
 import { materializeFormulaOutput } from './output-store.ts';
@@ -150,8 +151,11 @@ export function createFormulaStageExecutor(resolveModel: (request: FormulaGenera
         signal.throwIfAborted();
         const verified = await verifyFormulaVoicePlanFiles(db, claim.task.projectId, request, plan, signal);
         signal.throwIfAborted();
+        const fallback = input.unifiedNarrationFallback;
         const result: FormulaVoiceStageResult = { status: 'ready', algorithmVersion: 'formula-voice/1', executionReady: false,
-          mode: plan.mode, plan, narrationLines: linesToNarrate(plan), missingCodes: plan.missingCodes };
+          mode: plan.mode, plan, narrationLines: linesToNarrate(plan), missingCodes: plan.missingCodes,
+          ...(fallback ? { narrationMode: 'per-line/1' as const, unifiedNarrationFallback: fallback }
+            : input.unifiedNarrationVersion === UNIFIED_NARRATION_VERSION ? { narrationMode: 'single-take/1' as const } : {}) };
         return { commit() {
           recheckFormulaVoicePlanFiles(db, claim.task.projectId, verified);
           db.prepare('INSERT INTO live_mixcut_stage_results (stageId,resultJson,createdAt) VALUES (?,?,?)')
@@ -169,6 +173,61 @@ export function createFormulaStageExecutor(resolveModel: (request: FormulaGenera
           return { resultJson: JSON.parse(existing.resultJson) };
         } };
         const input = readFormulaVoiceNarrationInput(db, stage.id);
+        const singleTake = input.unifiedNarrationVersion === UNIFIED_NARRATION_VERSION
+          && !input.unifiedNarrationFallback && !input.externalNarration;
+        if (singleTake) {
+          const wholeText = input.items.map(item => item.text).join('\n');
+          reportProgress({ phase: 'formula_voice_narration', description: '整稿配音一次合成，并把真实逐词时间对齐回原文行', percent: 0.1 });
+          let synthesized: FormulaNarrationResult;
+          try {
+            synthesized = await synthesizeFormulaNarration(db, claim.task.projectId, { text: wholeText, service: input.service }, signal);
+          } catch (error) {
+            signal.throwIfAborted();
+            if (error instanceof BatchDomainError) throw new BatchDomainError(error.code, `整稿配音合成失败：${error.message}`);
+            throw new BatchDomainError('conflict', '整稿配音合成失败，请检查服务后重试或显式回退逐行配音');
+          }
+          signal.throwIfAborted();
+          if (synthesized.status === 'needs_alignment') {
+            throw new BatchDomainError('conflict',
+              `整稿配音未可靠对齐：${synthesized.message} 可重试对齐（复用已保存的整段声音），或显式回退逐行配音。`);
+          }
+          if (synthesized.status !== 'ready') {
+            throw new BatchDomainError('conflict', `整稿配音合成失败：${synthesized.message} 可重试或显式回退逐行配音。`);
+          }
+          const aligned = alignUnifiedNarration({
+            lines: input.items.map(item => ({ lineIndex: item.lineIndex, text: item.text })),
+            words: synthesized.audio.words, durationUs: synthesized.audio.durationUs,
+          });
+          if (!aligned.ok) {
+            const error = aligned.error;
+            throw new BatchDomainError('conflict',
+              `整稿配音未可靠对齐（${error.code}）：${error.message}。可重试对齐，或显式回退逐行配音（保留原逐行方案）。`);
+          }
+          const alignment = aligned.alignment;
+          const result: FormulaVoiceNarrationStageResult = {
+            status: 'ready', algorithmVersion: 'formula-narration-stage/2', executionReady: false,
+            items: [], narrationMode: 'single-take/1',
+            unifiedNarration: {
+              version: UNIFIED_NARRATION_VERSION, alignmentVersion: alignment.alignmentVersion,
+              pausePolicy: alignment.pausePolicy, text: alignment.text, audio: synthesized.audio,
+              lines: alignment.lines, words: alignment.words,
+            },
+          };
+          return { commit() {
+            try { assertFormulaNarrationAudio(claim.task.projectId, alignment.text, synthesized.audio); }
+            catch (error) {
+              if (error instanceof BatchDomainError) {
+                throw new BatchDomainError(error.code, `整稿配音提交校验失败：${error.message}`);
+              }
+              throw error;
+            }
+            db.prepare('INSERT INTO live_mixcut_stage_results (stageId,resultJson,createdAt) VALUES (?,?,?)')
+              .run(stage.id, JSON.stringify(result), new Date().toISOString());
+            queueFormulaV2Plan(db, claim.task.projectId, claim.task.batchId!, { id: stage.selectionStageId, planId: stage.planId }, request, output);
+            return { resultJson: result, progress: { phase: 'formula_voice_narration_done', percent: 1,
+              description: '整稿配音已对齐保存，正在排时间' } };
+          } };
+        }
         const items: FormulaVoiceNarrationStageResult['items'] = [];
         for (const item of input.items) {
           reportProgress({ phase: 'formula_voice_narration', description: input.externalNarration ? '核验已确认的整篇外部配音和字幕' : '只为要配音的文案合成声音', completed: items.length,
@@ -181,7 +240,9 @@ export function createFormulaStageExecutor(resolveModel: (request: FormulaGenera
         }
         signal.throwIfAborted();
         const result: FormulaVoiceNarrationStageResult = { status: 'ready', algorithmVersion: 'formula-narration-stage/2',
-          executionReady: false, items };
+          executionReady: false, items,
+          ...(input.unifiedNarrationFallback ? { narrationMode: 'per-line/1' as const,
+            unifiedNarrationFallback: input.unifiedNarrationFallback } : {}) };
         return { commit() {
           for (const item of items) assertFormulaNarrationAudio(claim.task.projectId, item.text, item.audio);
           db.prepare('INSERT INTO live_mixcut_stage_results (stageId,resultJson,createdAt) VALUES (?,?,?)')
@@ -219,7 +280,8 @@ export function createFormulaStageExecutor(resolveModel: (request: FormulaGenera
           lineTakes: scheduleInput.lineTakes,
           judgment: input.voiceStage.input.judgment, narration: input.narration,
           ...(request.input.editorialRulesVersion ? { editorialRulesVersion: request.input.editorialRulesVersion } : {}),
-          ...(request.input.cutFitVersion ? { cutFitVersion: request.input.cutFitVersion } : {}) });
+          ...(request.input.cutFitVersion ? { cutFitVersion: request.input.cutFitVersion } : {}),
+          ...(schedule.input.unifiedNarrationVersion ? { unifiedNarrationVersion: schedule.input.unifiedNarrationVersion } : {}) });
         signal.throwIfAborted();
         const files = await verifyFormulaScheduleFiles(db, claim.task.projectId, request, timeline, signal);
         signal.throwIfAborted();

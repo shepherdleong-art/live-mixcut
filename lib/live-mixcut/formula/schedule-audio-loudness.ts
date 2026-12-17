@@ -5,6 +5,7 @@ import { measureAudioLoudnessCached, type AudioLoudnessFact } from '../audio-lou
 import { assertFormulaNarrationAudio } from './narration.ts';
 import type { FormulaVerifiedCandidate } from './candidate-media.ts';
 import type { FormulaVoiceNarrationStageResult } from './pipeline-v2.ts';
+import { narrationSourceForSound } from './narration-source.ts';
 
 export interface FormulaScheduleAudioLoudness extends AudioLoudnessFact {
   soundId: string;
@@ -26,7 +27,6 @@ export async function measureFormulaScheduleAudioLoudness(input: {
   signal: AbortSignal;
 }): Promise<FormulaScheduleAudioLoudness[]> {
   const byAsset = new Map(input.verified.map(candidate => [candidate.assetId, candidate]));
-  const narrationById = new Map((input.narration?.items ?? []).map(item => [`narration:${item.lineIndex}`, item]));
   const facts: FormulaScheduleAudioLoudness[] = [];
   for (const sound of input.timeline.sounds) {
     input.signal.throwIfAborted();
@@ -37,9 +37,9 @@ export async function measureFormulaScheduleAudioLoudness(input: {
       if (!candidate) throw new Error(`排时间原声素材无法定位：${sound.fileName ?? sound.assetId}`);
       filePath = resolveSourceFilePath(candidate.location);
     } else {
-      const item = narrationById.get(sound.id);
-      if (!item) throw new Error('排时间配音缺少已核验文件');
-      filePath = assertFormulaNarrationAudio(input.projectId, item.text, item.audio);
+      const source = narrationSourceForSound(input.narration, sound);
+      if (!source) throw new Error('排时间配音缺少已核验文件');
+      filePath = assertFormulaNarrationAudio(input.projectId, source.text, source.audio);
     }
     const fact = await measureAudioLoudnessCached(input.db, {
       contentFingerprint: sound.contentFingerprint,
@@ -47,7 +47,7 @@ export async function measureFormulaScheduleAudioLoudness(input: {
       sourceOutUs: sound.sourceOutUs,
       filePath,
       channels: sound.kind === 'source' ? byAsset.get(sound.assetId!)?.media.audioChannels
-        : narrationById.get(sound.id)?.audio.channels,
+        : narrationSourceForSound(input.narration, sound)?.audio.channels,
       signal: input.signal,
     });
     facts.push({ soundId: sound.id, contentFingerprint: sound.contentFingerprint,

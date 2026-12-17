@@ -28,6 +28,7 @@ import { captureFormulaGenerationMaterialSnapshot, formulaGenerationBoundaryGapF
   FORMULA_GENERATION_MATERIAL_SNAPSHOT_V3 } from './generation-materials.ts';
 import { isEditorialRulesVersion, type EditorialRulesVersion } from '../editorial/action-state-policy.ts';
 import { isCutFitVersion, type CutFitVersion } from '../scheduling/types.ts';
+import { isUnifiedNarrationVersion, type UnifiedNarrationVersion } from './unified-narration-align.ts';
 import { assertFormulaNarrationAudio, captureFormulaTtsService } from './narration.ts';
 import { readFormulaExternalNarrations } from './external-narration.ts';
 import { captureFormulaPresentationProject } from './output-presentation.ts';
@@ -57,6 +58,8 @@ export interface FormulaGenerationInput {
   editorialRulesVersion?: EditorialRulesVersion;
   /** 04：显式启用按关键词/动作完成点规划切点（试验）。旧请求不传保持旧切点规则。 */
   cutFitVersion?: CutFitVersion;
+  /** 06：显式启用内部统一配音整稿合成 single-take/1（试验）；不传保持旧逐行。 */
+  unifiedNarrationVersion?: UnifiedNarrationVersion;
   signal?: AbortSignal;
 }
 export interface FormulaGenerationOutput {
@@ -139,6 +142,15 @@ function captureInput(db: Database.Database, projectId: string, batchId: string,
   if (external.length && view.saved.settings.production.audio.mode !== 'narration') throw new BatchDomainError('conflict', '外部整篇配音须使用统一配音模式；其他模式请先移除外部配音');
   const externalNarrations = external.map(item => item.saved!);
   for (const item of externalNarrations) assertFormulaNarrationAudio(projectId, item.text, item.audio!);
+  const unifiedNarrationVersion = isUnifiedNarrationVersion(input.unifiedNarrationVersion) ? input.unifiedNarrationVersion : undefined;
+  if (unifiedNarrationVersion) {
+    if (view.saved.settings.production.audio.mode !== 'narration') {
+      throw new BatchDomainError('invalid_input', '整稿配音只支持统一配音模式，请选择统一配音或关闭整稿试验');
+    }
+    if (externalNarrations.length) {
+      throw new BatchDomainError('conflict', '外部整篇上传配音不能与内部整稿配音同时启用，请移除外部配音或关闭整稿试验');
+    }
+  }
   // 保存整份已确认的解释及人工修改记录，不能只保存当前行文案。
   const sessions = db.prepare(`SELECT id,kind,filename,fingerprint,previewJson,excludedKeysJson,extractionJson,confirmedRevision
     FROM live_mixcut_formula_import_sessions WHERE collectionId=? AND state='confirmed' AND id IN (?,?) ORDER BY kind`)
@@ -170,6 +182,7 @@ function captureInput(db: Database.Database, projectId: string, batchId: string,
     ...(input.backgroundMatching && isFormulaRulesV2(rulesVersion) ? { backgroundMatching: true } : {}),
     ...(editorialRulesVersion ? { editorialRulesVersion } : {}),
     ...(cutFitVersion ? { cutFitVersion } : {}),
+    ...(unifiedNarrationVersion ? { unifiedNarrationVersion } : {}),
     collectionId: collection.id, inputRevision: collection.revision, previousBatchVersionId: batch.currentVersionId,
     settings: view.saved, scripts,
     sessions: sessions.map(row => ({ id: row.id, kind: row.kind, filename: row.filename, fingerprint: row.fingerprint,
@@ -315,6 +328,9 @@ export async function createFormulaGenerationRequest(db: Database.Database, proj
   if (input.cutFitVersion !== undefined && !isCutFitVersion(input.cutFitVersion)) {
     throw new BatchDomainError('invalid_input', '不支持这次生成的切点规则版本');
   }
+  if (input.unifiedNarrationVersion !== undefined && !isUnifiedNarrationVersion(input.unifiedNarrationVersion)) {
+    throw new BatchDomainError('invalid_input', '不支持这次生成的整稿配音版本');
+  }
   const rulesVersion = input.rulesVersion ?? LEGACY_FORMULA_RULES_VERSION;
   if (rulesVersion !== LEGACY_FORMULA_RULES_VERSION && rulesVersion !== FORMULA_RULES_VERSION) {
     throw new BatchDomainError('invalid_input', '不支持这次生成的规矩版本');
@@ -333,6 +349,9 @@ export async function createFormulaGenerationRequest(db: Database.Database, proj
   if (prior) {
     if ((prior.input.cutFitVersion ?? null) !== (input.cutFitVersion ?? null)) {
       throw new BatchDomainError('conflict', '同一生成请求标识不能用于不同的切点规则版本，请重新发起生成');
+    }
+    if ((prior.input.unifiedNarrationVersion ?? null) !== (input.unifiedNarrationVersion ?? null)) {
+      throw new BatchDomainError('conflict', '同一生成请求标识不能用于不同的整稿配音版本，请重新发起生成');
     }
     return prior;
   }

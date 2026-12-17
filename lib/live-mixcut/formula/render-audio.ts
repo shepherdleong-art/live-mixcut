@@ -14,6 +14,7 @@ import { readFormulaOutputAudioPlan, reconcileFormulaOutputAudio, type FormulaOu
 import { readFormulaGenerationRequest } from './generation.ts';
 import { readFormulaScheduleStageResult } from './schedule.ts';
 import { readFormulaVoiceNarrationResultOfStage } from './pipeline-v2.ts';
+import { narrationSourceForMediaId } from './narration-source.ts';
 import { manualMediaForClip, assertManualMediaProtection } from './manual-media.ts';
 import { effectiveFormulaOutputBasis } from './manual-audio-basis.ts';
 import { computeFullRenderContractHash, resolveFullRenderContract } from '../cover-contract.ts';
@@ -173,7 +174,8 @@ export async function resolveFormulaRenderAudio(target: RenderTarget, arrangemen
   };
   recheck();
   const kinds = new Set(plan.clips.map(clip => clip.kind));
-  return { plan, videoPaths, audioFiles, recheck, mode: kinds.size > 1 ? 'mixed' as const : kinds.has('source') ? 'source' as const : 'narration' as const };
+  return { plan, videoPaths, audioFiles, recheck, duckingClips: undefined as Array<{ timelineStartUs: number; timelineEndUs: number }> | undefined,
+    mode: kinds.size > 1 ? 'mixed' as const : kinds.has('source') ? 'source' as const : 'narration' as const };
 }
 
 /**
@@ -271,6 +273,7 @@ async function resolveScheduleRenderAudio(target: RenderTarget, arrangement: Rec
   }
   const audioFiles = new Map<string, string>();
   const voiceChecks: Array<() => void> = [];
+  let duckingClips: Array<{ timelineStartUs: number; timelineEndUs: number }> | undefined;
   for (const sound of plan.clips) {
     if (audioFiles.has(sound.mediaId)) continue;
     const manualClip = videoClips.find(clip => clip.clipId === sound.linkedVideoClipId && clip.formulaSourceId === sound.mediaId);
@@ -305,7 +308,7 @@ async function resolveScheduleRenderAudio(target: RenderTarget, arrangement: Rec
       if (audioViolation) fail(audioViolation);
       audioFiles.set(sound.mediaId, resolveSourceFilePath(verified.location));
     } else {
-      const item = narration?.items.find(entry => `narration:${entry.lineIndex}` === sound.mediaId);
+      const item = narrationSourceForMediaId(narration, sound.mediaId);
       if (!item || item.audio.fingerprint !== source.contentFingerprint || item.audio.durationUs !== source.sourceDurationUs) {
         fail('配音不属于这份成片');
       }
@@ -313,6 +316,18 @@ async function resolveScheduleRenderAudio(target: RenderTarget, arrangement: Rec
       const identity = projectAssetFileIdentity(fs.statSync(filename));
       audioFiles.set(sound.mediaId, filename);
       voiceChecks.push(() => { assertProjectAssetFileIdentity(filename, identity); assertFormulaNarrationAudio(projectId, item.text, item.audio); });
+      if (item.unified) {
+        // 整稿配音只按真实词区间压低 BGM；句间正常停顿不误当作持续说话。
+        duckingClips = plan.clips.flatMap(clip => {
+          if (clip.mediaId !== source.mediaId) return [{ timelineStartUs: clip.timelineStartUs, timelineEndUs: clip.timelineEndUs }];
+          return source.words.flatMap(word => {
+            const from = Math.max(word.sourceInUs, clip.sourceInUs);
+            const to = Math.min(word.sourceOutUs, clip.sourceOutUs);
+            return to > from ? [{ timelineStartUs: clip.timelineStartUs + from - clip.sourceInUs,
+              timelineEndUs: clip.timelineStartUs + to - clip.sourceInUs }] : [];
+          });
+        }).sort((left, right) => left.timelineStartUs - right.timelineStartUs);
+      }
     }
   }
   const recheck = () => {
@@ -323,5 +338,6 @@ async function resolveScheduleRenderAudio(target: RenderTarget, arrangement: Rec
   };
   recheck();
   const kinds = new Set(plan.clips.map(clip => clip.kind));
-  return { plan, videoPaths, audioFiles, recheck, mode: kinds.size > 1 ? 'mixed' as const : kinds.has('source') ? 'source' as const : 'narration' as const };
+  return { plan, videoPaths, audioFiles, recheck, duckingClips,
+    mode: kinds.size > 1 ? 'mixed' as const : kinds.has('source') ? 'source' as const : 'narration' as const };
 }

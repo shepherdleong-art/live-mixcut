@@ -650,7 +650,7 @@ export function planCutFit(input: PlanCutFitInput): CutFitPlan {
       const lineAnchor = cutAnchorOf(take.text || narration.text, narration.words, narration.durationUs, take.need?.action ?? null);
       if (lineAnchor && !anchor) anchor = { ...lineAnchor, startFrame: shotFrames + timeUsToFrameNearest(lineAnchor.startUs, SCHEDULING_FPS),
         endFrame: shotFrames + timeUsToFrameNearest(lineAnchor.endUs, SCHEDULING_FPS) };
-      shotFrames += narrationFrames(narration.durationUs);
+      shotFrames += narration.durationFrames ?? narrationFrames(narration.durationUs);
     }
     if (!reliable || !anchor) continue;
     const entries = candidatesForShot(shot, input.lineTakes, requirePolicy);
