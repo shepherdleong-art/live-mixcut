@@ -162,6 +162,8 @@ export function buildVideoAnalysisPrompt(input: {
   denseTail?: { frames: ReadonlyArray<{ frameId: string; timeUs: number }>; interval: { startUs: number; endUs: number } };
   /** 可选参考：本次任务若已存在卖点库，只作参考，不作为画面证据。 */
   sellingPointLibrary?: readonly string[];
+  /** opt-in：额外返回版本化动作/状态事实列表（保留旧 action 不变）。 */
+  actionEvidence?: boolean;
 }): string {
   const materialRows = Object.entries(input.materialFields ?? {})
     .map(([key, value]) => `素材表 ${key}：${value.trim()}`).filter(row => !row.endsWith('：'));
@@ -231,6 +233,13 @@ export function buildVideoAnalysisPrompt(input: {
       + '就停在那之前；都没有就填最后一张。',
     '- action.prepFrames：开头铺垫（空画面、走过来、等待、倒数）的图编号范围 [起, 止]；没有填 null。',
     '- action.reason：一句话说明怎么判断的开始那一张（看到了什么变化）。',
+    ...(input.actionEvidence ? [
+      '',
+      '动作/状态事实列表（actions）：除旧 action 外，按时间顺序列出画面里所有明确可见的动作与稳定状态，不要只留最关键的单个。',
+      '每项写清：kind（discrete=有明确开始和做完的离散动作；continuous=持续推进或保持的动作；state=已就位/已堆放的稳定状态，无完成点）、subject（对象/主体）、location（位置，如床头/床箱内/角落；没有填 null）、action（动作名；稳定状态填 null）、beforeStates/afterStates（动作前/后的状态短语；无则空数组）、startFrame（开始帧）、doneFrame（离散动作做完那一帧；continuous/state 填 null）、observedFromFrame（明确看到该事实的第一帧）、endFrame（画面能用到的最后帧）、evidenceFrames（真正支持方向/完成/稳定状态的帧号，至少含开始前或开始帧与完成/状态证据帧，不得编造）、uncertainReasons（遮挡/完成点不清/前后帧缺失等原因；清楚则空数组）。',
+      '方向不能猜：取与放、打开与关上分别是两条事实；看不清就写 uncertainReasons，宁可不确定也不能反写。',
+      'actions 只作动作/状态核验；旧 action 仍按上文规则填写。',
+    ] : []),
     ...(input.gridColumns ? ['- action.needsPreciseTiming：只有快动作开始或做完发生在相邻格子之间，且剪辑需要这一下的准确时间时填 true；持续展示和普通动作填 false。'] : []),
     '- speech.onCamera：画面里是否明确看到人物对镜头（或明确面向观众）说话。'
       + '只按可见口型、眼神和表达动作判断；无人出镜、纯产品/动物/场景、或只拍到手部/背影/局部肢体而完全看不到人物面部和嘴部时，直接填 "no"（不算口播）。'
@@ -247,6 +256,7 @@ export function buildVideoAnalysisPrompt(input: {
       + '"speech":{"onCamera":"unknown","reason":""},'
       + '"folders":[]'
       + (input.combinedBoundary ? ',"effectiveRange":{"continuous":null,"start":{"frame":null,"certainty":"uncertain","reason":""},"end":{"frame":null,"certainty":"uncertain","reason":""}}' : '')
+      + (input.actionEvidence ? ',"actions":[{"kind":"discrete","subject":"","location":null,"action":"","beforeStates":[],"afterStates":[],"startFrame":1,"doneFrame":2,"observedFromFrame":1,"endFrame":3,"evidenceFrames":[1,2],"uncertainReasons":[]}]' : '')
       + (denseTail ? ',"finalSecond":null' : '')
       + '}',
   ].join('\n');

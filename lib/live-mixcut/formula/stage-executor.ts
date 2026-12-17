@@ -24,7 +24,7 @@ import { verifyFormulaCandidateCached, recheckFormulaCandidateCached } from './c
 import { formulaSourceSpeechFromCache, readFormulaSourceSpeechCache } from './speech-cache.ts';
 import {
   plannedLineForGeneration, speechCacheForGeneration, formulaGenerationMaterialSnapshot,
-  formulaGenerationBoundaryForBinding, FORMULA_GENERATION_MATERIAL_SNAPSHOT_VERSION,
+  formulaGenerationBoundaryForBinding, isVersionedFormulaMaterialSnapshot,
 } from './generation-materials.ts';
 import { buildFormulaSchedulePlan, formulaBatchShotUsage, readFormulaScheduleInput, readFormulaScheduleStage, readFormulaScheduleStageResult,
   scheduleScriptOf, verifyFormulaScheduleFiles, withFormulaFrozenActions, withFormulaFrozenTakeActions,
@@ -368,7 +368,7 @@ export function createFormulaStageExecutor(resolveModel: (request: FormulaGenera
           const frozenBoundary = formulaGenerationBoundaryForBinding(request, frozenBindingId);
           const needsExactSpeech = !source.manualSpeech && (
             frozenBoundary?.route === 'speech_asr'
-            || (snapshot?.structureVersion === FORMULA_GENERATION_MATERIAL_SNAPSHOT_VERSION
+            || (snapshot !== null && snapshot !== undefined && isVersionedFormulaMaterialSnapshot(snapshot.structureVersion)
               && !frozenBindingId
               && Object.values(snapshot.boundaries?.byBinding ?? {})
                 .some(boundary => boundary.assetId === source.assetId && boundary.route === 'speech_asr'))

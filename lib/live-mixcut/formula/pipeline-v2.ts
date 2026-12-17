@@ -33,6 +33,7 @@ import { formulaGenerationMaterialSnapshot, formulaGenerationMaterialForAsset,
   isVoiceOverForGeneration, materialKindForGeneration, manualRangeForGeneration,
   plannedLineForGeneration, formulaGenerationBoundaryForBinding,
   formulaGenerationSourceForAsset,
+  isVersionedFormulaMaterialSnapshot,
   FORMULA_GENERATION_MATERIAL_SNAPSHOT_VERSION } from './generation-materials.ts';
 import type { FormulaFrozenBoundary } from './generation-boundaries.ts';
 import type { FormulaMaterialViewItem, FormulaMaterialViewSource } from './material-view.ts';
@@ -336,7 +337,7 @@ export function buildFormulaSchedulingMaterials(db: Database.Database, projectId
       formulaGenerationBoundaryForBinding(request, bindingId);
     const usableOf = (item: NonNullable<ReturnType<typeof formulaGenerationMaterialForAsset>>,
       bindingId: string | null | undefined, durationUs: number) => {
-      if (snapshot.structureVersion === FORMULA_GENERATION_MATERIAL_SNAPSHOT_VERSION) {
+      if (isVersionedFormulaMaterialSnapshot(snapshot.structureVersion)) {
         const frozen = frozenBoundaryOf(item, bindingId);
         if (!frozen || frozen.status !== 'complete' || !frozen.renderRangeUs || !(frozen.durationUs > 0)) return null;
         return {
@@ -381,18 +382,18 @@ export function buildFormulaSchedulingMaterials(db: Database.Database, projectId
       const entry = speech.get(selectedAssetId);
       const cleaned = entry ? cleanedFormulaSpeech(request, selectedAssetId, entry.result) : null;
       const spoken = cleaned ? speechOf(cleaned) : null;
-      const frozenCandidate = snapshot.structureVersion === FORMULA_GENERATION_MATERIAL_SNAPSHOT_VERSION
+      const frozenCandidate = isVersionedFormulaMaterialSnapshot(snapshot.structureVersion)
         ? frozenBoundaryOf(item, source.bindingId) : null;
-      const durationUs = snapshot.structureVersion === FORMULA_GENERATION_MATERIAL_SNAPSHOT_VERSION
+      const durationUs = isVersionedFormulaMaterialSnapshot(snapshot.structureVersion)
         ? frozenCandidate?.durationUs ?? 0
         : spoken && cleaned?.status === 'transcribed' ? cleaned.mediaDurationUs
           : item.range?.mediaDurationUs ?? item.analysis?.durationUs ?? durations.get(selectedAssetId) ?? 0;
       const isVo = item.voiceOver;
       // 新规则：口播和画面遵守同一硬边界；缺 policy 的历史快照保留当时的原声取段方式。
-      const manual = snapshot.structureVersion === FORMULA_GENERATION_MATERIAL_SNAPSHOT_VERSION
+      const manual = isVersionedFormulaMaterialSnapshot(snapshot.structureVersion)
         ? null : isVo ? manualRangeForGeneration(request, item.assetId, item.contentFingerprint) : null;
       const currentBoundary = item.automaticBoundary ?? item.analysis?.boundary;
-      const usable = snapshot.structureVersion === FORMULA_GENERATION_MATERIAL_SNAPSHOT_VERSION
+      const usable = isVersionedFormulaMaterialSnapshot(snapshot.structureVersion)
         ? usableOf(item, source.bindingId, durationUs)
         : isVo && spoken && !currentBoundary?.policy
           ? { inUs: manual?.inUs ?? 0, outUs: manual?.outUs ?? durationUs, hardRange: null, durationUs, frozen: null }
@@ -419,12 +420,12 @@ export function buildFormulaSchedulingMaterials(db: Database.Database, projectId
       // 补镜和替代都从这个池子里挑，同样不能取废片。
       const source = usableMaterialSource(item, platform);
       if (!source?.logicalCode) continue;
-      const durationUs = snapshot.structureVersion === FORMULA_GENERATION_MATERIAL_SNAPSHOT_VERSION
+      const durationUs = isVersionedFormulaMaterialSnapshot(snapshot.structureVersion)
         ? frozenBoundaryOf(item, source.bindingId)?.durationUs ?? 0
         : item.range?.mediaDurationUs ?? item.analysis?.durationUs ?? durations.get(item.assetId) ?? 0;
       const usable = usableOf(item, source.bindingId, durationUs);
       if (!usable || durationUs <= 0 || usable.outUs <= usable.inUs
-        || (snapshot.structureVersion !== FORMULA_GENERATION_MATERIAL_SNAPSHOT_VERSION && !item.analysis)) continue;
+        || (!isVersionedFormulaMaterialSnapshot(snapshot.structureVersion) && !item.analysis)) continue;
       const file = schedulingFile({ assetId: item.assetId, contentFingerprint: item.contentFingerprint,
         sourceName: source.sourceName }, source.logicalCode, durationUs, usable.inUs, usable.outUs, null,
         item.analysis?.action ?? null);
@@ -527,7 +528,7 @@ function frozenCandidateFile(request: FormulaGenerationRequest, assetId: string,
   let usableInUs = item.usableInUs ?? item.analysis?.usableInUs ?? 0;
   let usableOutUs = item.usableOutUs ?? item.analysis?.usableOutUs ?? durationUs;
   let hardRange: { inUs: number; outUs: number } | null = null;
-  if (snapshot.structureVersion === FORMULA_GENERATION_MATERIAL_SNAPSHOT_VERSION) {
+  if (isVersionedFormulaMaterialSnapshot(snapshot.structureVersion)) {
     const frozen = formulaGenerationBoundaryForBinding(request, source.bindingId);
     if (!frozen || frozen.status !== 'complete' || !frozen.renderRangeUs || !(frozen.durationUs > 0)) return null;
     durationUs = frozen.durationUs;

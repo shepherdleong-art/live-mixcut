@@ -46,7 +46,9 @@ export type AnalysisClock = Awaited<ReturnType<typeof analysisClock>>;
 // Only media-relative positions are mapped. Sampling steps, scores and durations are not positions.
 const positions = new Set(['startUs', 'endUs', 'timeUs', 'doneUs', 'prepUs', 'firstFrameUs', 'lastFrameUs',
   'firstDecodableUs', 'lastDecodableUs', 'frameTimesUs', 'startFramesUs', 'doneFramesUs', 'coverFrameTimesUs',
-  'windowUs', 'endpointUs', 'intervals']);
+  'windowUs', 'endpointUs', 'intervals',
+  // 02：版本化动作/状态事实的原片时间字段。只映射位置，不映射格号/分值。
+  'observedFromUs', 'evidenceTimesUs']);
 
 export function originalObservation<T extends import('../../media-core/adapters/video-analysis.ts').VideoContentAnalysis>(
   observed: T, clock: AnalysisClock | null): T {

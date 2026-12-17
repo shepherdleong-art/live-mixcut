@@ -24,7 +24,9 @@ import type { FormulaWorkbookPreview } from './workbook.ts';
 import { queueFormulaSelection } from './selection-store.ts';
 import { readFormulaSelectionRules } from './selection-rules.ts';
 import { captureFormulaSpeechService } from './speech-provider.ts';
-import { captureFormulaGenerationMaterialSnapshot, formulaGenerationBoundaryGapFor } from './generation-materials.ts';
+import { captureFormulaGenerationMaterialSnapshot, formulaGenerationBoundaryGapFor,
+  FORMULA_GENERATION_MATERIAL_SNAPSHOT_V3 } from './generation-materials.ts';
+import { isEditorialRulesVersion, type EditorialRulesVersion } from '../editorial/action-state-policy.ts';
 import { assertFormulaNarrationAudio, captureFormulaTtsService } from './narration.ts';
 import { readFormulaExternalNarrations } from './external-narration.ts';
 import { captureFormulaPresentationProject } from './output-presentation.ts';
@@ -50,6 +52,8 @@ export interface FormulaGenerationInput {
   matchModel?: TextJsonModel | null;
   /** HTTP 入口把逐稿配镜交给持久选片任务。 */
   backgroundMatching?: boolean;
+  /** 02：显式启用新证据规则（动作/状态事实 + 候选引用协议 + 最终区间复验）。旧请求不传保持旧行为。 */
+  editorialRulesVersion?: EditorialRulesVersion;
   signal?: AbortSignal;
 }
 export interface FormulaGenerationOutput {
@@ -141,7 +145,9 @@ function captureInput(db: Database.Database, projectId: string, batchId: string,
     }>;
   const batch = db.prepare('SELECT currentVersionId FROM live_mixcut_productions WHERE id=?').get(batchId) as { currentVersionId: string | null };
   const speechService = captureFormulaSpeechService();
-  const materialSnapshot = captureFormulaGenerationMaterialSnapshot(db, projectId, batchId, speechService, frozenAt);
+  const editorialRulesVersion = isEditorialRulesVersion(input.editorialRulesVersion) ? input.editorialRulesVersion : undefined;
+  const materialSnapshot = captureFormulaGenerationMaterialSnapshot(db, projectId, batchId, speechService, frozenAt,
+    editorialRulesVersion ? FORMULA_GENERATION_MATERIAL_SNAPSHOT_V3 : undefined);
   if (isFormulaRulesV2(rulesVersion)) {
     if (view.viralConfirmed) {
       scripts = recoverAutomaticDetails(db, projectId, batchId, view.saved.scriptsSessionId,
@@ -158,6 +164,7 @@ function captureInput(db: Database.Database, projectId: string, batchId: string,
   return {
     formatVersion: 1 as const, algorithmVersion: 'formula-input/1' as const,
     ...(input.backgroundMatching && isFormulaRulesV2(rulesVersion) ? { backgroundMatching: true } : {}),
+    ...(editorialRulesVersion ? { editorialRulesVersion } : {}),
     collectionId: collection.id, inputRevision: collection.revision, previousBatchVersionId: batch.currentVersionId,
     settings: view.saved, scripts,
     sessions: sessions.map(row => ({ id: row.id, kind: row.kind, filename: row.filename, fingerprint: row.fingerprint,
@@ -296,6 +303,9 @@ export async function createFormulaGenerationRequest(db: Database.Database, proj
   }
   input.signal?.throwIfAborted();
   assertFormulaBatch(db, projectId, batchId);
+  if (input.editorialRulesVersion !== undefined && !isEditorialRulesVersion(input.editorialRulesVersion)) {
+    throw new BatchDomainError('invalid_input', '不支持这次生成的动作/状态证据规则版本');
+  }
   const rulesVersion = input.rulesVersion ?? LEGACY_FORMULA_RULES_VERSION;
   if (rulesVersion !== LEGACY_FORMULA_RULES_VERSION && rulesVersion !== FORMULA_RULES_VERSION) {
     throw new BatchDomainError('invalid_input', '不支持这次生成的规矩版本');
