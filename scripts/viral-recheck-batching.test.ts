@@ -107,6 +107,8 @@ try {
   assert.equal(recheck.modelCalls, 2, '含一次缺项重试');
   assert.equal(recheck.retries, 1);
   assert.equal(recheck.unverified, 0);
+  assert.ok(recheck.elapsedMs >= 0, '记录实际复核耗时（毫秒），不把等待算作原文覆盖');
+  assert.equal(batched.run!.counts.verifiedPoints / batched.run!.counts.suspiciousPoints, 0.5, '原文覆盖 3/6，逐项可解释');
   assert.ok(batched.run!.errors.some(error => error.includes('储物卖点2') && error.includes('未通过')));
   assert.ok(batched.run!.errors.some(error => error.includes('储物卖点3') && error.includes('未通过')));
   assert.ok(batched.run!.errors.some(error => error.includes('储物卖点4') && error.includes('限定')), '限定缺失必须写明原因');

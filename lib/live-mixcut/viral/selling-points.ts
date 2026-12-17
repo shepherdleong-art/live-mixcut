@@ -153,6 +153,7 @@ export interface ViralExtractProgress {
     modelCalls: number;
     retries: number;
     unverified: number;
+    elapsedMs: number;
   };
 }
 
@@ -1019,7 +1020,7 @@ async function runExtraction(db: Database.Database, projectId: string, started: 
       callsWithoutBatching: plannedBatching.callsWithoutBatching,
       callsWithBatching: batchCapability ? plannedBatching.callsWithBatching : plannedBatching.callsWithoutBatching,
       maxSavedCalls: batchCapability ? plannedBatching.maxSavedCalls : 0,
-      cacheHits: 0, modelCalls: 0, retries: 0, unverified: 0,
+      cacheHits: 0, modelCalls: 0, retries: 0, unverified: 0, elapsedMs: 0,
     };
     progress.recheck = recheckStats;
     const entries: VerificationEntry[] = recheckInputs.map(inputItem => {
@@ -1095,6 +1096,7 @@ async function runExtraction(db: Database.Database, projectId: string, started: 
           }
           verificationCalls += 1;
           let raw: unknown;
+          const startedAt = performance.now();
           try {
             raw = await model.recheckBatch!({
               items: unresolved.map(entry => ({ itemId: `r${entry.index}`, claim: entry.input.claim,
@@ -1102,6 +1104,7 @@ async function runExtraction(db: Database.Database, projectId: string, started: 
               tiles: group.tiles, signal,
             });
           } finally {
+            recheckStats.elapsedMs += Math.round(performance.now() - startedAt);
             counts.modelCalls += 1;
             recheckStats.modelCalls += 1;
             updateRun();
@@ -1142,9 +1145,11 @@ async function runExtraction(db: Database.Database, projectId: string, started: 
         }
         verificationCalls += 1;
         let verdict: { quote: string | null } | undefined;
+        const startedAt = performance.now();
         try {
           verdict = await model.recheck({ claim: entry.input.claim, tiles: entry.tiles, signal });
         } finally {
+          recheckStats.elapsedMs += Math.round(performance.now() - startedAt);
           counts.modelCalls += 1;
           recheckStats.modelCalls += 1;
           updateRun();
