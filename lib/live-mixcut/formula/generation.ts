@@ -347,6 +347,9 @@ export async function createFormulaGenerationRequest(db: Database.Database, proj
   };
   const prior = existing();
   if (prior) {
+    if ((prior.input.editorialRulesVersion ?? null) !== (input.editorialRulesVersion ?? null)) {
+      throw new BatchDomainError('conflict', '同一生成请求标识不能用于不同的动作/状态证据规则版本，请重新发起生成');
+    }
     if ((prior.input.cutFitVersion ?? null) !== (input.cutFitVersion ?? null)) {
       throw new BatchDomainError('conflict', '同一生成请求标识不能用于不同的切点规则版本，请重新发起生成');
     }
