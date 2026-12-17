@@ -34,6 +34,10 @@ export interface ViralCopyLine {
   paragraph: string;
   /** 这一行引用的卖点编号。 */
   sellingPointIds: readonly string[];
+  /** 05：这一行显式引用的证据点（缺省按 sellingPointIds 认）。 */
+  evidenceRefs?: readonly string[];
+  /** 05：这一行写到的候选动作 id（计划 candidateActions.id）。 */
+  actionRefs?: readonly string[];
   /** 是不是逐字写着某句口播台词。 */
   isVoiceOver: boolean;
   /** 台词序号；对应输入里的 voLines。没有就按正文和素材台词比对。 */
