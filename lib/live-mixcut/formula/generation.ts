@@ -287,6 +287,7 @@ async function runLineMatching(db: Database.Database, projectId: string, batchId
     scripts,
     settings: captured.settings, selectionRules: captured.selectionRules,
     materialSnapshot: captured.materialSnapshot,
+    ...(captured.editorialRulesVersion ? { editorialRulesVersion: captured.editorialRulesVersion } : {}),
   }, {
     model: input.matchModel !== undefined ? input.matchModel : await captureLineMatchingModel(captured, input.requestKey),
     signal: input.signal,

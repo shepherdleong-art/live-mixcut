@@ -217,7 +217,8 @@ export function createFormulaStageExecutor(resolveModel: (request: FormulaGenera
           plan: scheduleInput.plan,
           materials: scheduleInput.materials,
           lineTakes: scheduleInput.lineTakes,
-          judgment: input.voiceStage.input.judgment, narration: input.narration });
+          judgment: input.voiceStage.input.judgment, narration: input.narration,
+          ...(request.input.editorialRulesVersion ? { editorialRulesVersion: request.input.editorialRulesVersion } : {}) });
         signal.throwIfAborted();
         const files = await verifyFormulaScheduleFiles(db, claim.task.projectId, request, timeline, signal);
         signal.throwIfAborted();

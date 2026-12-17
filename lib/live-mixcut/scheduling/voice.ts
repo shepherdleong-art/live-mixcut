@@ -170,8 +170,9 @@ function lineCandidateFiles(input: SchedulingInput, lineIndexes: readonly number
     if (!take) continue;
     seen = true;
     for (const file of take.candidates) {
-      if (added.has(file.assetId)) continue;
-      added.add(file.assetId);
+      const key = file.candidateId ?? file.assetId;
+      if (added.has(key)) continue;
+      added.add(key);
       files.push(file);
     }
   }
@@ -213,7 +214,8 @@ function substituteMissingSlots(input: SchedulingInput, items: DraftItem[]): str
     // 不再从全景池、整片相关排序或任意非口播素材里凑一个。
     const candidates = lineCandidateFiles(input, lineIndexes);
     if (candidates) {
-      const file = candidates.find(candidate => !used.has(candidate.assetId)) ?? null;
+      // 02：带策略的候选身份优先；同一原片另一动作不因 assetId 已用被排除，帧区间冲突由排片复验处理。
+      const file = candidates.find(candidate => !used.has(candidate.assetId) || Boolean(candidate.policy)) ?? null;
       if (file) {
         item.substitution = { replacedCode: item.code, from: 'line-candidate', file };
         used.add(file.assetId);

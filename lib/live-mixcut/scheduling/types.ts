@@ -11,6 +11,8 @@
  */
 import { FINAL_EDIT_FPS } from '../../media-core/render-contract.ts';
 import type { FormulaMaterialFolder } from '../formula/material-folders.ts';
+import type { TakePolicy, EditorialRulesVersion } from '../editorial/action-state-policy.ts';
+import type { VideoActionEvidence } from '../../media-core/action-evidence.ts';
 
 export const SCHEDULING_VERSION = 'formula-scheduling/8' as const;
 
@@ -80,6 +82,13 @@ export interface SchedulingFile {
    * 有它时取段优先落在这段里，不再从有效片段开头取。
    */
   matchRange?: { inUs: number; outUs: number } | null;
+  /** 02：候选身份 = 绑定 + 观察事实/安全窗；同一原片不同动作不是同一候选。 */
+  candidateId?: string;
+  bindingId?: string;
+  /** 02：新规则的取段证明策略；旧请求/旧文档没有。 */
+  policy?: TakePolicy | null;
+  /** 02：冻结的多动作/状态事实；仅辅助与回读，不替代 policy。 */
+  actionEvidence?: VideoActionEvidence | null;
 }
 
 /**
@@ -101,6 +110,10 @@ export interface SchedulingLineTake {
   missing: string | null;
   /** 本句合格候选（含主镜头），按匹配时的优先次序；补镜按这个次序挑。 */
   candidates: SchedulingFile[];
+  /** 02：新规则主镜头锁定的具体候选/绑定/取段证明。旧记录没有。 */
+  candidateId?: string | null;
+  bindingId?: string | null;
+  policy?: TakePolicy | null;
 }
 
 /** 排时间阶段发现的句级缺口；和 05 选片的 `lineGaps` 同构，补上时段不足这一类。 */
@@ -249,6 +262,8 @@ export interface TimelineClip {
   /** 补镜原因；只有 filler 有。 */
   fillerCause?: 'overflow' | 'gap' | 'ending';
   substitution?: SchedulingSubstitution | null;
+  /** 02：最终实际取段的证明（候选身份、主镜/延续角色与策略）；旧版本成片没有。 */
+  editorialProof?: { candidateId: string; role: 'primary' | 'continuation'; policy: TakePolicy };
 }
 
 export interface TimelineSound {
@@ -307,4 +322,6 @@ export interface TimelinePlan {
   /** 排时间阶段发现的句级缺口；有缺口时这些句位在时间轴上是空的，由补镜页接手。 */
   lineGaps: SchedulingLineGap[];
   warnings: string[];
+  /** 02：新规则排出的时间轴（validate 要求每段非口播画面都有最终取段证明）；旧成片没有。 */
+  editorialRulesVersion?: EditorialRulesVersion;
 }

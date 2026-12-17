@@ -13,6 +13,41 @@ import type Database from 'better-sqlite3';
 import { LIVE_MIXCUT_FORMULA_LINE_MATCHES_TABLE_SQL } from '../schema-v1-sql.ts';
 import type { FormulaLineMatchDocument } from './line-matching.ts';
 
+export const SUPPORTED_FORMULA_LINE_MATCH_VERSIONS = ['formula-line-matching/1', 'formula-line-matching/2'] as const;
+
+/** 02：旧 /1 原样可读；/2 必须带独立需求、候选身份与策略；未知/损坏版本 fail closed。 */
+export function validateFormulaLineMatchDocument(value: unknown): FormulaLineMatchDocument {
+  const body = value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null;
+  if (!body) throw new Error('逐句匹配记录损坏：不是对象');
+  if (body.structureVersion === 'formula-line-matching/1') return value as FormulaLineMatchDocument;
+  if (body.structureVersion !== 'formula-line-matching/2') {
+    throw new Error(`不支持的逐句配镜结果版本：${String(body.structureVersion ?? '缺失')}`);
+  }
+  if (body.promptVersion !== 'formula-line-matching/2'
+    || body.editorialRulesVersion !== 'action-state-evidence/1'
+    || typeof body.candidateManifestFingerprint !== 'string' || !body.candidateManifestFingerprint
+    || !Array.isArray(body.lines) || !body.judgment || !Array.isArray(body.judgment)
+    || !body.modelIdentity || typeof body.inputFingerprint !== 'string') {
+    throw new Error('逐句配镜结果损坏：新规则文档缺少版本化需求/候选清单/策略依据');
+  }
+  for (const raw of body.lines as Array<Record<string, unknown>>) {
+    const need = raw?.need as Record<string, unknown> | undefined;
+    if (!need || typeof need.kind !== 'string' || typeof need.explicit !== 'boolean'
+      || !Array.isArray(raw?.candidates)) throw new Error('逐句配镜结果损坏：缺少整句独立需求或候选核验列表');
+    if (raw.status === 'matched' && (raw.policy !== null && raw.policy !== undefined
+      && (typeof raw.policy !== 'object' || (raw.policy as Record<string, unknown>).version !== 'take-policy/1'))) {
+      throw new Error('逐句配镜结果损坏：选中候选缺少取段证明策略');
+    }
+    for (const item of raw.candidates as Array<Record<string, unknown>>) {
+      if (item.eligible === true && item.decision === 'eligible'
+        && (typeof item.candidateId !== 'string' || !item.policy)) {
+        throw new Error('逐句配镜结果损坏：合格候选缺少候选身份或取段策略');
+      }
+    }
+  }
+  return value as FormulaLineMatchDocument;
+}
+
 export interface FormulaStoredLineMatch {
   id: string;
   planId: string;
@@ -49,7 +84,7 @@ function toStored(row: MatchRow): FormulaStoredLineMatch {
     id: row.id, planId: row.planId, projectId: row.projectId, batchId: row.batchId, requestId: row.requestId,
     scriptKey: row.scriptKey, inputFingerprint: row.inputFingerprint,
     modelIdentityJson: row.modelIdentityJson, revision: row.revision, retryKey: row.retryKey,
-    createdAt: row.createdAt, document: JSON.parse(row.matchesJson) as FormulaLineMatchDocument,
+    createdAt: row.createdAt, document: validateFormulaLineMatchDocument(JSON.parse(row.matchesJson) as unknown),
   };
 }
 
@@ -80,6 +115,7 @@ export function findCachedFormulaLineMatch(db: Database.Database, projectId: str
   ensureFormulaLineMatchTable(db);
   const rows = db.prepare(`SELECT * FROM live_mixcut_formula_line_matches
     WHERE projectId=? AND inputFingerprint=? AND json_extract(matchesJson,'$.status')='complete'
+      AND json_extract(matchesJson,'$.structureVersion') IN ('formula-line-matching/1','formula-line-matching/2')
     ORDER BY createdAt DESC, rowid DESC LIMIT 1`).get(projectId, inputFingerprint) as MatchRow | undefined;
   return rows ? toStored(rows) : null;
 }

@@ -106,6 +106,7 @@ export async function retryFormulaLineMatching(db: Database.Database, projectId:
     scripts: matchingScripts(db, projectId, batchId, request.input, [script]),
     settings: request.input.settings, selectionRules: request.input.selectionRules,
     materialSnapshot: snapshot,
+    ...(request.input.editorialRulesVersion ? { editorialRulesVersion: request.input.editorialRulesVersion } : {}),
   }, {
     model, signal: input.signal, usage: formulaLineMatchUsage(db, request.id, planId),
     only: { scriptKey: output.scriptKey, copyIndexes: [output.copyIndex] },

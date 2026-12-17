@@ -14,7 +14,7 @@ import { previewSourceAudio } from './preview-source-audio.ts';
 import { projectAssetFileIdentity, projectAssetMimeType } from '../project-asset-media.ts';
 import { listAssetSources, resolveSourceFilePath } from '../media-catalog.ts';
 import { arrangeFormulaTime, framesToMicroseconds, SCHEDULING_FPS, validateFormulaShortFilm, type NarrationTake, type TimelinePlan, type VoicePlan } from '../scheduling/index.ts';
-import type { BatchShotUsage, SchedulingJudgment, SchedulingLineGap, SchedulingLineTake, SchedulingScript, SchedulingSlotMaterial } from '../scheduling/types.ts';
+import type { BatchShotUsage, SchedulingFile, SchedulingJudgment, SchedulingLineGap, SchedulingLineTake, SchedulingScript, SchedulingSlotMaterial } from '../scheduling/types.ts';
 import type { FormulaGenerationOutput, FormulaGenerationRequest } from './generation.ts';
 import type { FormulaSelection } from './selection.ts';
 import { readFormulaVoiceStage, readFormulaVoiceNarrationResultOfStage, readFormulaVoiceResultOfStage,
@@ -59,12 +59,13 @@ export interface FormulaScheduleStage {
  */
 export function withFormulaFrozenActions(materials: SchedulingSlotMaterial[],
   request: FormulaGenerationRequest): SchedulingSlotMaterial[] {
-  const { actionByAsset, evidenceByAsset } = frozenActionsByAsset(request);
+  const { actionByAsset, evidenceByAsset, actionEvidenceByAsset } = frozenActionsByAsset(request);
   return materials.map(material => ({
     ...material,
     files: material.files.map(file => file.speech
       ? file
-      : { ...file, visualEvidence: evidenceByAsset.get(file.assetId), action: actionByAsset.get(file.assetId) ?? null }),
+      : { ...file, visualEvidence: evidenceByAsset.get(file.assetId), action: actionByAsset.get(file.assetId) ?? null,
+        ...(actionEvidenceByAsset.get(file.assetId) ? { actionEvidence: actionEvidenceByAsset.get(file.assetId) } : {}) }),
   }));
 }
 
@@ -75,18 +76,20 @@ export function withFormulaFrozenActions(materials: SchedulingSlotMaterial[],
 export function withFormulaFrozenTakeActions(lineTakes: readonly SchedulingLineTake[] | undefined,
   request: FormulaGenerationRequest): SchedulingLineTake[] | undefined {
   if (!lineTakes) return undefined;
-  const { actionByAsset, evidenceByAsset } = frozenActionsByAsset(request);
+  const { actionByAsset, evidenceByAsset, actionEvidenceByAsset } = frozenActionsByAsset(request);
   return lineTakes.map(take => ({
     ...take,
     candidates: take.candidates.map(file => file.speech
       ? file
-      : { ...file, visualEvidence: evidenceByAsset.get(file.assetId), action: actionByAsset.get(file.assetId) ?? null }),
+      : { ...file, visualEvidence: evidenceByAsset.get(file.assetId), action: actionByAsset.get(file.assetId) ?? null,
+        ...(actionEvidenceByAsset.get(file.assetId) ? { actionEvidence: actionEvidenceByAsset.get(file.assetId) } : {}) }),
   }));
 }
 
 function frozenActionsByAsset(request: FormulaGenerationRequest) {
   const evidenceByAsset = new Map<string, string>();
   const actionByAsset = new Map<string, { startUs: number; doneUs: number | null; endUs: number; seen: boolean } | null>();
+  const actionEvidenceByAsset = new Map<string, SchedulingFile['actionEvidence']>();
   const snapshot = formulaGenerationMaterialSnapshot(request);
   if (snapshot) {
     for (const item of snapshot.view.items) {
@@ -95,6 +98,7 @@ function frozenActionsByAsset(request: FormulaGenerationRequest) {
       actionByAsset.set(item.assetId, action ? {
         startUs: action.startUs, doneUs: action.doneUs, endUs: action.endUs, seen: action.seen,
       } : null);
+      if (item.analysis?.actionEvidence) actionEvidenceByAsset.set(item.assetId, item.analysis.actionEvidence);
     }
   } else {
     const notes = new Map(request.input.materialNotes.map(note => [note.bindingId, note]));
@@ -109,7 +113,7 @@ function frozenActionsByAsset(request: FormulaGenerationRequest) {
       } : null);
     }
   }
-  return { actionByAsset, evidenceByAsset };
+  return { actionByAsset, evidenceByAsset, actionEvidenceByAsset };
 }
 
 export function readFormulaScheduleStage(db: Database.Database, stageId: string): FormulaScheduleStage {
@@ -173,6 +177,8 @@ export interface FormulaSchedulePlanInput {
   narration: FormulaVoiceNarrationStageResult | null;
   /** 逐句匹配的取段与合格候选；旧阶段结果没有时按旧规矩补镜。 */
   lineTakes?: readonly SchedulingLineTake[];
+  /** 02：显式新规则；旧阶段结果不传保持旧行为。 */
+  editorialRulesVersion?: import('../editorial/action-state-policy.ts').EditorialRulesVersion;
 }
 
 /** 纯计算：排片计算 + 逐条检查。规矩 h 不通过时抛错，由调用方让这条成片带原因失败。 */
@@ -189,7 +195,8 @@ export function buildFormulaSchedulePlan(input: FormulaSchedulePlanInput): Timel
   }) : narrationTakes(input.narration);
   const timeline = arrangeFormulaTime({ batchUsage: input.batchUsage, plan: input.plan, materials: input.materials, narrations: narration,
     judgment: input.judgment, scriptNumber: input.script.scriptNumber, copyIndex: input.script.copyIndex,
-    ...(input.lineTakes?.length ? { lineTakes: input.lineTakes } : {}) });
+    ...(input.lineTakes?.length ? { lineTakes: input.lineTakes } : {}),
+    ...(input.editorialRulesVersion ? { editorialRulesVersion: input.editorialRulesVersion } : {}) });
   if (external) {
     timeline.sounds = [{ id: `narration:${external.lineIndex}`, kind: 'narration', slotIndex: null,
       lineIndexes: lines.map(line => line.index), logicalCode: null, assetId: null,

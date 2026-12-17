@@ -288,7 +288,8 @@ const natural = (left: string, right: string): number => left.localeCompare(righ
 
 function schedulingFile(binding: { assetId: string; contentFingerprint: string; sourceName: string },
   logicalCode: string, durationUs: number, usableInUs: number, usableOutUs: number, speech: SchedulingSpeech | null,
-  action: { startUs: number; doneUs: number | null; endUs: number; seen: boolean } | null = null): SchedulingFile | null {
+  action: { startUs: number; doneUs: number | null; endUs: number; seen: boolean } | null = null,
+  actionEvidence?: SchedulingFile['actionEvidence']): SchedulingFile | null {
   const inUs = Math.max(0, Math.min(usableInUs, durationUs));
   const outUs = Math.min(usableOutUs, durationUs);
   if (speech) {
@@ -303,7 +304,8 @@ function schedulingFile(binding: { assetId: string; contentFingerprint: string; 
   if (outUs <= inUs) return null;
   return { assetId: binding.assetId, contentFingerprint: binding.contentFingerprint, fileName: binding.sourceName,
     logicalCode, durationUs, usableInUs: inUs, usableOutUs: outUs, speech: null,
-    action: action ? { startUs: action.startUs, doneUs: action.doneUs, endUs: action.endUs, seen: action.seen } : null };
+    action: action ? { startUs: action.startUs, doneUs: action.doneUs, endUs: action.endUs, seen: action.seen } : null,
+    ...(actionEvidence ? { actionEvidence } : {}) };
 }
 
 /**
@@ -405,7 +407,7 @@ export function buildFormulaSchedulingMaterials(db: Database.Database, projectId
             sourceName: source.sourceName }, logicalCode, durationUs, usable.inUs, usable.outUs, spoken)
           : schedulingFile({ assetId: selectedAssetId, contentFingerprint: item.contentFingerprint,
             sourceName: source.sourceName }, logicalCode, durationUs, usable.inUs, usable.outUs, null,
-            item.analysis?.action ?? null);
+            item.analysis?.action ?? null, item.analysis?.actionEvidence ?? null);
       }
       if (file && usable?.hardRange) file.hardRange = usable.hardRange;
       else if (file && currentBoundary?.policy) file.hardRange = { inUs: usable!.inUs, outUs: usable!.outUs };
@@ -428,7 +430,7 @@ export function buildFormulaSchedulingMaterials(db: Database.Database, projectId
         || (!isVersionedFormulaMaterialSnapshot(snapshot.structureVersion) && !item.analysis)) continue;
       const file = schedulingFile({ assetId: item.assetId, contentFingerprint: item.contentFingerprint,
         sourceName: source.sourceName }, source.logicalCode, durationUs, usable.inUs, usable.outUs, null,
-        item.analysis?.action ?? null);
+        item.analysis?.action ?? null, item.analysis?.actionEvidence ?? null);
       if (!file) continue;
       if (usable.hardRange) {
         file.hardRange = usable.hardRange;
@@ -547,6 +549,7 @@ function frozenCandidateFile(request: FormulaGenerationRequest, assetId: string,
       ? { startUs: item.analysis.action.startUs, doneUs: item.analysis.action.doneUs,
         endUs: item.analysis.action.endUs, seen: item.analysis.action.seen }
       : null,
+    ...(item.analysis?.actionEvidence ? { actionEvidence: item.analysis.actionEvidence } : {}),
     ...(hardRange ? { hardRange } : {}),
   };
 }
@@ -574,14 +577,22 @@ export function buildFormulaSchedulingLineTakes(db: Database.Database, request: 
     for (const candidate of line.candidates) {
       if (line.source === 'manual' && line.assetId !== candidate.assetId) continue;
       if (!candidate.eligible) continue;
-      if (added.has(candidate.assetId)) continue;
+      if (candidate.decision !== undefined && candidate.decision !== 'eligible') continue;
+      const editorialCandidate = Boolean(candidate.candidateId || candidate.policy);
+      if (editorialCandidate && !candidate.candidateId) continue;
+      const candidateKey = editorialCandidate ? candidate.candidateId! : candidate.assetId;
+      if (added.has(candidateKey)) continue;
       const base = byAsset.get(candidate.assetId) ?? frozenCandidateFile(request, candidate.assetId, candidate.code, platform);
       if (!base) continue;
-      added.add(candidate.assetId);
+      added.add(candidateKey);
       const hasTake = candidate.takeInUs !== null && candidate.takeOutUs !== null
         && (candidate.takeOutUs as number) > (candidate.takeInUs as number);
       candidates.push({
         ...base,
+        ...(editorialCandidate ? {
+          candidateId: candidate.candidateId, bindingId: candidate.bindingId ?? base.bindingId,
+          policy: candidate.policy ?? null,
+        } : {}),
         matchRange: hasTake ? { inUs: candidate.takeInUs as number, outUs: candidate.takeOutUs as number } : null,
       });
     }
@@ -593,6 +604,9 @@ export function buildFormulaSchedulingLineTakes(db: Database.Database, request: 
       takeOutUs: line.takeOutUs,
       missing: lineMissingText(line.need, line.missing),
       candidates,
+      ...(line.candidateId || line.policy ? {
+        candidateId: line.candidateId ?? null, bindingId: line.bindingId ?? null, policy: line.policy ?? null,
+      } : {}),
     };
   });
 }

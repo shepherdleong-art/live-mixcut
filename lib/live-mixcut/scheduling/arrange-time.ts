@@ -21,6 +21,7 @@ import { filenameShotScale, isWideMaterial } from '../formula/parse.ts';
 import { isVoiceOver, stripEmoji } from './text.ts';
 import { visualDetailOf, showsSurfaceContact, showsVisualDetail } from '../visual-detail.ts';
 import { relatedAssetIds } from './voice.ts';
+import { EDITORIAL_RULES_VERSION, verifyActualClip, type EditorialRulesVersion, type TakePolicy } from '../editorial/action-state-policy.ts';
 
 const FRAME_US = 1_000_000 / SCHEDULING_FPS;
 /** 0.75 秒收尾，在 25fps 下就近取 19 帧。 */
@@ -76,6 +77,8 @@ export interface SchedulingArrangeInput {
   copyIndex: number;
   /** 逐句匹配的取段与合格候选；没有时按旧规矩从整片素材池取补镜。 */
   lineTakes?: ReadonlyArray<SchedulingLineTake>;
+  /** 02：显式新规则；旧输入不传保持旧行为。 */
+  editorialRulesVersion?: EditorialRulesVersion;
 }
 
 interface PictureRange { inFrame: number; outFrame: number }
@@ -95,10 +98,116 @@ function usableFrames(file: SchedulingFile): PictureRange {
  * 返回 null 表示这个候选当前取不到这一句需要的画面，上层要记缺口，
  * 不能退回到片段开头（那会变成空镜）。
  */
+function mergeFrameRanges(ranges: readonly PictureRange[]): PictureRange[] {
+  const sorted = [...ranges].filter(item => item.outFrame > item.inFrame)
+    .sort((left, right) => left.inFrame - right.inFrame).map(item => ({ ...item }));
+  const merged: PictureRange[] = [];
+  for (const item of sorted) {
+    const last = merged.at(-1);
+    if (last && item.inFrame <= last.outFrame) last.outFrame = Math.max(last.outFrame, item.outFrame);
+    else merged.push(item);
+  }
+  return merged;
+}
+
+function subtractFrameRanges(base: PictureRange, cuts: readonly PictureRange[]): PictureRange[] {
+  const result: PictureRange[] = [];
+  let cursor = base.inFrame;
+  for (const cut of mergeFrameRanges(cuts)) {
+    if (cut.outFrame <= cursor) continue;
+    if (cut.inFrame >= base.outFrame) break;
+    if (cut.inFrame > cursor) result.push({ inFrame: cursor, outFrame: Math.min(base.outFrame, cut.inFrame) });
+    cursor = Math.max(cursor, cut.outFrame);
+    if (cursor >= base.outFrame) break;
+  }
+  if (cursor < base.outFrame) result.push({ inFrame: cursor, outFrame: base.outFrame });
+  return result;
+}
+
+/**
+ * 02：按策略的安全窗/禁入区间选最终帧区间。
+ * 主镜必须覆盖 required 证据；延续段只要求落在安全窗且不碰禁入/已用区间。
+ */
+function policyTakeRange(file: SchedulingFile, policy: TakePolicy, desiredFrames: number,
+  role: 'primary' | 'continuation', usedFrames: readonly PictureRange[]):
+  { range: PictureRange | null; reason: string | null } {
+  const usable = usableFrames(file);
+  const toFrames = (window: { inUs: number; outUs: number }): PictureRange | null => {
+    const inFrame = Math.max(usable.inFrame, timeUsToFrameCeil(window.inUs, SCHEDULING_FPS));
+    const outFrame = Math.min(usable.outFrame, timeUsToFrameFloor(window.outUs, SCHEDULING_FPS));
+    return outFrame > inFrame ? { inFrame, outFrame } : null;
+  };
+  const allowedFrames = mergeFrameRanges(policy.allowedWindowsUs.map(toFrames)
+    .filter((range): range is PictureRange => range !== null));
+  const forbiddenFrames = mergeFrameRanges(policy.forbiddenUs.map(toFrames)
+    .filter((range): range is PictureRange => range !== null));
+  if (!allowedFrames.length) return { range: null, reason: '本句取段策略没有可用的安全窗' };
+  const cuts = mergeFrameRanges([...usedFrames, ...forbiddenFrames]);
+  const segments: PictureRange[] = [];
+  for (const allowed of allowedFrames) segments.push(...subtractFrameRanges(allowed, cuts));
+  if (!segments.length) return { range: null, reason: '本句安全窗内的画面已经被用过或属于禁入的反向动作' };
+  const desired = Math.max(1, desiredFrames);
+  let failure: string | null = null;
+  const verify = (range: PictureRange, clipRole: 'primary' | 'continuation'): string | null => {
+    const check = verifyActualClip(policy, {
+      inUs: framesToMicroseconds(range.inFrame), outUs: framesToMicroseconds(range.outFrame),
+    }, clipRole);
+    if (check.ok) return null;
+    return check.violations[0]?.message ?? '实际取段未通过证据复验';
+  };
+  if (role === 'continuation') {
+    const ordered = [...segments].sort((left, right) => (right.outFrame - right.inFrame) - (left.outFrame - left.inFrame));
+    for (const segment of ordered) {
+      const length = Math.min(desired, segment.outFrame - segment.inFrame);
+      if (length < 1) continue;
+      const range = { inFrame: segment.inFrame, outFrame: segment.inFrame + length };
+      const problem = verify(range, 'continuation');
+      if (!problem) return { range, reason: null };
+      failure ??= problem;
+    }
+    return { range: null, reason: failure ?? '没有可用的安全延续画面' };
+  }
+  for (const segment of segments) {
+    const length = Math.min(desired, segment.outFrame - segment.inFrame);
+    if (length < 1) continue;
+    const maxStart = segment.outFrame - length;
+    const preferred = new Set<number>();
+    for (const required of policy.requiredEvidenceUs) {
+      const target = timeUsToFrameFloor(required.inUs, SCHEDULING_FPS);
+      for (const offset of [0, -1, 1]) {
+        preferred.add(Math.min(maxStart, Math.max(segment.inFrame, target + offset)));
+      }
+    }
+    preferred.add(segment.inFrame);
+    preferred.add(maxStart);
+    for (const start of [...preferred].sort((a, b) => a - b)) {
+      const range = { inFrame: start, outFrame: start + length };
+      const problem = verify(range, 'primary');
+      if (!problem) return { range, reason: null };
+      failure ??= problem;
+    }
+    // 兜底逐帧扫描（证据点与帧边界不齐时仍能选出合法起点）。
+    if (maxStart - segment.inFrame <= 4000) {
+      for (let start = segment.inFrame; start <= maxStart; start += 1) {
+        if (preferred.has(start)) continue;
+        const range = { inFrame: start, outFrame: start + length };
+        const problem = verify(range, 'primary');
+        if (!problem) return { range, reason: null };
+        failure ??= problem;
+      }
+    }
+  }
+  return { range: null, reason: failure ?? '本句安全窗内没有能覆盖动作/状态证据的取段' };
+}
+
 function selectTakeFrames(file: SchedulingFile, desiredFrames: number,
   takeRange?: { inUs: number; outUs: number } | null): TakeSelection {
   const usable = usableFrames(file);
   const desired = Math.max(1, desiredFrames);
+  if (file.policy) {
+    const selected = policyTakeRange(file, file.policy, desired, 'primary', []);
+    return { range: selected.range, reason: selected.reason };
+  }
   const take = takeRange ?? file.matchRange ?? null;
   const action = file.action;
   const hasAction = Boolean(action?.seen && action.doneUs !== null && action.doneUs > action.startUs);
@@ -338,6 +447,9 @@ export function arrangeFormulaTime(input: SchedulingArrangeInput): TimelinePlan 
   const seed = numericSeed(input.scriptNumber, input.copyIndex);
   const lineTakes = new Map<number, SchedulingLineTake>((input.lineTakes ?? []).map(item => [item.lineIndex, item]));
   const usesLineTakes = Boolean(input.lineTakes?.length);
+  const editorialRules = input.editorialRulesVersion === EDITORIAL_RULES_VERSION
+    || (input.lineTakes ?? []).some(take => Boolean(take.policy)
+      || take.candidates.some(file => Boolean(file.policy)));
   const nonVoPool = materials.filter(material => !material.isVo).flatMap(material => material.files)
     .filter(file => {
       const range = usableFrames(file);
@@ -405,12 +517,13 @@ export function arrangeFormulaTime(input: SchedulingArrangeInput): TimelinePlan 
     const seen = new Set<string>();
     for (const index of lineIndexes) {
       for (const candidate of lineTakes.get(index)?.candidates ?? []) {
-        if (seen.has(candidate.assetId)) continue;
-        seen.add(candidate.assetId);
+        const key = candidate.candidateId ?? candidate.assetId;
+        if (seen.has(key)) continue;
+        seen.add(key);
         files.push(candidate);
       }
     }
-    return excluded => files.find(candidate => !excluded.has(candidate.assetId)) ?? null;
+    return excluded => files.find(candidate => !excluded.has(candidate.candidateId ?? candidate.assetId)) ?? null;
   }
 
   /** 一句（或一段文案）在时间轴上每行配音各占哪一段，用来准确记缺口。 */
@@ -473,10 +586,11 @@ export function arrangeFormulaTime(input: SchedulingArrangeInput): TimelinePlan 
   }
 
   function pushedClip(clip: Omit<TimelineClip, 'timelineStartFrame' | 'timelineEndFrame' | 'timelineStartUs' | 'timelineEndUs'>,
-    lengthFrames: number, file: SchedulingFile, take: { inUs: number; outUs: number } | null): void {
+    lengthFrames: number, file: SchedulingFile, take: { inUs: number; outUs: number } | null,
+    proof?: TimelineClip['editorialProof']): void {
     const start = cursor;
     clipSources.push({ file, take });
-    clips.push({ ...clip, timelineStartFrame: start, timelineEndFrame: start + lengthFrames,
+    clips.push({ ...clip, ...(proof ? { editorialProof: proof } : {}), timelineStartFrame: start, timelineEndFrame: start + lengthFrames,
       timelineStartUs: framesToMicroseconds(start), timelineEndUs: framesToMicroseconds(start + lengthFrames) });
     const ranges = usedRanges.get(file.assetId) ?? [];
     ranges.push({ inFrame: microsecondsToFrames(clip.sourceInUs), outFrame: microsecondsToFrames(clip.sourceOutUs) });
@@ -654,33 +768,45 @@ export function arrangeFormulaTime(input: SchedulingArrangeInput): TimelinePlan 
    */
   function fill(frames: number, lineIndexes: readonly number[], cause: 'overflow' | 'gap' | 'ending',
     choose: (excluded: ReadonlySet<string>) => SchedulingFile | null,
-    options: { allowGap: boolean; reuseFreeRanges?: boolean }): number {
+    options: { allowGap: boolean; reuseFreeRanges?: boolean; firstRole?: 'primary' | 'continuation';
+      requirePolicy?: boolean }): number {
     let remain = frames;
     let guard = 0;
+    let firstRemaining = true;
     // 有效片段短于 1 秒（或已经剪完）的素材不能拿来补镜；记住它们，让挑选换下一段。
     const tooShort = new Set<string>();
     while (remain > 0 && guard < 10_000) {
       guard += 1;
       const file = choose(tooShort);
       if (!file) break;
+      const key = file.candidateId ?? file.assetId;
+      const policy = file.policy ?? null;
+      if ((options.requirePolicy || editorialRules) && !policy) { tooShort.add(key); continue; }
+      const role: 'primary' | 'continuation' = firstRemaining && options.firstRole === 'primary' ? 'primary' : 'continuation';
+      if (policy && role === 'continuation' && options.firstRole === 'continuation' && remain < MIN_FILLER_FRAMES) break;
       const desired = Math.max(remain, MIN_FILLER_FRAMES);
       let selected: PictureRange | null;
-      if (options.reuseFreeRanges) {
+      if (policy && options.reuseFreeRanges) {
+        const picked = policyTakeRange(file, policy, desired, role, usedRanges.get(file.assetId) ?? []);
+        selected = picked.range;
+      } else if (options.reuseFreeRanges) {
         // 本句候选可以用同一份原片里还没剪过的时段，但绝不重复已用画面。
         selected = freeTakeFrames(file, desired, usedRanges.get(file.assetId) ?? []);
       } else {
         // 旧阶段结果没有逐句候选：沿用原来的素材池挑选规矩。
         selected = selectTakeFrames(file, desired, file.matchRange).range;
       }
-      if (!selected) { tooShort.add(file.assetId); continue; }
+      if (!selected) { tooShort.add(key); continue; }
       const length = selected.outFrame - selected.inFrame;
-      if (length < MIN_FILLER_FRAMES) { tooShort.add(file.assetId); continue; }
+      if (length < MIN_FILLER_FRAMES) { tooShort.add(key); continue; }
       used.add(file.assetId);
+      firstRemaining = false;
       pushedClip({ id: `clip:${clips.length}`, kind: 'filler', logicalCode: file.logicalCode ?? file.fileName, assetId: file.assetId,
         contentFingerprint: file.contentFingerprint, fileName: file.fileName,
         sourceInUs: framesToMicroseconds(selected.inFrame), sourceOutUs: framesToMicroseconds(selected.outFrame),
         lineIndexes: [...lineIndexes], fillerCause: cause }, length, file,
-        { inUs: framesToMicroseconds(selected.inFrame), outUs: framesToMicroseconds(selected.outFrame) });
+        { inUs: framesToMicroseconds(selected.inFrame), outUs: framesToMicroseconds(selected.outFrame) },
+        policy ? { candidateId: file.candidateId ?? policy.candidateId, role, policy } : undefined);
       marks.push({ type: 'filler', cause, lineIndexes: [...lineIndexes] });
       remain -= length;
     }
@@ -698,10 +824,28 @@ export function arrangeFormulaTime(input: SchedulingArrangeInput): TimelinePlan 
    * 返回还没补上的帧数。
    */
   function fillByMatchingRule(frames: number, lineIndexes: readonly number[], cause: 'overflow' | 'gap' | 'ending',
-    fallbackChooser: () => (excluded: ReadonlySet<string>) => SchedulingFile | null): number {
+    fallbackChooser: () => (excluded: ReadonlySet<string>) => SchedulingFile | null,
+    firstRole: 'primary' | 'continuation' = 'primary'): number {
     return strictLines(lineIndexes)
-      ? fill(frames, lineIndexes, cause, lineCandidateChooser(lineIndexes), { allowGap: true, reuseFreeRanges: true })
+      ? fill(frames, lineIndexes, cause, lineCandidateChooser(lineIndexes), { allowGap: true, reuseFreeRanges: true,
+        firstRole, requirePolicy: editorialRules })
       : fill(frames, lineIndexes, cause, fallbackChooser(), { allowGap: false });
+  }
+
+  /** 02：收尾补镜只能延续已有本句候选的安全窗，不能借未验证的任意素材。 */
+  function policyTailChooser(): (excluded: ReadonlySet<string>) => SchedulingFile | null {
+    const files: SchedulingFile[] = [];
+    const seen = new Set<string>();
+    for (const take of lineTakes.values()) {
+      for (const candidate of take.candidates) {
+        if (!candidate.policy) continue;
+        const key = candidate.candidateId ?? candidate.assetId;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        files.push(candidate);
+      }
+    }
+    return excluded => files.find(file => !excluded.has(file.candidateId ?? file.assetId)) ?? null;
   }
 
   let pictureLead = 0;
@@ -713,14 +857,34 @@ export function arrangeFormulaTime(input: SchedulingArrangeInput): TimelinePlan 
       pictureLead = 0;
       const take = takeOf(item.lineIndexes);
       const strict = strictLines(item.lineIndexes);
-      const selection = selectTakeFrames(file, need, take);
+      // 02：主镜头按本句锁定候选的冻结策略取段（文件来自定声音，策略来自匹配结果）。
+      const lineProof = item.lineIndexes.map(i => lineTakes.get(i)).find(takeItem => takeItem?.policy);
+      let mainFile = file;
+      if (!mainFile.policy && lineProof?.policy) {
+        mainFile = { ...mainFile, policy: lineProof.policy,
+          candidateId: lineProof.candidateId ?? lineProof.policy.candidateId,
+          bindingId: lineProof.bindingId ?? lineProof.policy.bindingId };
+      }
+      let selection: TakeSelection = editorialRules && !mainFile.policy
+        ? { range: null, reason: '新规则候选缺少最终取段证明策略，不能直接使用' }
+        : selectTakeFrames(mainFile, need, take);
+      if (selection.range && mainFile.policy) {
+        const occupiedBefore = usedRanges.get(mainFile.assetId) ?? [];
+        const overlapsUsed = occupiedBefore.some(range =>
+          range.inFrame < selection.range!.outFrame && range.outFrame > selection.range!.inFrame);
+        if (overlapsUsed) {
+          const retake = policyTakeRange(mainFile, mainFile.policy, need, 'primary', occupiedBefore);
+          if (retake.range) selection = { range: retake.range, reason: null };
+          else selection = { range: null, reason: retake.reason ?? '主镜头时段已被本片使用，不能重复同一截画面' };
+        }
+      }
       if (!selection.range) {
         // 这个候选在主镜头位置取不到本句的画面：按「主镜头不能用」处理，
         // 先试本句合格候选补齐整句；补不上就记缺口，声音照常保留。
         const soundStart = narrationStart;
         let covered = 0;
         if (strict) {
-          covered = need - fillByMatchingRule(need, item.lineIndexes, 'overflow', () => lineCandidateChooser(item.lineIndexes));
+          covered = need - fillByMatchingRule(need, item.lineIndexes, 'overflow', () => lineCandidateChooser(item.lineIndexes), 'primary');
         }
         const soundEnd = speakLines(item.lineIndexes, soundStart);
         if (strict) {
@@ -734,21 +898,35 @@ export function arrangeFormulaTime(input: SchedulingArrangeInput): TimelinePlan 
       let selected = selection.range;
       // 只有同一份素材可用时，优先从本句合格区间内另取完整的一段。
       // 保留人工指定、动作完成点和原声，不为避重制造新的缺口。
-      const occupied = usedRanges.get(file.assetId);
-      if (strict && occupied?.some(range => range.inFrame < selected.outFrame && range.outFrame > selected.inFrame)
+      const occupied = usedRanges.get(mainFile.assetId);
+      if (strict && !mainFile.policy && occupied?.some(range => range.inFrame < selected.outFrame && range.outFrame > selected.inFrame)
         && !item.lineIndexes.some(i => lineTakes.get(i)?.manual)
-        && !(file.action?.seen && file.action.doneUs != null) && !file.speech) {
-        const free = freeTakeFrames(take ? { ...file, matchRange: take } : file, need, occupied);
+        && !(mainFile.action?.seen && mainFile.action.doneUs != null) && !mainFile.speech) {
+        const free = freeTakeFrames(take ? { ...mainFile, matchRange: take } : mainFile, need, occupied);
         if (free && free.outFrame - free.inFrame === need) selected = free;
       }
       let length = selected.outFrame - selected.inFrame;
       const short = need - length;
       // 多用原片也只能在有效片段以内，不能为了补半秒伸进正片结束后的口令、松懈或撤镜。
-      const usableOutFrame = timeUsToFrameFloor(effectiveBounds(file).outUs, SCHEDULING_FPS);
+      const usableOutFrame = timeUsToFrameFloor(effectiveBounds(mainFile).outUs, SCHEDULING_FPS);
       const spareTail = usableOutFrame - selected.outFrame;
       if (short > 0 && short <= BORROW_MAX_FRAMES && spareTail >= short) {
-        length = need;
-        warnings.push(`${item.logicalCode} 的配音只比有效片段长 ${(short / SCHEDULING_FPS).toFixed(1)} 秒：这个镜头多用一点原片，不插补镜`);
+        let extension = short;
+        if (mainFile.policy) {
+          // 02：0.5 秒借用也不能越出安全窗或碰进反向动作；只延到合法上限，余下交补镜/缺口。
+          extension = Math.min(short, spareTail);
+          while (extension > 0) {
+            const check = verifyActualClip(mainFile.policy, {
+              inUs: framesToMicroseconds(selected.inFrame), outUs: framesToMicroseconds(selected.outFrame + extension),
+            }, 'primary');
+            if (check.ok) break;
+            extension -= 1;
+          }
+        }
+        if (extension > 0) {
+          length += extension;
+          warnings.push(`${item.logicalCode} 的配音只比有效片段长 ${(short / SCHEDULING_FPS).toFixed(1)} 秒：这个镜头多用一点原片，不插补镜`);
+        }
       }
       const remaining = need - length;
       const next = activeItems[index + 1];
@@ -760,10 +938,19 @@ export function arrangeFormulaTime(input: SchedulingArrangeInput): TimelinePlan 
           pictureLead = remaining;
         }
       }
+      const mainProof = mainFile.policy ? {
+        candidateId: mainFile.candidateId ?? mainFile.policy.candidateId, role: 'primary' as const, policy: mainFile.policy,
+      } : undefined;
+      if (mainProof) {
+        const check = verifyActualClip(mainFile.policy!, {
+          inUs: framesToMicroseconds(selected.inFrame), outUs: framesToMicroseconds(selected.inFrame + length),
+        }, 'primary');
+        if (!check.ok) throw new Error(`新规则主镜头最终取段未通过证据复验：${check.violations.map(item => item.message).join('；')}`);
+      }
       pushedClip({ id: `clip:${clips.length}`, kind: item.substitution ? 'substitute' : 'shot', logicalCode: item.logicalCode,
-        assetId: file.assetId, contentFingerprint: file.contentFingerprint, fileName: file.fileName,
+        assetId: mainFile.assetId, contentFingerprint: mainFile.contentFingerprint, fileName: mainFile.fileName,
         sourceInUs: framesToMicroseconds(selected.inFrame), sourceOutUs: framesToMicroseconds(selected.inFrame + length),
-        lineIndexes: [...item.lineIndexes], substitution: item.substitution }, length, file, take);
+        lineIndexes: [...item.lineIndexes], substitution: item.substitution }, length, mainFile, take, mainProof);
       if (item.substitution) {
         marks.push({ type: 'substitute', replacedCode: item.substitution.replacedCode,
           from: item.substitution.from, assetId: item.substitution.file.assetId });
@@ -771,7 +958,7 @@ export function arrangeFormulaTime(input: SchedulingArrangeInput): TimelinePlan 
       const soundEnd = speakLines(item.lineIndexes, narrationStart);
       if (remaining > 0 && !pictureLead) {
         const uncovered = fillByMatchingRule(remaining, item.lineIndexes, 'overflow',
-          () => (!next && labelled && !detailOf(item.lineIndexes) ? endingChooser() : chooserFor(item.lineIndexes, true)));
+          () => (!next && labelled && !detailOf(item.lineIndexes) ? endingChooser() : chooserFor(item.lineIndexes, true)), 'continuation');
         if (uncovered > 0) {
           recordLineGaps(item.lineIndexes, narrationStart, cursor, 'short_take', '本句合格候选也用尽了；');
           // 有缺口时画面停在缺口前，但声音照常读完；后面的画面从声音结束处继续，不能叠在下句声音上。
@@ -815,9 +1002,24 @@ export function arrangeFormulaTime(input: SchedulingArrangeInput): TimelinePlan 
           lastFile.speech?.tailCutStartUs ?? lastFile.durationUs,
           // 原声随画面联动。避开下一句话后，不能再为收尾把它接回来。
           lastFile.speech?.words.some(word => word.startUs >= last.sourceOutUs) ? last.sourceOutUs : lastFile.durationUs)
-        : Math.min(effectiveBounds(lastFile).outUs, lastSource?.take?.outUs ?? Number.POSITIVE_INFINITY);
+        : last.editorialProof
+          ? effectiveBounds(lastFile).outUs
+          : Math.min(effectiveBounds(lastFile).outUs, lastSource?.take?.outUs ?? Number.POSITIVE_INFINITY);
       const available = timeUsToFrameFloor(limitUs, SCHEDULING_FPS) - microsecondsToFrames(last.sourceOutUs);
-      const take = Math.max(0, Math.min(tailNeeded, available));
+      let take = Math.max(0, Math.min(tailNeeded, available));
+      if (take > 0 && last.editorialProof) {
+        // 02：片尾延长同样按最终实际区间复验；只取仍在安全窗且不碰禁入区间的上限。
+        const previousOutFrame = microsecondsToFrames(last.sourceOutUs);
+        let legal = take;
+        while (legal > 0) {
+          const check = verifyActualClip(last.editorialProof.policy, {
+            inUs: last.sourceInUs, outUs: framesToMicroseconds(previousOutFrame + legal),
+          }, last.editorialProof.role);
+          if (check.ok) break;
+          legal -= 1;
+        }
+        take = legal;
+      }
       if (take > 0) {
         const previousOutFrame = microsecondsToFrames(last.sourceOutUs);
         last.sourceOutUs = framesToMicroseconds(previousOutFrame + take);
@@ -840,7 +1042,13 @@ export function arrangeFormulaTime(input: SchedulingArrangeInput): TimelinePlan 
     // 末镜已覆盖人声且收尾只差一帧时，避免再硬切一整秒。
     if (remain > 1 && lastFile && !lastIsExtraEnding && activeItems.length > 0 && lastScheduled?.lineIndexes.length) {
       try {
-        fill(remain, [], 'ending', tailChooser(), { allowGap: false });
+        if (editorialRules) {
+          fill(remain, [], 'ending', policyTailChooser(), {
+            allowGap: false, reuseFreeRanges: true, firstRole: 'continuation', requirePolicy: true,
+          });
+        } else {
+          fill(remain, [], 'ending', tailChooser(), { allowGap: false });
+        }
       } catch (error) {
         // 收尾是软要求：只吞「可用画面不足」这类已知软失败，其余错误必须继续抛出。
         if (!(error instanceof Error) || !error.message.includes('可用画面不足')) throw error;
@@ -856,7 +1064,7 @@ export function arrangeFormulaTime(input: SchedulingArrangeInput): TimelinePlan 
   if (!usesLineTakes && !lineGaps.length) balanceShortShots(clips, clipSources, new Set(details.keys()));
   for (const [index, clip] of clips.entries()) {
     // 逐句候选已按匹配区间、人工取段和已用画面排定，不能再平移。
-    if (clip.kind === 'vo' || usesLineTakes) continue;
+    if (clip.kind === 'vo' || usesLineTakes || editorialRules) continue;
     // 相邻切点和片尾时长确定后，只平移源区间，保持画面时长、声音和字幕时刻不变。
     const file = clipSources[index].file;
     const action = file.action;
@@ -913,5 +1121,6 @@ export function arrangeFormulaTime(input: SchedulingArrangeInput): TimelinePlan 
     totalDurationUs: framesToMicroseconds(cursor),
     speechEndUs: framesToMicroseconds(speechEndFrame),
     warnings: [...plan.warnings, ...warnings],
+    ...(editorialRules ? { editorialRulesVersion: EDITORIAL_RULES_VERSION } : {}),
   };
 }

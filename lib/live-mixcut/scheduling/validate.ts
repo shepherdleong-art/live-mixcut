@@ -7,6 +7,7 @@
  * 缺口之外的规矩一条都不放宽。
  */
 import { SCHEDULING_FPS, type SchedulingFile, type SchedulingSlotMaterial, type TimelinePlan, type VoicePlan } from './types.ts';
+import { EDITORIAL_RULES_VERSION, verifyActualClip } from '../editorial/action-state-policy.ts';
 
 const FRAME_US = 1_000_000 / SCHEDULING_FPS;
 const framesOf = (us: number): number => Math.max(0, Math.round(us / FRAME_US));
@@ -57,6 +58,8 @@ export function validateFormulaShortFilm(input: ValidateInput): string[] {
   // 2. 每段画面都在素材文件范围内；没有静帧、倒放或变速。
   const files = new Map<string, SchedulingFile>();
   for (const material of input.materials ?? []) for (const file of material.files) files.set(file.assetId, file);
+  const editorialTimeline = timeline.editorialRulesVersion === EDITORIAL_RULES_VERSION
+    || timeline.clips.some(clip => Boolean(clip.editorialProof));
   let previousEnd = 0;
   for (const clip of timeline.clips) {
     // 缺口区间允许画面断开：这是这一句暂时没有画面，不是切点出错。
@@ -76,6 +79,16 @@ export function validateFormulaShortFilm(input: ValidateInput): string[] {
     }
     if (file?.hardRange && (clip.sourceInUs < file.hardRange.inUs || clip.sourceOutUs > file.hardRange.outUs)) {
       problems.push(`画面 ${clip.id} 超出冻结有效片段 ${file.fileName} 的硬边界`);
+    }
+    // 02：新规则按最终实际区间复验证据策略（主镜覆盖证据、补镜/尾延只进安全窗、禁入反向动作）。
+    if (clip.editorialProof) {
+      const proof = clip.editorialProof;
+      const checked = verifyActualClip(proof.policy, { inUs: clip.sourceInUs, outUs: clip.sourceOutUs }, proof.role);
+      for (const violation of checked.violations) {
+        problems.push(`画面 ${clip.id} 未通过最终取段复验：${violation.message}`);
+      }
+    } else if (editorialTimeline && clip.kind !== 'vo') {
+      problems.push(`画面 ${clip.id} 缺少新规则的最终取段证明，不能推定已验证`);
     }
     previousEnd = clip.timelineEndFrame;
   }

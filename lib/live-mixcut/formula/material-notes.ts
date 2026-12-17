@@ -561,7 +561,8 @@ export function readFormulaMaterialNotes(db: Database.Database, projectId: strin
         description: storedAnalysis ? profileObservation?.description ?? '' : observation.description,
         sellingPoints: profileObservation?.analysis.sellingPoints,
         action: (storedAnalysis ? profileObservation?.analysis.action : observation.analysis.action) ?? null,
-        actionEvidence: (storedAnalysis ? profileObservation?.analysis.actionEvidence : observation.analysis.actionEvidence) ?? null,
+        // 02：版本化证据按内容指纹共享，不因换绑定/人工字段失效，也不依赖旧 profile 的提示词身份。
+        actionEvidence: (storedAnalysis?.analysis.actionEvidence ?? observation?.analysis.actionEvidence) ?? null,
         boundary: automaticBoundary, boundaryVersion, boundaryIssues,
         frameCoverage: storedAnalysis?.analysis.frameCoverage ?? null,
         legacy: !storedAnalysis, coverFrameTimesUs: observation.analysis.coverFrameTimesUs ?? [] } : null,
