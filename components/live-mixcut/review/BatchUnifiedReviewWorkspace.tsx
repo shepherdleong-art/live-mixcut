@@ -15,7 +15,13 @@ import BatchReviewPreviewDock from './BatchReviewPreviewDock';
 import BatchReviewInspectorDock from './BatchReviewInspectorDock';
 import BatchShotGapFillDock, { type ShotGapFillSession } from './BatchShotGapFillDock';
 import BatchReviewTimelineDock, { type ReviewRowFilter } from './BatchReviewTimelineDock';
-import type { InspectorTab, SelectionTarget, TimelineTool, UnifiedFilmState } from './types';
+import type { InspectorTab, ReviewReturnInspectorTab, SelectionTarget, TimelineTool, UnifiedFilmState } from './types';
+import type { ReviewGuidanceCandidate, ReviewGuidanceMarker } from '@/lib/live-mixcut/formula/review-guidance';
+import {
+  buildMatchDraft, guidanceCandidateKey, matchDraftCandidateKey, matchDraftExpiryReason, matchPreviewOverride,
+  resolveMarkerNavigation, resolveMatchAdoption, resolvePoolRecommendation, resolveReviewShortcut,
+  type MatchDraft, type MatchSide,
+} from './review-ui-state';
 import styles from './batch-unified-review.module.css';
 import { subtitleSplitEdit } from './subtitle-edit';
 import { FormulaPresentationBatchAction } from '../formula/FormulaPresentationControls';
@@ -140,12 +146,23 @@ export default function BatchUnifiedReviewWorkspace({
   // Playhead and playback
   const [playhead] = useState(createReviewPlayhead);
   const timelinePlaybackRef = useRef<BatchTimelinePreviewHandle | null>(null);
+  const auditionNonceRef = useRef(0);
 
   // Tools & modes
   const [tool, setTool] = useState<TimelineTool>('select');
   const [snapEnabled, setSnapEnabled] = useState(true);
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>(focusInspectorTab ?? 'subtitle');
   const [coverEditorOpen, setCoverEditorOpen] = useState(false);
+
+  // 06 配镜核对 / A-B 同声预演：草稿只活在前端，唯一写入走既有 handleMediaEdit。
+  const [matchReturnTab, setMatchReturnTab] = useState<ReviewReturnInspectorTab>(() => (
+    focusInspectorTab && focusInspectorTab !== 'match' ? focusInspectorTab : 'subtitle'
+  ));
+  const [matchLineIndex, setMatchLineIndex] = useState<number | null>(null);
+  const [matchDraft, setMatchDraft] = useState<MatchDraft | null>(null);
+  const [matchNotice, setMatchNotice] = useState<string | null>(null);
+  const [matchBusy, setMatchBusy] = useState(false);
+  const [shortcutsDialogOpen, setShortcutsDialogOpen] = useState(false);
 
   // Selection：默认打开第一条可编辑成片，避免先落到仍需处理的卡片上。
   const [selectedPlanId, setSelectedPlanId] = useState<string | null>(() => (
@@ -458,6 +475,8 @@ export default function BatchUnifiedReviewWorkspace({
   // Preview film: the FIRST film in `films` where visible === true
   const previewFilm = useMemo(() => {
     if (gapFill) return films.find(film => film.planId === gapFill.planId) ?? null;
+    // 配镜核对/A-B 预演与包装编辑同：明确预览当前选中成片，避免眼睛默认全部可见时预览到第一条。
+    if (inspectorTab === 'match') return films.find(f => f.planId === selectedPlanId) ?? films.find(f => f.visible) ?? null;
     if (inspectorTab === 'packaging') return films.find(f => f.planId === selectedPlanId) ?? films.find(f => f.visible) ?? null;
     return films.find((f) => f.visible) ?? null;
   }, [films, inspectorTab, selectedPlanId, gapFill]);
@@ -470,6 +489,280 @@ export default function BatchUnifiedReviewWorkspace({
   // 补镜面板读当前成片的缺口快照；保存刷新后这里会自动换成下一处。
   const gapFillView = gapFill ? arrangements[gapFill.planId] ?? null : null;
   const gapFillGap = gapFillView?.shotGaps.find(item => item.gapId === gapFill!.gapId) ?? null;
+
+  // 06：素材池智能推荐上下文（只读 guidance；切换推荐不清空搜索/文件夹/多选）。
+  const poolRecommendation = useMemo(
+    () => resolvePoolRecommendation(activeFilm?.arrangement?.guidance, selection, selectedPlanId, matchLineIndex),
+    [activeFilm, selection, selectedPlanId, matchLineIndex],
+  );
+  // 草稿必须仍属于当前这一版/这一修订；否则停播并提示重新打开，绝不让旧候选覆盖新编辑。
+  const draftArrangement = matchDraft
+    ? films.find(film => film.planId === matchDraft.planId)?.arrangement ?? arrangements[matchDraft.planId] ?? null
+    : null;
+  const draftFresh = matchDraft ? matchDraftExpiryReason(matchDraft, draftArrangement) === null : false;
+  const previewComparison = matchDraft && draftFresh ? matchPreviewOverride(matchDraft) : null;
+  const abPreview = matchDraft && draftFresh ? {
+    side: matchDraft.side, lineIndex: matchDraft.lineIndex,
+    candidateDisplayName: matchDraft.candidateDisplayName, candidateCode: matchDraft.candidateCode,
+  } : null;
+
+  useEffect(() => {
+    if (!matchDraft) return;
+    const arrangement = films.find(film => film.planId === matchDraft.planId)?.arrangement ?? arrangements[matchDraft.planId] ?? null;
+    const reason = matchDraftExpiryReason(matchDraft, arrangement);
+    if (!reason) return;
+    auditionNonceRef.current += 1;
+    timelinePlaybackRef.current?.pause?.();
+    setMatchDraft(null);
+    setMatchNotice(`A/B 预演已停止：${reason}`);
+  }, [matchDraft, films, arrangements]);
+
+  /** 取消 A/B 试听：停播、丢弃临时草稿，并可恢复打开前的播放头与选区（不产生编辑/历史）。 */
+  const cancelMatchAudition = useCallback((restore = true, notice: string | null = null) => {
+    auditionNonceRef.current += 1;
+    timelinePlaybackRef.current?.pause?.();
+    setMatchDraft(null);
+    if (restore && matchDraft) {
+      setSelectedPlanId(matchDraft.planId);
+      playhead.seek(matchDraft.savedPlayheadSec);
+      setSelection(matchDraft.savedSelection ? { ...matchDraft.savedSelection } : null);
+    }
+    setMatchNotice(notice);
+  }, [matchDraft, playhead]);
+
+  /** 从右侧「返回原页签」：取消预演并恢复播放头/选区，草稿仍在原页签父状态中。 */
+  const returnFromMatch = useCallback(() => {
+    auditionNonceRef.current += 1;
+    timelinePlaybackRef.current?.pause?.();
+    if (matchDraft) {
+      setSelectedPlanId(matchDraft.planId);
+      playhead.seek(matchDraft.savedPlayheadSec);
+      setSelection(matchDraft.savedSelection ? { ...matchDraft.savedSelection } : null);
+    }
+    setMatchDraft(null);
+    setMatchNotice(null);
+    setInspectorTab(matchReturnTab);
+  }, [matchDraft, matchReturnTab, playhead]);
+
+  /** 右侧页签切换：进入配镜核对不重置其它页签草稿；离开时取消预演并恢复，不写库。 */
+  const handleInspectorTabChange = useCallback((tab: InspectorTab) => {
+    if (tab === inspectorTab) return;
+    if (inspectorTab === 'match') {
+      auditionNonceRef.current += 1;
+      timelinePlaybackRef.current?.pause?.();
+      if (matchDraft) {
+        setSelectedPlanId(matchDraft.planId);
+        playhead.seek(matchDraft.savedPlayheadSec);
+        setSelection(matchDraft.savedSelection ? { ...matchDraft.savedSelection } : null);
+      }
+      setMatchDraft(null);
+      setMatchNotice(null);
+    }
+    if (tab === 'match') {
+      if (inspectorTab !== 'match') setMatchReturnTab(inspectorTab as ReviewReturnInspectorTab);
+      setPreviewAsset(null);
+      setSourceSession(null);
+      setMatchNotice(null);
+    } else {
+      setMatchReturnTab(tab);
+    }
+    setInspectorTab(tab);
+  }, [inspectorTab, matchDraft, playhead]);
+
+  /** 点击时间轴问题标记：统一选中成片、定位缺口/片段/字幕/音频、seek 到问题时段并进入配镜核对。 */
+  const openGuidanceMarker = useCallback((planId: string, marker: ReviewGuidanceMarker) => {
+    const film = films.find(item => item.planId === planId);
+    const arrangement = film?.arrangement ?? null;
+    if (!arrangement) return;
+    const nav = resolveMarkerNavigation(planId, marker, arrangement, arrangement.guidance ?? null);
+    auditionNonceRef.current += 1;
+    timelinePlaybackRef.current?.pause?.();
+    setMatchDraft(null);
+    setMatchNotice(null);
+    setPreviewAsset(null);
+    setSourceSession(null);
+    if (inspectorTab !== 'match') setMatchReturnTab(inspectorTab as ReviewReturnInspectorTab);
+    setSelectedPlanId(planId);
+    setEyeMap(current => ({ ...current, [planId]: true }));
+    if (nav.selection?.kind === 'gap' && nav.selection.gapId) {
+      selectGap(planId, nav.selection.gapId);
+    } else {
+      setSelection(nav.selection);
+    }
+    if (nav.seekSec !== null) playhead.seek(nav.seekSec);
+    setMatchLineIndex(nav.lineIndex);
+    setInspectorTab('match');
+  }, [films, inspectorTab, playhead, selectGap]);
+
+  /** 时间轴改选片段/缺口：结束当前临时预演（不写、不恢复旧选区），并让核对句回落新选区。 */
+  const handleTimelineSelectTarget = useCallback((target: SelectionTarget | null) => {
+    if (matchDraft) {
+      auditionNonceRef.current += 1;
+      timelinePlaybackRef.current?.pause?.();
+      setMatchDraft(null);
+      setMatchNotice(null);
+    }
+    setMatchLineIndex(null);
+    if (target?.kind === 'gap' && target.gapId) selectGap(target.planId, target.gapId);
+    else setSelection(target);
+  }, [matchDraft, selectGap]);
+
+  const handleTimelineSelectFilm = useCallback((planId: string) => {
+    if (planId === selectedPlanId) return;
+    if (matchDraft) {
+      auditionNonceRef.current += 1;
+      timelinePlaybackRef.current?.pause?.();
+      setMatchDraft(null);
+      setMatchNotice(null);
+    }
+    setMatchLineIndex(null);
+    setSelectedPlanId(planId);
+  }, [matchDraft, selectedPlanId]);
+
+  /** 从当前句/候选生成临时 MatchDraft 并开始同声 A/B 预演（只改画面来源，不写库）。 */
+  const startMatchAudition = useCallback((lineIndex: number, candidate: ReviewGuidanceCandidate) => {
+    const arrangement = activeFilm?.arrangement ?? null;
+    if (!arrangement) return;
+    // 同一段预演里改选另一候选时，仍以最初打开前的播放头/选区为取消恢复点。
+    const built = buildMatchDraft(arrangement, {
+      lineIndex, candidate,
+      savedPlayheadSec: matchDraft ? matchDraft.savedPlayheadSec : playhead.read(),
+      savedSelection: matchDraft ? matchDraft.savedSelection : (selection ? { ...selection } : null),
+      returnTab: inspectorTab === 'match' ? matchReturnTab : (inspectorTab as ReviewReturnInspectorTab),
+    });
+    if (!built.ok) { setMatchNotice(built.reason); return; }
+    auditionNonceRef.current += 1;
+    const nonce = auditionNonceRef.current;
+    timelinePlaybackRef.current?.pause?.();
+    setPreviewAsset(null);
+    setSourceSession(null);
+    setMatchNotice(null);
+    setMatchLineIndex(lineIndex);
+    setMatchDraft(built.draft);
+    const line = arrangement.guidance?.lines.find(item => item.lineIndex === lineIndex);
+    const targetClip = line?.currentClips.find(item => item.clipId === built.draft.targetClipId);
+    const startSec = Math.max(0, (targetClip?.timelineStartUs ?? 0) / 1e6);
+    setSelectedPlanId(arrangement.planId);
+    playhead.seek(startSec);
+    requestAnimationFrame(() => {
+      if (auditionNonceRef.current !== nonce) return;
+      timelinePlaybackRef.current?.playFrom(startSec + FINAL_EDIT_INTRO_FRAMES / FPS);
+    });
+  }, [activeFilm, inspectorTab, matchDraft, matchReturnTab, playhead, selection]);
+
+  const setMatchSide = useCallback((side: MatchSide) => {
+    if (!matchDraft) return;
+    const arrangement = films.find(film => film.planId === matchDraft.planId)?.arrangement ?? arrangements[matchDraft.planId] ?? null;
+    const reason = matchDraftExpiryReason(matchDraft, arrangement);
+    if (reason) {
+      auditionNonceRef.current += 1;
+      timelinePlaybackRef.current?.pause?.();
+      setMatchDraft(null);
+      setMatchNotice(`A/B 预演已停止：${reason}`);
+      return;
+    }
+    setMatchDraft({ ...matchDraft, side });
+  }, [matchDraft, films, arrangements]);
+
+  const replayMatchAudition = useCallback(() => {
+    if (!matchDraft) return;
+    const arrangement = films.find(film => film.planId === matchDraft.planId)?.arrangement ?? arrangements[matchDraft.planId] ?? null;
+    const reason = matchDraftExpiryReason(matchDraft, arrangement);
+    if (reason || !arrangement) {
+      auditionNonceRef.current += 1;
+      timelinePlaybackRef.current?.pause?.();
+      setMatchDraft(null);
+      setMatchNotice(`A/B 预演已停止：${reason || '成片已变化，请重新打开推荐。'}`);
+      return;
+    }
+    const line = arrangement.guidance?.lines.find(item => item.lineIndex === matchDraft.lineIndex);
+    const targetClip = line?.currentClips.find(item => item.clipId === matchDraft.targetClipId);
+    if (!targetClip) return;
+    const startSec = Math.max(0, targetClip.timelineStartUs / 1e6);
+    auditionNonceRef.current += 1;
+    const nonce = auditionNonceRef.current;
+    timelinePlaybackRef.current?.pause?.();
+    setSelectedPlanId(matchDraft.planId);
+    playhead.seek(startSec);
+    requestAnimationFrame(() => {
+      if (auditionNonceRef.current !== nonce) return;
+      timelinePlaybackRef.current?.playFrom(startSec + FINAL_EDIT_INTRO_FRAMES / FPS);
+    });
+  }, [matchDraft, films, arrangements, playhead]);
+
+  /**
+   * 采用当前 A/B 候选：再次校验 draft token 与当前 arrangement/guidance 一致、
+   * 目标为配音/静音等长且候选仍 applyable，然后只走既有 handleMediaEdit（replace+formulaMedia）。
+   * 任何失败/过期都只停播并提示重新打开，不保留半编辑或旁路撤销栈。
+   */
+  const adoptMatchCandidate = useCallback(async (lineIndex: number, candidate: ReviewGuidanceCandidate) => {
+    if (matchBusy) return;
+    if (!matchDraft) { setMatchNotice('请先点「试听对比」核对同一段人声，再采用。'); return; }
+    const arrangementDraft = matchDraft;
+    const arrangement = films.find(film => film.planId === arrangementDraft.planId)?.arrangement ?? arrangements[arrangementDraft.planId] ?? null;
+    const resolved = resolveMatchAdoption(arrangementDraft, arrangement);
+    if (!resolved.ok) {
+      if (resolved.code !== 'not-applyable') {
+        auditionNonceRef.current += 1;
+        timelinePlaybackRef.current?.pause?.();
+        setMatchDraft(null);
+      }
+      setMatchNotice(resolved.reason);
+      return;
+    }
+    if (resolved.line.lineIndex !== lineIndex || guidanceCandidateKey(candidate) !== matchDraftCandidateKey(arrangementDraft)) {
+      setMatchNotice('当前对比的不是这条候选，请重新点「试听对比」后再采用。');
+      return;
+    }
+    if (resolved.target.kind !== 'narration' && resolved.target.kind !== 'silent') {
+      setMatchNotice('只有配音画面或静音画面可等长同声采用，请人工核对。');
+      return;
+    }
+    const resolvedCandidate = resolved.candidate;
+    if (resolvedCandidate.takeInUs === null || resolvedCandidate.takeOutUs === null) {
+      setMatchNotice('候选没有可用的建议取段，不开放一键采用。');
+      return;
+    }
+    const targetClip = resolved.line.currentClips.find(clip => clip.clipId === arrangementDraft.targetClipId);
+    if (!targetClip || targetClip.protectedSource || (targetClip.playbackRate ?? 1) !== 1) {
+      setMatchNotice('目标片段保留受保护原声或已变速，不开放一键采用，请人工核对。');
+      return;
+    }
+    const draftPlanId = arrangementDraft.planId;
+    auditionNonceRef.current += 1;
+    timelinePlaybackRef.current?.pause?.();
+    setMatchDraft(null);
+    setMatchBusy(true);
+    try {
+      const edit = {
+        type: 'replace',
+        clipId: arrangementDraft.targetClipId,
+        assetId: resolvedCandidate.assetId,
+        requestKey: `review-guidance:${crypto.randomUUID()}`,
+        expectedEditRevision: resolved.arrangement.editRevision,
+        expectedOutputVersionId: resolved.arrangement.outputVersionId,
+        formulaMedia: {
+          contentFingerprint: resolvedCandidate.contentFingerprint,
+          inUs: resolvedCandidate.takeInUs,
+          outUs: resolvedCandidate.takeOutUs,
+          fromPool: true,
+          protected: null,
+          sound: 'mute',
+          segments: [],
+          confirmed: true,
+        },
+      };
+      const saved = await handleMediaEdit(resolved.arrangement.planId, edit, resolved.arrangement);
+      if (!saved) throw new Error('采用未保存');
+      setMatchNotice('已采用为当前画面：仅替换目标片段，人声、字幕、包装和其它镜头未改；可用撤销/重做。');
+    } catch (error) {
+      timelinePlaybackRef.current?.pause?.();
+      try { await refreshFilmArrangement(draftPlanId); } catch { /* 保留原始失败提示 */ }
+      setMatchNotice(`采用失败：${error instanceof Error ? error.message : '未知错误'}。未保存本次采用，请重新打开推荐核对。`);
+    } finally {
+      setMatchBusy(false);
+    }
+  }, [matchBusy, matchDraft, films, arrangements, handleMediaEdit, refreshFilmArrangement]);
 
   // Toggle eye visibility for a film
   const handleToggleEye = useCallback((planId: string) => {
@@ -585,6 +878,12 @@ export default function BatchUnifiedReviewWorkspace({
   const handleUndo = useCallback(async () => {
     const entry = undoStack[undoStack.length - 1];
     if (!entry) return;
+    if (matchDraft) {
+      auditionNonceRef.current += 1;
+      timelinePlaybackRef.current?.pause?.();
+      setMatchDraft(null);
+      setMatchNotice(null);
+    }
     const outcome = await postRestoreSnapshot(entry.planId, entry.before);
     if (outcome === 'ok') {
       setUndoStack((s) => s.slice(0, -1));
@@ -594,11 +893,17 @@ export default function BatchUnifiedReviewWorkspace({
       setRedoStack([]);
       alert('这条成片已有更新的正式编辑，撤销被拒绝。已按最新状态刷新，历史已重置。');
     }
-  }, [undoStack, postRestoreSnapshot]);
+  }, [undoStack, postRestoreSnapshot, matchDraft]);
 
   const handleRedo = useCallback(async () => {
     const entry = redoStack[redoStack.length - 1];
     if (!entry) return;
+    if (matchDraft) {
+      auditionNonceRef.current += 1;
+      timelinePlaybackRef.current?.pause?.();
+      setMatchDraft(null);
+      setMatchNotice(null);
+    }
     const outcome = await postRestoreSnapshot(entry.planId, entry.after);
     if (outcome === 'ok') {
       setRedoStack((s) => s.slice(0, -1));
@@ -608,88 +913,46 @@ export default function BatchUnifiedReviewWorkspace({
       setRedoStack([]);
       alert('这条成片已有更新的正式编辑，重做被拒绝。已按最新状态刷新，历史已重置。');
     }
-  }, [redoStack, postRestoreSnapshot]);
+  }, [redoStack, postRestoreSnapshot, matchDraft]);
 
-  // Global Keyboard Shortcuts (PRD T-06)
+  // Global Keyboard Shortcuts (PRD T-06)：纯函数守卫输入框、封面编辑、原片监看、弹窗、分区手柄与配镜/A-B 预演。
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (coverEditorOpen || sourceSession || e.defaultPrevented || e.isComposing) return;
-      // Ignore if focus is in input / textarea
       const target = e.target as HTMLElement | null;
-      if (
-        target &&
-        (target.tagName === 'INPUT' ||
-          target.tagName === 'TEXTAREA' ||
-          target.tagName === 'SELECT' ||
-          target.isContentEditable)
-      ) {
+      const action = resolveReviewShortcut({
+        key: e.key, code: e.code, ctrlKey: e.ctrlKey, metaKey: e.metaKey, shiftKey: e.shiftKey, altKey: e.altKey,
+        tagName: target?.tagName ?? null, isContentEditable: target?.isContentEditable === true,
+        inDialog: Boolean(target?.closest?.('[role="dialog"], [aria-modal="true"]')),
+        inSeparator: Boolean(target?.closest?.('[role="separator"]')),
+        coverEditorOpen, sourceSessionOpen: Boolean(sourceSession), shortcutsDialogOpen,
+        matchPanelOpen: inspectorTab === 'match', matchPreviewOpen: Boolean(matchDraft),
+        defaultPrevented: e.defaultPrevented, isComposing: e.isComposing,
+      });
+      if (!action) return;
+      if (action.type === 'escape') {
+        setPreviewAsset(null);
+        setFocusedAssetId(null);
         return;
       }
+      e.preventDefault();
 
-      if (e.code === 'Space') {
-        e.preventDefault();
+      if (action.type === 'toggle-play') {
         // Space triggers play/pause in BatchTimelinePreview
         const playBtn = document.querySelector<HTMLButtonElement>('[data-toggle-play]');
         playBtn?.click();
-      } else if (e.key === 'v' || e.key === 'V') {
-        setTool('select');
-      } else if (e.key === 'b' || e.key === 'B') {
-        if (e.metaKey || e.ctrlKey) {
-          // Split at playhead(视频或选中的音频片段)
-          e.preventDefault();
-          if (selectedPlanId) {
-            const film = films.find((f) => f.planId === selectedPlanId);
-            if (selection?.kind === 'clip' && selection.clipId) {
-              const clip = film?.arrangement?.clips.find((c) => c.clipId === selection.clipId);
-              if (clip) {
-                const offsetUs = Math.round((playhead.read() - clip.timelineStartUs / 1e6) * 1e6);
-                if (offsetUs >= 500_000 && clip.sourceEndUs - clip.sourceStartUs - offsetUs >= 500_000) {
-                  void handleMediaEdit(selectedPlanId, {
-                    type: 'split',
-                    clipId: clip.clipId,
-                    offsetUs,
-                  });
-                }
-              }
-            } else if (selection?.kind === 'subtitle' && selection.cueId && film?.arrangement?.editable) {
-              const cue = film.arrangement.subtitleCues.find(c => c.id === selection.cueId);
-              const edit = cue ? subtitleSplitEdit(cue, Math.round(playhead.read() * 1e6)) : null;
-              if (edit) void handleMediaEdit(selectedPlanId, edit);
-            } else if (selection?.kind === 'audio' && selection.track && selection.clipId && film?.arrangement) {
-              const trackClips = reviewAudioClips(
-                film.arrangement,
-                selection.track,
-                film.arrangement.narration?.durationUs ?? film.durationSec * 1e6
-              );
-              const audioClip = trackClips.find((c) => c.id === selection.clipId);
-              const atUs = Math.round(playhead.read() * 1e6);
-              if (audioClip && atUs - audioClip.timelineStartUs >= 500_000 && audioClip.timelineEndUs - atUs >= 500_000) {
-                void handleMediaEdit(selectedPlanId, {
-                  type: 'split_audio_clip',
-                  track: selection.track,
-                  clipId: audioClip.id,
-                  atUs,
-                });
-              }
-            }
-          }
-        } else {
-          setTool('split');
-        }
-      } else if (e.key === 'n' || e.key === 'N') {
+      } else if (action.type === 'tool') {
+        setTool(action.tool);
+      } else if (action.type === 'toggle-snap') {
         setSnapEnabled((s) => !s);
-      } else if (e.key === 'Delete' || e.key === 'Backspace') {
+      } else if (action.type === 'delete-selection') {
         if (selectedPlanId) {
           if (selection?.kind === 'clip' && selection.clipId) {
-            e.preventDefault();
             void handleMediaEdit(selectedPlanId, { type: 'delete', clipId: selection.clipId });
             setSelection(null);
           } else if (selection?.kind === 'subtitle' && selection.cueId) {
-            e.preventDefault();
             void handleMediaEdit(selectedPlanId, { type: 'delete_subtitle_cue', cueId: selection.cueId });
             setSelection(null);
           } else if (selection?.kind === 'audio' && selection.track && selection.clipId) {
-            e.preventDefault();
             void handleMediaEdit(selectedPlanId, {
               type: 'delete_audio_clip',
               track: selection.track,
@@ -698,30 +961,56 @@ export default function BatchUnifiedReviewWorkspace({
             setSelection(null);
           }
         }
-      } else if ((e.metaKey || e.ctrlKey) && e.key === 'z') {
-        e.preventDefault();
-        if (e.shiftKey) {
-          handleRedo();
-        } else {
-          handleUndo();
+      } else if (action.type === 'undo') {
+        handleUndo();
+      } else if (action.type === 'redo') {
+        handleRedo();
+      } else if (action.type === 'seek-frames') {
+        playhead.seek(Math.max(0, playhead.read() + action.deltaFrames / FPS));
+      } else if (action.type === 'split-at-playhead') {
+        if (selectedPlanId) {
+          const film = films.find((f) => f.planId === selectedPlanId);
+          if (selection?.kind === 'clip' && selection.clipId) {
+            const clip = film?.arrangement?.clips.find((c) => c.clipId === selection.clipId);
+            if (clip) {
+              const offsetUs = Math.round((playhead.read() - clip.timelineStartUs / 1e6) * 1e6);
+              if (offsetUs >= 500_000 && clip.sourceEndUs - clip.sourceStartUs - offsetUs >= 500_000) {
+                void handleMediaEdit(selectedPlanId, {
+                  type: 'split',
+                  clipId: clip.clipId,
+                  offsetUs,
+                });
+              }
+            }
+          } else if (selection?.kind === 'subtitle' && selection.cueId && film?.arrangement?.editable) {
+            const cue = film.arrangement.subtitleCues.find(c => c.id === selection.cueId);
+            const edit = cue ? subtitleSplitEdit(cue, Math.round(playhead.read() * 1e6)) : null;
+            if (edit) void handleMediaEdit(selectedPlanId, edit);
+          } else if (selection?.kind === 'audio' && selection.track && selection.clipId && film?.arrangement) {
+            const trackClips = reviewAudioClips(
+              film.arrangement,
+              selection.track,
+              film.arrangement.narration?.durationUs ?? film.durationSec * 1e6
+            );
+            const audioClip = trackClips.find((c) => c.id === selection.clipId);
+            const atUs = Math.round(playhead.read() * 1e6);
+            if (audioClip && atUs - audioClip.timelineStartUs >= 500_000 && audioClip.timelineEndUs - atUs >= 500_000) {
+              void handleMediaEdit(selectedPlanId, {
+                type: 'split_audio_clip',
+                track: selection.track,
+                clipId: audioClip.id,
+                atUs,
+              });
+            }
+          }
         }
-      } else if (e.key === 'ArrowLeft') {
-        e.preventDefault();
-        const step = e.shiftKey ? 10 / FPS : 1 / FPS;
-        playhead.seek(Math.max(0, playhead.read() - step));
-      } else if (e.key === 'ArrowRight') {
-        e.preventDefault();
-        const step = e.shiftKey ? 10 / FPS : 1 / FPS;
-        playhead.seek(playhead.read() + step);
-      } else if (e.key === 'Escape') {
-        setPreviewAsset(null);
-        setFocusedAssetId(null);
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [coverEditorOpen, sourceSession, selection, selectedPlanId, films, playhead, handleMediaEdit, handleUndo, handleRedo]);
+  }, [coverEditorOpen, sourceSession, selection, selectedPlanId, films, playhead, handleMediaEdit, handleUndo, handleRedo,
+    inspectorTab, matchDraft, shortcutsDialogOpen]);
 
   const approvedCount = films.filter((f) => f.approved).length;
 
@@ -796,6 +1085,7 @@ export default function BatchUnifiedReviewWorkspace({
               onSelectFocusedAsset={setFocusedAssetId}
               onPreviewAsset={previewPoolAsset}
               onAssetImported={loadAllArrangements}
+              recommendation={poolRecommendation}
             />
           )}
         </div>
@@ -820,6 +1110,8 @@ export default function BatchUnifiedReviewWorkspace({
             reviewBusy={reviewPending || phaseEBusy !== null}
             reviewError={reviewError}
             onRefreshPreview={async () => { if (previewFilm?.planId) await refreshFilmArrangement(previewFilm.planId); }}
+            comparison={previewComparison}
+            abPreview={abPreview}
           />
         </div>
 
@@ -841,7 +1133,30 @@ export default function BatchUnifiedReviewWorkspace({
               setCoverPreviewRequest(value => value + 1); setCoverEditorOpen(true);
             }}
             onCloseCoverEditor={() => setCoverEditorOpen(false)}
-            onTabChange={setInspectorTab}
+            onTabChange={handleInspectorTabChange}
+            matchLineIndex={matchLineIndex}
+            onMatchLineChange={(lineIndex) => {
+              if (matchDraft) {
+                auditionNonceRef.current += 1;
+                timelinePlaybackRef.current?.pause?.();
+                setSelectedPlanId(matchDraft.planId);
+                playhead.seek(matchDraft.savedPlayheadSec);
+                setSelection(matchDraft.savedSelection ? { ...matchDraft.savedSelection } : null);
+                setMatchDraft(null);
+              }
+              setMatchNotice(null);
+              setMatchLineIndex(lineIndex);
+            }}
+            matchDraft={matchDraft}
+            matchNotice={matchNotice}
+            matchBusy={matchBusy}
+            matchReturnTab={matchReturnTab}
+            onStartMatchAudition={startMatchAudition}
+            onSetMatchSide={setMatchSide}
+            onReplayMatchAudition={replayMatchAudition}
+            onCancelMatchAudition={() => cancelMatchAudition(true, '已取消试听：播放头与选区已恢复，未保存任何修改。')}
+            onAdoptMatchCandidate={adoptMatchCandidate}
+            onReturnFromMatch={returnFromMatch}
             poolAssets={poolAssets}
             onMediaEdit={handleMediaEdit}
             onRefreshFilm={async (planId) => {
@@ -858,10 +1173,9 @@ export default function BatchUnifiedReviewWorkspace({
             batchId={batchId}
             films={films}
             selectedPlanId={selectedPlanId}
-            onSelectFilm={(id) => setSelectedPlanId(id)}
+            onSelectFilm={handleTimelineSelectFilm}
             selection={selection}
-            onSelectTarget={target => target?.kind === 'gap' && target.gapId
-              ? selectGap(target.planId, target.gapId) : setSelection(target)}
+            onSelectTarget={handleTimelineSelectTarget}
             focusedAssetId={focusedAssetId}
             onSelectFocusedAsset={setFocusedAssetId}
             playhead={playhead}
@@ -889,19 +1203,46 @@ export default function BatchUnifiedReviewWorkspace({
             onRetryRender={onRetryRender}
             onMediaEdit={handleMediaEdit}
             onRefreshFilm={(planId) => refreshFilmArrangement(planId)}
-            onFillGap={openGapFill}
+            onFillGap={(planId, gapId, assetId) => {
+              if (matchDraft) {
+                auditionNonceRef.current += 1;
+                timelinePlaybackRef.current?.pause?.();
+                setMatchDraft(null);
+                setMatchNotice(null);
+              }
+              setMatchLineIndex(null);
+              openGapFill(planId, gapId, assetId);
+            }}
+            onOpenGuidanceMarker={openGuidanceMarker}
+            shortcutsDialogOpen={shortcutsDialogOpen}
+            onShortcutsDialogOpenChange={setShortcutsDialogOpen}
             onOpenSource={(planId, clipId) => {
               const view = arrangements[planId];
               const clip = view?.clips.find(item => item.clipId === clipId);
               const asset = clip && poolAssets.find(item => item.assetId === clip.assetId);
               if (!view || !asset) return;
+              if (matchDraft) {
+                auditionNonceRef.current += 1;
+                timelinePlaybackRef.current?.pause?.();
+                setMatchDraft(null);
+                setMatchNotice(null);
+              }
+              setMatchLineIndex(null);
               setSelectedPlanId(planId); setSelection({ planId, kind: 'clip', clipId });
               setGapFill(null);
               setPreviewAsset(null); setSourceSession({ view: structuredClone(view), clipId, asset });
             }}
             onOpenCoverEditor={(planId) => {
+              if (matchDraft) {
+                auditionNonceRef.current += 1;
+                timelinePlaybackRef.current?.pause?.();
+                setMatchDraft(null);
+                setMatchNotice(null);
+              }
+              setMatchLineIndex(null);
               setSelectedPlanId(planId);
               setInspectorTab('cover');
+              setMatchReturnTab('cover');
               setPreviewAsset(null); setSourceSession(null); playhead.seek(-10 / FPS);
               setCoverPreviewRequest(value => value + 1);
               setCoverEditorOpen(true);

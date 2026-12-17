@@ -3,7 +3,8 @@
 import type { BatchOutputClipEditView } from '@/lib/live-mixcut/output-arrangement';
 import type { BatchWorkspaceView } from '@/lib/live-mixcut/batch-workspace';
 
-export type InspectorTab = 'subtitle' | 'picture' | 'cover' | 'audio' | 'packaging';
+export type InspectorTab = 'subtitle' | 'picture' | 'cover' | 'audio' | 'packaging' | 'match';
+export type ReviewReturnInspectorTab = Exclude<InspectorTab, 'match'>;
 export type TimelineTool = 'select' | 'split';
 
 export interface UnifiedFilmState {
