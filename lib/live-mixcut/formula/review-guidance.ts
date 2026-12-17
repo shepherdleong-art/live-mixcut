@@ -1,0 +1,870 @@
+/**
+ * 06：配镜只读指导模型（纯计算，不读库、不调模型、不写库）。
+ *
+ * 把「逐句配镜记录 + 该版冻结排片 + 当前成片片段 + 当前素材池状态 + 已有自检/缺口」
+ * 投影成统一只读 `ReviewGuidance`，供素材池「智能推荐」、右侧「配镜核对」和时间轴
+ * 问题标记消费。推荐与建议不进入 reviewContext / issueSetHash / 审批门槛。
+ *
+ * 结论全部来自已有数据：
+ * - 候选 eligible / decision / reasonCode / rejectedReason 原样来自 02 的统一判断；
+ * - 选择理由原样来自逐句配镜记录的 reason（旧记录只有笼统原因时不编造「因为避重」）；
+ * - 未绑定的配镜记录（证据缺失/版本不匹配）只返回 unavailable，不拿最新 retry 冒充历史依据；
+ * - 004 的 cutDecisions 目前不存在，输入未提供时输出省略。
+ */
+import { createHash } from 'node:crypto';
+import { FINAL_EDIT_FPS } from '../../media-core/render-contract.ts';
+import { canonicalJson } from '../cover-contract.ts';
+import { verifyActualClip } from '../editorial/action-state-policy.ts';
+import { describeScheduleFormulaDeviations, scheduleClipSlotIds } from './deviations.ts';
+import type {
+  FormulaLineMatchCandidate, FormulaLineMatchDocument, FormulaLineMatchNeed, FormulaLineMatchStatus,
+} from './line-matching.ts';
+import type { FormulaShotGap } from './shot-gaps.ts';
+import type { FormulaSelection } from './selection.ts';
+import type { FormulaScheduleStageResult } from './schedule.ts';
+import type { BatchReviewIssue } from '../review-context.ts';
+
+const FRAME_US = 1_000_000 / FINAL_EDIT_FPS;
+
+export type ReviewGuidanceStatus = 'available' | 'unavailable';
+
+export type ReviewGuidanceUnavailableCode =
+  | 'schedule_missing'
+  | 'schedule_mismatch'
+  | 'selection_missing'
+  | 'match_missing'
+  | 'match_version_mismatch'
+  | 'match_scope_mismatch'
+  | 'match_data_invalid'
+  | 'read_failed';
+
+export interface ReviewGuidanceRevisionKey {
+  outputVersionId: string | null;
+  editRevision: number;
+  timelineStageId: string | null;
+  selectionStageId: string | null;
+  matchRevision: number | null;
+  matchFingerprint: string | null;
+}
+
+export interface ReviewGuidanceClipInput {
+  clipId: string;
+  segmentId: string;
+  formulaSourceId?: string;
+  assetId: string;
+  contentFingerprint: string;
+  sourceStartUs: number;
+  sourceEndUs: number;
+  timelineStartUs: number;
+  timelineEndUs: number;
+  locked?: boolean;
+  playbackRate?: number;
+}
+
+/** 当前素材状态；由读库入口把 view.poolAssets 与 FormulaMaterialView 合并成一份事实。 */
+export interface ReviewGuidanceAssetFact {
+  assetId: string;
+  displayName?: string | null;
+  contentFingerprint?: string | null;
+  inPool: boolean;
+  excluded: boolean;
+  disabled: boolean;
+  /** 来源副本当前可用（没有来源事实时按可用处理）。 */
+  available: boolean;
+  usableInUs: number | null;
+  usableOutUs: number | null;
+}
+
+export interface ReviewGuidanceAudioClipInput {
+  id: string;
+  kind: 'source' | 'narration';
+  linkedVideoClipId?: string;
+  timelineStartUs: number;
+  timelineEndUs: number;
+}
+
+export interface ReviewGuidanceAudioPlanInput {
+  clips: readonly ReviewGuidanceAudioClipInput[];
+}
+
+export interface ReviewGuidanceMatchInput {
+  document: FormulaLineMatchDocument;
+  revision: number;
+  inputFingerprint: string;
+  planId?: string;
+  requestId?: string;
+}
+
+export interface ReviewGuidanceScheduleInput {
+  timeline: FormulaScheduleStageResult['timeline'];
+  plan?: FormulaScheduleStageResult['plan'];
+  lineGaps?: FormulaScheduleStageResult['lineGaps'];
+}
+
+export type ReviewGuidanceMarkerKind =
+  | 'self_check' | 'gap' | 'action_conflict' | 'action_uncertain' | 'continuity_risk' | 'suggestion';
+
+/** red/yellow/gray 沿用自检原 tone；gap 沿用缺口占位；info/advice 永远不是阻断。 */
+export type ReviewGuidanceMarkerLevel = 'red' | 'yellow' | 'gray' | 'gap' | 'info' | 'advice';
+
+export interface ReviewGuidanceMarker {
+  id: string;
+  kind: ReviewGuidanceMarkerKind;
+  level: ReviewGuidanceMarkerLevel;
+  message: string;
+  bodyTimeUs?: number;
+  clipId?: string;
+  gapId?: string;
+  cueId?: string;
+  soundId?: string;
+  lineIndex?: number;
+  evidenceHash?: string;
+  source?: string;
+  code?: string;
+}
+
+/** 04 将来给出的共享建议/连续性证据；当前数据库没有该来源，未提供时完全不出现。 */
+export interface ReviewGuidanceAdvisory {
+  kind: 'action_conflict' | 'action_uncertain' | 'continuity_risk' | 'suggestion';
+  id?: string;
+  message: string;
+  bodyTimeUs?: number;
+  clipId?: string;
+  gapId?: string;
+  cueId?: string;
+  soundId?: string;
+  lineIndex?: number;
+  evidenceHash?: string;
+  source?: string;
+  level?: 'info' | 'advice';
+}
+
+export interface ReviewGuidanceInput {
+  planId: string;
+  outputVersionId: string | null;
+  editRevision: number;
+  timelineStageId: string | null;
+  selectionStageId?: string | null;
+  clips: readonly ReviewGuidanceClipInput[];
+  assets: readonly ReviewGuidanceAssetFact[];
+  audioPlan?: ReviewGuidanceAudioPlanInput | null;
+  shotGaps: readonly FormulaShotGap[];
+  originalShotGaps?: readonly FormulaShotGap[] | null;
+  issues: readonly BatchReviewIssue[];
+  subtitleCues?: readonly { id: string; startUs: number; endUs: number }[];
+  schedule?: ReviewGuidanceScheduleInput | null;
+  selection?: FormulaSelection | null;
+  match?: ReviewGuidanceMatchInput | null;
+  unavailable?: { code: ReviewGuidanceUnavailableCode; reason: string } | null;
+  advisories?: readonly ReviewGuidanceAdvisory[];
+  cutDecisions?: readonly unknown[];
+}
+
+export interface ReviewGuidanceBaselineClip {
+  clipId: string;
+  slotId: string | null;
+  kind: FormulaScheduleStageResult['timeline']['clips'][number]['kind'];
+  lineIndexes: number[];
+  assetId: string;
+  contentFingerprint: string;
+  logicalCode: string;
+  sourceInUs: number;
+  sourceOutUs: number;
+  timelineStartUs: number;
+  timelineEndUs: number;
+  editorialProof?: FormulaScheduleStageResult['timeline']['clips'][number]['editorialProof'];
+}
+
+export interface ReviewGuidanceBaselineSound {
+  soundId: string;
+  kind: 'source' | 'narration';
+  text: string;
+  logicalCode: string | null;
+  assetId: string | null;
+  sourceInUs: number;
+  sourceOutUs: number;
+  timelineStartUs: number;
+  timelineEndUs: number;
+  lineIndexes: number[];
+}
+
+export interface ReviewGuidanceCurrentClip {
+  clipId: string;
+  segmentId: string;
+  slotId: string | null;
+  assetId: string;
+  displayName: string;
+  formulaSourceId?: string;
+  sourceStartUs: number;
+  sourceEndUs: number;
+  timelineStartUs: number;
+  timelineEndUs: number;
+  playbackRate: number;
+  locked: boolean;
+  /** 该片段在原声/原声+配音口播里受保护（audioPlan 有 linkedVideoClipId 指向它）。 */
+  protectedSource: boolean;
+}
+
+export type ReviewGuidanceModification =
+  | {
+    kind: 'replaced'; slotId: string;
+    before: { originalCode: string; selectedCode: string; assetId: string | null; contentFingerprint: string | null };
+    after: { clipId: string; assetId: string; contentFingerprint: string; actualCodes: string[] };
+  }
+  | {
+    kind: 'trimmed'; slotId: string; originalCode: string;
+    before: { sourceInUs: number; sourceOutUs: number };
+    after: Array<{ sourceInUs: number; sourceOutUs: number }>;
+  }
+  | {
+    kind: 'split'; slotId: string;
+    before: Array<{ clipId: string; sourceInUs: number; sourceOutUs: number }>;
+    after: Array<{ clipId: string; sourceInUs: number; sourceOutUs: number }>;
+  }
+  | {
+    kind: 'inserted'; clipId: string; assetId: string; contentFingerprint: string; actualCodes: string[];
+    timelineStartUs: number; timelineEndUs: number;
+  }
+  | {
+    kind: 'gap_filled'; gapId: string | null; clipId: string; assetId: string; contentFingerprint: string;
+    timelineStartUs: number; timelineEndUs: number;
+  }
+  | { kind: 'deleted'; slotId: string; originalCode: string };
+
+export interface ReviewGuidanceChanges {
+  reordered: boolean;
+  originalOrder: string[];
+  actualOrder: string[];
+  counts: { replaced: number; trimmed: number; split: number; inserted: number; gapFilled: number; deleted: number };
+}
+
+export interface ReviewGuidanceCandidatePool {
+  inPool: boolean;
+  disabled: boolean;
+  excluded: boolean;
+  /** 当前仍在可用池（在池、未废片、未排除、来源可用）。 */
+  available: boolean;
+  usableInUs: number | null;
+  usableOutUs: number | null;
+}
+
+export interface ReviewGuidanceCandidate {
+  candidateId: string | null;
+  bindingId: string | null;
+  code: string;
+  assetId: string;
+  displayName: string;
+  sourceName: string;
+  contentFingerprint: string;
+  score: number;
+  takeInUs: number | null;
+  takeOutUs: number | null;
+  eligible: boolean;
+  decision: 'eligible' | 'rejected' | 'uncertain';
+  rejectedReason: string | null;
+  reasonCode: string | null;
+  matchedFactIds: string[];
+  factIds: string[];
+  selected: boolean;
+  pool: ReviewGuidanceCandidatePool;
+  applyable: boolean;
+  notApplyableReason: string | null;
+}
+
+export type ReviewGuidanceTargetKind =
+  | 'narration' | 'silent' | 'protected_source' | 'gap' | 'multiple_clips' | 'none' | 'unknown';
+
+export interface ReviewGuidanceLineTarget {
+  kind: ReviewGuidanceTargetKind;
+  applyable: boolean;
+  reason: string | null;
+  clipId: string | null;
+}
+
+export interface ReviewGuidanceLine {
+  lineIndex: number;
+  text: string;
+  paragraph: string;
+  need: FormulaLineMatchNeed;
+  matchStatus: FormulaLineMatchStatus;
+  match: {
+    status: FormulaLineMatchStatus;
+    code: string | null;
+    assetId: string | null;
+    assetDisplayName: string | null;
+    score: number | null;
+    takeInUs: number | null;
+    takeOutUs: number | null;
+    source: 'auto' | 'manual';
+    reason: string;
+    missing: string | null;
+    candidateId: string | null;
+    bindingId: string | null;
+  };
+  currentClips: ReviewGuidanceCurrentClip[];
+  baseline: { clips: ReviewGuidanceBaselineClip[]; sounds: ReviewGuidanceBaselineSound[] };
+  gaps: Array<{ gapId: string; status: FormulaShotGap['status']; missing: string | null; reason: string; timelineStartUs: number; timelineEndUs: number }>;
+  modifications: ReviewGuidanceModification[];
+  modified: boolean;
+  orderChanged: boolean;
+  target: ReviewGuidanceLineTarget;
+  candidates: ReviewGuidanceCandidate[];
+}
+
+export interface ReviewGuidance {
+  status: ReviewGuidanceStatus;
+  reason: string | null;
+  unavailableCode: ReviewGuidanceUnavailableCode | null;
+  planId: string;
+  outputVersionId: string | null;
+  editRevision: number;
+  revisionKey: ReviewGuidanceRevisionKey;
+  /** 无论可用与否都返回当前全部池素材的 assetId，供手动浏览/剪辑。 */
+  poolAssetIds: string[];
+  lines: ReviewGuidanceLine[];
+  markers: ReviewGuidanceMarker[];
+  changes?: ReviewGuidanceChanges;
+  /** 04 cutDecisions 存在时按原样透传；当前没有该来源时字段省略。 */
+  cutDecisions?: readonly unknown[];
+}
+
+const MARKER_KIND_ORDER: Record<ReviewGuidanceMarkerKind, number> = {
+  gap: 0, self_check: 1, action_conflict: 2, action_uncertain: 3, continuity_risk: 4, suggestion: 5,
+};
+
+function hashOf(value: unknown): string {
+  return `sha256:${createHash('sha256').update(canonicalJson(value)).digest('hex')}`;
+}
+
+function seconds(us: number): string {
+  return (us / 1_000_000).toFixed(3);
+}
+
+function frameAligned(us: number): boolean {
+  return Math.round(Math.round(us * FINAL_EDIT_FPS / 1_000_000) * 1_000_000 / FINAL_EDIT_FPS) === us;
+}
+
+function overlaps(startUs: number, endUs: number, window: { startUs: number; endUs: number }): boolean {
+  return startUs < window.endUs && endUs > window.startUs;
+}
+
+function decisionOf(candidate: FormulaLineMatchCandidate): 'eligible' | 'rejected' | 'uncertain' {
+  if (candidate.decision === 'eligible' || candidate.decision === 'rejected' || candidate.decision === 'uncertain') return candidate.decision;
+  return candidate.eligible ? 'eligible' : 'rejected';
+}
+
+function sortedUnique(values: readonly string[]): string[] {
+  return [...new Set(values.filter(Boolean))].sort((left, right) => left.localeCompare(right));
+}
+
+/**
+ * 构建只读指导模型。输入全部由调用方准备；本函数不读库、不写库、不调模型。
+ */
+export function buildReviewGuidance(input: ReviewGuidanceInput): ReviewGuidance {
+  const assetsById = new Map(input.assets.map(asset => [asset.assetId, asset]));
+  const displayNameOf = (assetId: string | null | undefined): string => {
+    if (!assetId) return '';
+    return assetsById.get(assetId)?.displayName?.trim() || assetId;
+  };
+  const poolAssetIds = input.assets.filter(asset => asset.inPool).map(asset => asset.assetId);
+  const audioPlan = input.audioPlan ?? null;
+  const audioClips = audioPlan?.clips ?? [];
+  const linkedSourceClipIds = new Set(audioClips.filter(clip => clip.kind === 'source' && clip.linkedVideoClipId)
+    .map(clip => clip.linkedVideoClipId!));
+
+  // ---- 可用性：证据缺失或版本不匹配时只返回 unavailable，不猜 ----
+  let unavailable: { code: ReviewGuidanceUnavailableCode; reason: string } | null = null;
+  if (input.unavailable) unavailable = input.unavailable;
+  else if (!input.schedule || !input.schedule.timeline) {
+    unavailable = { code: 'schedule_missing', reason: '这一版成片缺少冻结的排片依据，无法核对逐句配镜' };
+  } else if (!input.match) {
+    unavailable = { code: 'match_missing', reason: '这一版成片没有可绑定的逐句配镜记录，暂不提供推荐' };
+  } else if ((input.match.planId && input.match.planId !== input.planId) || !input.match.document?.lines) {
+    unavailable = { code: 'match_scope_mismatch', reason: '逐句配镜记录不属于这张成片计划，不能作为本版依据' };
+  }
+  const available = unavailable === null && input.schedule !== null && input.schedule !== undefined
+    && input.match !== null && input.match !== undefined;
+
+  const revisionKey: ReviewGuidanceRevisionKey = {
+    outputVersionId: input.outputVersionId,
+    editRevision: input.editRevision,
+    timelineStageId: input.timelineStageId,
+    selectionStageId: input.selectionStageId ?? null,
+    matchRevision: available ? input.match!.revision : null,
+    matchFingerprint: available ? (input.match!.inputFingerprint || input.match!.document.inputFingerprint || null) : null,
+  };
+
+  const base: ReviewGuidance = {
+    status: available ? 'available' : 'unavailable',
+    reason: available ? null : unavailable!.reason,
+    unavailableCode: available ? null : unavailable!.code,
+    planId: input.planId,
+    outputVersionId: input.outputVersionId,
+    editRevision: input.editRevision,
+    revisionKey,
+    poolAssetIds,
+    lines: [],
+    markers: [],
+    ...(input.cutDecisions && input.cutDecisions.length ? { cutDecisions: input.cutDecisions } : {}),
+  };
+  if (!available) return { ...base, markers: buildMarkers(input, null, new Map()) };
+
+  const schedule = input.schedule!;
+  const match = input.match!;
+  const selection = input.selection ?? null;
+  const timeline = schedule.timeline;
+  const scheduleClips = timeline.clips ?? [];
+  const scheduleSounds = timeline.sounds ?? [];
+  const clips = input.clips;
+
+  const slotIdByClipId = selection ? scheduleClipSlotIds(selection, schedule) : new Map<string, string>();
+  const selectionSlotIds = new Set((selection?.slots ?? []).map(slot => slot.slotId));
+  const slotById = new Map((selection?.slots ?? []).map(slot => [slot.slotId, slot]));
+  const normalizeSlotId = (clip: ReviewGuidanceClipInput): string | null => {
+    const mapped = slotIdByClipId.get(clip.clipId) ?? slotIdByClipId.get(clip.segmentId);
+    if (mapped) return mapped;
+    return selectionSlotIds.has(clip.segmentId) ? clip.segmentId : null;
+  };
+  const currentEntries = clips.map(clip => ({ clip, slotId: normalizeSlotId(clip) }));
+
+  // 时间轴级人工改动事实：沿用 describeScheduleFormulaDeviations 的现成结论。
+  let deviations: ReturnType<typeof describeScheduleFormulaDeviations> | null = null;
+  if (selection) {
+    try { deviations = describeScheduleFormulaDeviations(selection, schedule, clips); }
+    catch { deviations = null; }
+  }
+  const lineOfSlot = (slotId: string): number | null => {
+    const slot = slotById.get(slotId);
+    return slot && Number.isSafeInteger(slot.clipId) ? slot.clipId : null;
+  };
+
+  const originalGaps = input.originalShotGaps ?? input.shotGaps;
+  const currentClipById = new Map(currentEntries.map(entry => [entry.clip.clipId, entry]));
+
+  // 每句的排片基线 + 覆盖窗口（用于归因人工插入/补镜片段）。
+  interface LineLayout {
+    lineIndex: number;
+    baselineClips: ReviewGuidanceBaselineClip[];
+    baselineSounds: ReviewGuidanceBaselineSound[];
+    gaps: FormulaShotGap[];
+    windows: Array<{ startUs: number; endUs: number }>;
+    current: Array<{ clip: ReviewGuidanceClipInput; slotId: string | null }>;
+  }
+  const layouts = new Map<number, LineLayout>();
+  for (const line of match.document.lines) {
+    const lineIndex = line.lineIndex;
+    const baselineClips: ReviewGuidanceBaselineClip[] = scheduleClips
+      .filter(clip => (clip.lineIndexes ?? []).includes(lineIndex))
+      .map(clip => ({
+        clipId: clip.id, slotId: slotIdByClipId.get(clip.id) ?? null, kind: clip.kind,
+        lineIndexes: [...(clip.lineIndexes ?? [])], assetId: clip.assetId, contentFingerprint: clip.contentFingerprint,
+        logicalCode: clip.logicalCode, sourceInUs: clip.sourceInUs, sourceOutUs: clip.sourceOutUs,
+        timelineStartUs: clip.timelineStartUs, timelineEndUs: clip.timelineEndUs,
+        ...(clip.editorialProof ? { editorialProof: clip.editorialProof } : {}),
+      }));
+    const baselineSounds: ReviewGuidanceBaselineSound[] = scheduleSounds
+      .filter(sound => (sound.lineIndexes ?? []).includes(lineIndex))
+      .map(sound => ({
+        soundId: sound.id, kind: sound.kind, text: sound.text, logicalCode: sound.logicalCode, assetId: sound.assetId,
+        sourceInUs: sound.sourceInUs, sourceOutUs: sound.sourceOutUs,
+        timelineStartUs: sound.timelineStartUs, timelineEndUs: sound.timelineEndUs, lineIndexes: [...(sound.lineIndexes ?? [])],
+      }));
+    const gaps = input.shotGaps.filter(gap => gap.lineIndex === lineIndex);
+    const originalLineGaps = originalGaps.filter(gap => gap.lineIndex === lineIndex);
+    const windows: Array<{ startUs: number; endUs: number }> = [];
+    const addWindow = (startUs: number, endUs: number) => {
+      if (Number.isFinite(startUs) && Number.isFinite(endUs) && endUs > startUs) windows.push({ startUs, endUs });
+    };
+    for (const clip of baselineClips) addWindow(clip.timelineStartUs, clip.timelineEndUs);
+    for (const sound of baselineSounds) addWindow(sound.timelineStartUs, sound.timelineEndUs);
+    for (const gap of originalLineGaps) addWindow(gap.timelineStartUs, gap.timelineEndUs);
+    layouts.set(lineIndex, { lineIndex, baselineClips, baselineSounds, gaps, windows, current: [] });
+  }
+  // 先按槽位归因（换片/裁切/拆分仍属同句），未归因的插入/补镜片段再按时间窗口归因。
+  for (const entry of currentEntries) {
+    if (entry.slotId) {
+      const lineIndexes = new Set<number>();
+      for (const layout of layouts.values()) {
+        if (layout.baselineClips.some(clip => clip.slotId === entry.slotId)) lineIndexes.add(layout.lineIndex);
+      }
+      for (const lineIndex of lineIndexes) layouts.get(lineIndex)!.current.push(entry);
+      continue;
+    }
+    for (const layout of layouts.values()) {
+      if (layout.windows.some(window => overlaps(entry.clip.timelineStartUs, entry.clip.timelineEndUs, window))) {
+        layout.current.push(entry);
+      }
+    }
+  }
+
+  // 时间轴级改动汇总。
+  const changes: ReviewGuidanceChanges = {
+    reordered: deviations?.reordered ?? false,
+    originalOrder: deviations ? [...deviations.originalOrder] : [],
+    actualOrder: deviations ? [...deviations.actualOrder] : [],
+    counts: { replaced: 0, trimmed: 0, split: 0, inserted: 0, gapFilled: 0, deleted: 0 },
+  };
+  const lineModifications = new Map<number, ReviewGuidanceModification[]>();
+  const pushModification = (lineIndex: number | null, modification: ReviewGuidanceModification) => {
+    if (lineIndex === null) return;
+    const list = lineModifications.get(lineIndex) ?? [];
+    list.push(modification);
+    lineModifications.set(lineIndex, list);
+  };
+  if (deviations) {
+    for (const replaced of deviations.replacedClips) {
+      pushModification(lineOfSlot(replaced.slotId), {
+        kind: 'replaced', slotId: replaced.slotId,
+        before: { originalCode: replaced.originalCode, selectedCode: replaced.selectedCode,
+          assetId: replaced.selectedAssetId, contentFingerprint: replaced.selectedFingerprint },
+        after: { clipId: replaced.clipId, assetId: replaced.assetId, contentFingerprint: replaced.contentFingerprint, actualCodes: [...replaced.actualCodes] },
+      });
+    }
+    for (const trimmed of deviations.sourceRangeChanges) {
+      pushModification(lineOfSlot(trimmed.slotId), {
+        kind: 'trimmed', slotId: trimmed.slotId, originalCode: trimmed.originalCode,
+        before: { sourceInUs: trimmed.originalRange.sourceInUs, sourceOutUs: trimmed.originalRange.sourceOutUs },
+        after: trimmed.actualRanges.map(range => ({ sourceInUs: range.sourceInUs, sourceOutUs: range.sourceOutUs })),
+      });
+    }
+    for (const deleted of deviations.deletedSlots) {
+      pushModification(lineOfSlot(deleted.slotId), { kind: 'deleted', slotId: deleted.slotId, originalCode: deleted.originalCode });
+    }
+    for (const inserted of deviations.insertedClips) {
+      const entry = currentClipById.get(inserted.clipId);
+      const clip = entry?.clip;
+      if (!clip) continue;
+      const owners = [...layouts.values()].filter(layout => layout.current.some(item => item.clip.clipId === clip.clipId));
+      if (!owners.length) continue;
+      for (const owner of owners) {
+        const filledGap = originalGaps.find(gap => gap.lineIndex === owner.lineIndex
+          && Math.abs(gap.timelineStartUs - clip.timelineStartUs) <= FRAME_US
+          && Math.abs(gap.timelineEndUs - clip.timelineEndUs) <= FRAME_US);
+        if (filledGap) {
+          pushModification(owner.lineIndex, {
+            kind: 'gap_filled', gapId: filledGap.gapId, clipId: clip.clipId, assetId: clip.assetId,
+            contentFingerprint: clip.contentFingerprint, timelineStartUs: clip.timelineStartUs, timelineEndUs: clip.timelineEndUs,
+          });
+        } else {
+          pushModification(owner.lineIndex, {
+            kind: 'inserted', clipId: clip.clipId, assetId: clip.assetId, contentFingerprint: clip.contentFingerprint,
+            actualCodes: [...inserted.actualCodes], timelineStartUs: clip.timelineStartUs, timelineEndUs: clip.timelineEndUs,
+          });
+        }
+      }
+    }
+  }
+  // 拆分：同一基线槽位出现多个当前片段（describeSchedule 不含拆分项，按当前片段结构补事实）。
+  for (const layout of layouts.values()) {
+    const bySlot = new Map<string, ReviewGuidanceClipInput[]>();
+    for (const entry of layout.current) {
+      if (!entry.slotId) continue;
+      bySlot.set(entry.slotId, [...(bySlot.get(entry.slotId) ?? []), entry.clip]);
+    }
+    for (const [slotId, pieces] of bySlot) {
+      const baselinePieces = layout.baselineClips.filter(clip => clip.slotId === slotId);
+      if (pieces.length > 1 && baselinePieces.length === 1) {
+        pushModification(layout.lineIndex, {
+          kind: 'split', slotId,
+          before: baselinePieces.map(clip => ({ clipId: clip.clipId, sourceInUs: clip.sourceInUs, sourceOutUs: clip.sourceOutUs })),
+          after: pieces.slice().sort((left, right) => left.timelineStartUs - right.timelineStartUs)
+            .map(clip => ({ clipId: clip.clipId, sourceInUs: clip.sourceStartUs, sourceOutUs: clip.sourceEndUs })),
+        });
+      }
+    }
+  }
+
+  const lines: ReviewGuidanceLine[] = [];
+  for (const matchLine of match.document.lines) {
+    const layout = layouts.get(matchLine.lineIndex)!;
+    const currentClips: ReviewGuidanceCurrentClip[] = layout.current
+      .slice().sort((left, right) => left.clip.timelineStartUs - right.clip.timelineStartUs || left.clip.clipId.localeCompare(right.clip.clipId))
+      .map(({ clip, slotId }) => ({
+        clipId: clip.clipId, segmentId: clip.segmentId, slotId, assetId: clip.assetId,
+        displayName: displayNameOf(clip.assetId), ...(clip.formulaSourceId ? { formulaSourceId: clip.formulaSourceId } : {}),
+        sourceStartUs: clip.sourceStartUs, sourceEndUs: clip.sourceEndUs,
+        timelineStartUs: clip.timelineStartUs, timelineEndUs: clip.timelineEndUs,
+        playbackRate: clip.playbackRate ?? 1, locked: clip.locked === true,
+        protectedSource: linkedSourceClipIds.has(clip.clipId),
+      }));
+
+    const modifications = lineModifications.get(matchLine.lineIndex) ?? [];
+    const target = resolveTarget(currentClips, layout.gaps, audioPlan, audioClips);
+    const selectedCandidateId = matchLine.candidateId ?? null;
+    const candidates: ReviewGuidanceCandidate[] = matchLine.candidates.map(candidate => {
+      const asset = assetsById.get(candidate.assetId);
+      const pool: ReviewGuidanceCandidatePool = {
+        inPool: asset?.inPool === true,
+        disabled: asset?.disabled === true,
+        excluded: asset?.excluded === true,
+        available: Boolean(asset && asset.inPool && !asset.excluded && !asset.disabled && asset.available),
+        usableInUs: asset?.usableInUs ?? null,
+        usableOutUs: asset?.usableOutUs ?? null,
+      };
+      const decision = decisionOf(candidate);
+      const selected = selectedCandidateId !== null && (candidate.candidateId ?? null) !== null
+        ? candidate.candidateId === selectedCandidateId
+        : matchLine.assetId === candidate.assetId && matchLine.code === candidate.code;
+      const verdict = resolveApply({
+        document: match.document, line: matchLine, candidate, decision, pool, asset, target,
+        targetClip: currentClips.length === 1 ? currentClips[0]! : null,
+      });
+      return {
+        candidateId: candidate.candidateId ?? null,
+        bindingId: candidate.bindingId ?? null,
+        code: candidate.code, assetId: candidate.assetId, displayName: displayNameOf(candidate.assetId) || candidate.sourceName || candidate.assetId,
+        sourceName: candidate.sourceName, contentFingerprint: candidate.contentFingerprint, score: candidate.score,
+        takeInUs: candidate.takeInUs, takeOutUs: candidate.takeOutUs,
+        eligible: candidate.eligible === true, decision,
+        rejectedReason: candidate.rejectedReason ?? null, reasonCode: candidate.reasonCode ?? null,
+        matchedFactIds: [...(candidate.matchedFactIds ?? [])], factIds: [...(candidate.factIds ?? [])],
+        selected, pool, applyable: verdict.applyable, notApplyableReason: verdict.reason,
+      };
+    });
+
+    lines.push({
+      lineIndex: matchLine.lineIndex, text: matchLine.text, paragraph: matchLine.paragraph, need: matchLine.need,
+      matchStatus: matchLine.status,
+      match: {
+        status: matchLine.status, code: matchLine.code, assetId: matchLine.assetId,
+        assetDisplayName: matchLine.assetId ? displayNameOf(matchLine.assetId) : null,
+        score: matchLine.score, takeInUs: matchLine.takeInUs, takeOutUs: matchLine.takeOutUs,
+        source: matchLine.source, reason: matchLine.reason, missing: matchLine.missing,
+        candidateId: matchLine.candidateId ?? null, bindingId: matchLine.bindingId ?? null,
+      },
+      currentClips,
+      baseline: { clips: layout.baselineClips, sounds: layout.baselineSounds },
+      gaps: layout.gaps.map(gap => ({ gapId: gap.gapId, status: gap.status, missing: gap.missing, reason: gap.reason,
+        timelineStartUs: gap.timelineStartUs, timelineEndUs: gap.timelineEndUs })),
+      modifications, modified: modifications.length > 0,
+      orderChanged: changes.reordered, target, candidates,
+    });
+  }
+  lines.sort((left, right) => left.lineIndex - right.lineIndex);
+
+  changes.counts = {
+    replaced: lines.reduce((sum, line) => sum + line.modifications.filter(item => item.kind === 'replaced').length, 0),
+    trimmed: lines.reduce((sum, line) => sum + line.modifications.filter(item => item.kind === 'trimmed').length, 0),
+    split: lines.reduce((sum, line) => sum + line.modifications.filter(item => item.kind === 'split').length, 0),
+    inserted: lines.reduce((sum, line) => sum + line.modifications.filter(item => item.kind === 'inserted').length, 0),
+    gapFilled: lines.reduce((sum, line) => sum + line.modifications.filter(item => item.kind === 'gap_filled').length, 0),
+    deleted: lines.reduce((sum, line) => sum + line.modifications.filter(item => item.kind === 'deleted').length, 0),
+  };
+
+  const anchors = new Map<number, { bodyTimeUs?: number; clipId?: string; gapId?: string }>();
+  for (const line of lines) {
+    if (line.currentClips[0]) anchors.set(line.lineIndex, { bodyTimeUs: line.currentClips[0].timelineStartUs, clipId: line.currentClips[0].clipId });
+    else if (line.gaps[0]) anchors.set(line.lineIndex, { bodyTimeUs: line.gaps[0].timelineStartUs, gapId: line.gaps[0].gapId });
+    else if (line.baseline.clips[0]) anchors.set(line.lineIndex, { bodyTimeUs: line.baseline.clips[0].timelineStartUs });
+    else if (line.baseline.sounds[0]) anchors.set(line.lineIndex, { bodyTimeUs: line.baseline.sounds[0].timelineStartUs });
+  }
+  return { ...base, lines, changes, markers: buildMarkers(input, match, anchors) };
+}
+
+function resolveTarget(
+  currentClips: readonly ReviewGuidanceCurrentClip[],
+  gaps: readonly FormulaShotGap[],
+  audioPlan: ReviewGuidanceAudioPlanInput | null,
+  audioClips: readonly ReviewGuidanceAudioClipInput[],
+): ReviewGuidanceLineTarget {
+  if (currentClips.length === 0) {
+    return gaps.length
+      ? { kind: 'gap', applyable: false, reason: '本句当前是缺口，请先补镜，不适用等长一键换片', clipId: null }
+      : { kind: 'none', applyable: false, reason: '本句当前没有画面片段，不适用等长一键换片', clipId: null };
+  }
+  if (currentClips.length > 1) {
+    return { kind: 'multiple_clips', applyable: false, reason: '本句画面由多个片段承载（拆分/补镜叠加），不开放整句等长一键换片', clipId: null };
+  }
+  const clip = currentClips[0]!;
+  if (clip.protectedSource || audioClips.some(sound => sound.kind === 'source' && sound.linkedVideoClipId === clip.clipId)) {
+    return { kind: 'protected_source', applyable: false, clipId: clip.clipId,
+      reason: '目标片段保留受保护原声（原声/原声+配音口播），不开放一键自动采用，请人工试听核对后替换' };
+  }
+  if (!audioPlan) {
+    return { kind: 'unknown', applyable: false, reason: '缺少当前声音计划，无法确认是否为受保护的配音/静音目标', clipId: clip.clipId };
+  }
+  const hasNarration = audioClips.some(sound => sound.kind === 'narration'
+    && sound.timelineStartUs < clip.timelineEndUs && sound.timelineEndUs > clip.timelineStartUs);
+  if ((clip.playbackRate ?? 1) !== 1) {
+    return { kind: hasNarration ? 'narration' : 'silent', applyable: false, clipId: clip.clipId,
+      reason: `目标片段已变速（${clip.playbackRate}×），不开放等长一键换片` };
+  }
+  return { kind: hasNarration ? 'narration' : 'silent', applyable: true, reason: null, clipId: clip.clipId };
+}
+
+function resolveApply(input: {
+  document: FormulaLineMatchDocument;
+  line: FormulaLineMatchDocument['lines'][number];
+  candidate: FormulaLineMatchCandidate;
+  decision: 'eligible' | 'rejected' | 'uncertain';
+  pool: ReviewGuidanceCandidatePool;
+  asset: ReviewGuidanceAssetFact | undefined;
+  target: ReviewGuidanceLineTarget;
+  targetClip: ReviewGuidanceCurrentClip | null;
+}): { applyable: boolean; reason: string | null } {
+  const refuse = (reason: string) => ({ applyable: false, reason });
+  const { candidate, decision, pool, asset, target, targetClip, document } = input;
+  // 旧版 /1 记录只有编号核验，没有动作/状态证据结论：不推定为已验证，不开放一键自动采用。
+  if (document.structureVersion !== 'formula-line-matching/2') {
+    return refuse('旧版配镜记录只有编号核验，未包含动作/状态证据结论，请人工核对后采用');
+  }
+  if (!target.applyable) return refuse(target.reason ?? '当前目标片段不开放一键换片');
+  if (!targetClip) return refuse('本句没有唯一的目标片段，不开放等长一键换片');
+  if (decision !== 'eligible' || candidate.eligible !== true) {
+    return refuse(candidate.rejectedReason ?? (decision === 'uncertain' ? '本句候选证据不确定，需人工核对' : '候选未通过本句核验'));
+  }
+  if (!candidate.policy || candidate.policy.version !== 'take-policy/1') {
+    return refuse('候选缺少有效的取段证明策略，不开放一键自动采用');
+  }
+  if (!pool.inPool) return refuse('该素材已不在当前素材池');
+  if (pool.disabled) return refuse('该素材在本批次已标为废片');
+  if (pool.excluded) return refuse('该素材已排除出本批次可用池');
+  if (pool.available !== true) return refuse('该素材当前来源不可用');
+  if (asset?.contentFingerprint && candidate.contentFingerprint && asset.contentFingerprint !== candidate.contentFingerprint) {
+    return refuse('该素材内容已变化，与配镜时的原片不一致');
+  }
+  const { takeInUs, takeOutUs } = candidate;
+  if (takeInUs === null || takeOutUs === null || takeOutUs <= takeInUs) return refuse('候选没有可用的建议取段');
+  if (!frameAligned(takeInUs) || !frameAligned(takeOutUs)) {
+    return refuse(`建议取段 ${seconds(takeInUs)}–${seconds(takeOutUs)} 秒不在 ${FINAL_EDIT_FPS}fps 帧边界上，不能直接替换`);
+  }
+  const targetLengthUs = targetClip.sourceEndUs - targetClip.sourceStartUs;
+  const candidateLengthUs = takeOutUs - takeInUs;
+  if (candidateLengthUs !== targetLengthUs) {
+    return refuse(`建议取段 ${seconds(takeInUs)}–${seconds(takeOutUs)} 秒（${seconds(candidateLengthUs)} 秒）与目标片段 ${seconds(targetLengthUs)} 秒不等长，不能等长替换`);
+  }
+  if (pool.usableInUs !== null && pool.usableOutUs !== null) {
+    if (takeInUs < pool.usableInUs || takeOutUs > pool.usableOutUs) {
+      return refuse(`建议取段已超出该素材当前有效片段 ${seconds(pool.usableInUs)}–${seconds(pool.usableOutUs)} 秒`);
+    }
+  } else {
+    return refuse('该素材当前没有可用的有效片段，不能替换');
+  }
+  // 直接复用 02 的最终实际区间复验，不在这里另写语义规则。
+  const verification = verifyActualClip(candidate.policy, { inUs: takeInUs, outUs: takeOutUs }, 'primary');
+  if (!verification.ok) {
+    return refuse(`建议取段未通过最终区间复验：${verification.violations.map(item => item.message).join('；')}`);
+  }
+  return { applyable: true, reason: null };
+}
+
+const ADVISORY_KINDS = new Set<ReviewGuidanceAdvisory['kind']>(['action_conflict', 'action_uncertain', 'continuity_risk', 'suggestion']);
+const SEMANTIC_CONFLICT_CODES = new Set(['direction_conflict', 'state_conflict', 'location_conflict', 'subject_conflict']);
+
+function buildMarkers(input: ReviewGuidanceInput, boundMatch: ReviewGuidanceMatchInput | null,
+  anchors: ReadonlyMap<number, { bodyTimeUs?: number; clipId?: string; gapId?: string }>): ReviewGuidanceMarker[] {
+  const markers: ReviewGuidanceMarker[] = [];
+  const clipsById = new Map(input.clips.map(clip => [clip.clipId, clip]));
+  const cuesById = new Map((input.subtitleCues ?? []).map(cue => [cue.id, cue]));
+  const soundsById = new Map((input.audioPlan?.clips ?? []).map(sound => [sound.id, sound]));
+  const resolveTime = (issue: BatchReviewIssue): number | undefined => {
+    if (typeof issue.bodyTimeUs === 'number' && Number.isFinite(issue.bodyTimeUs)) return issue.bodyTimeUs;
+    if (issue.clipId) {
+      const clip = clipsById.get(issue.clipId);
+      if (clip) return clip.timelineStartUs;
+    }
+    if (issue.cueId) {
+      const cue = cuesById.get(issue.cueId);
+      if (cue) return cue.startUs;
+    }
+    if (issue.soundId) {
+      const sound = soundsById.get(issue.soundId);
+      if (sound) return sound.timelineStartUs;
+    }
+    return undefined;
+  };
+
+  // 自检：只引用已有 reviewContext issues 的原字段与位置，绝不重新判定或改写 issues。
+  for (const issue of input.issues) {
+    if (issue.kind !== 'self_check') continue;
+    const level: ReviewGuidanceMarkerLevel = issue.tone === 'red' ? 'red' : issue.tone === 'gray' ? 'gray' : 'yellow';
+    const fingerprint = issue.evidenceHash ?? hashOf({ code: issue.code ?? null, message: issue.message,
+      bodyTimeUs: issue.bodyTimeUs ?? null, clipId: issue.clipId ?? null, cueId: issue.cueId ?? null, soundId: issue.soundId ?? null });
+    const bodyTimeUs = resolveTime(issue);
+    markers.push({
+      id: `self_check:${issue.code ?? 'issue'}:${fingerprint.replace(/^sha256:/, '').slice(0, 16)}`,
+      kind: 'self_check', level, message: issue.message,
+      ...(bodyTimeUs !== undefined ? { bodyTimeUs } : {}),
+      ...(issue.clipId ? { clipId: issue.clipId } : {}),
+      ...(issue.cueId ? { cueId: issue.cueId } : {}),
+      ...(issue.soundId ? { soundId: issue.soundId } : {}),
+      ...(issue.lineIndex !== undefined ? { lineIndex: issue.lineIndex } : {}),
+      ...(issue.evidenceHash ? { evidenceHash: issue.evidenceHash } : {}),
+      ...(issue.code ? { code: issue.code } : {}),
+      source: 'reviewContext',
+    });
+  }
+
+  // 缺口：直接来自 shotGaps（已成片占位），不新造缺口。
+  for (const gap of input.shotGaps) {
+    markers.push({
+      id: `gap:${gap.gapId}`, kind: 'gap', level: 'gap',
+      message: gap.missing ? `第 ${gap.lineIndex + 1} 句缺画面：${gap.missing}` : `第 ${gap.lineIndex + 1} 句待补镜：${gap.reason || gap.text}`,
+      bodyTimeUs: gap.timelineStartUs, gapId: gap.gapId, lineIndex: gap.lineIndex, source: 'shotGaps',
+    });
+  }
+
+  // 02 统一判断带来的动作/状态冲突或不确定：只在逐句记录已给出原因时出现，仅 info，不阻断。
+  if (boundMatch) {
+    for (const line of boundMatch.document.lines) {
+      if (line.status === 'matched') continue;
+      const anchor = anchors.get(line.lineIndex) ?? {};
+      const conflicts = line.candidates.filter(candidate => candidate.decision === 'rejected'
+        && candidate.reasonCode && SEMANTIC_CONFLICT_CODES.has(candidate.reasonCode));
+      if (conflicts.length) {
+        const reasons = [...new Set(conflicts.map(candidate => candidate.rejectedReason).filter((value): value is string => Boolean(value)))];
+        markers.push({
+          id: `action_conflict:line:${line.lineIndex}`, kind: 'action_conflict', level: 'info',
+          message: `第 ${line.lineIndex + 1} 句已有候选因动作/状态/位置冲突被淘汰：${reasons.join('；') || '见候选落选原因'}`,
+          lineIndex: line.lineIndex, ...anchor,
+          evidenceHash: hashOf(conflicts.map(candidate => ({ candidateId: candidate.candidateId ?? null, assetId: candidate.assetId,
+            decision: candidate.decision ?? null, reasonCode: candidate.reasonCode ?? null, rejectedReason: candidate.rejectedReason ?? null }))),
+          source: 'line_matching',
+        });
+      }
+      const uncertain = line.candidates.filter(candidate => candidate.decision === 'uncertain');
+      if (uncertain.length) {
+        const reasons = [...new Set(uncertain.map(candidate => candidate.rejectedReason).filter((value): value is string => Boolean(value)))];
+        markers.push({
+          id: `action_uncertain:line:${line.lineIndex}`, kind: 'action_uncertain', level: 'info',
+          message: `第 ${line.lineIndex + 1} 句候选证据不确定：${reasons.join('；') || '证据不足'}`,
+          lineIndex: line.lineIndex, ...anchor,
+          evidenceHash: hashOf(uncertain.map(candidate => ({ candidateId: candidate.candidateId ?? null, assetId: candidate.assetId,
+            decision: candidate.decision ?? null, reasonCode: candidate.reasonCode ?? null, rejectedReason: candidate.rejectedReason ?? null }))),
+          source: 'line_matching',
+        });
+      }
+    }
+  }
+
+  // 仅来自 04/共享建议输入（当前没有就完全省略 continuity_risk / suggestion）。
+  for (const [index, advisory] of (input.advisories ?? []).entries()) {
+    if (!advisory || !ADVISORY_KINDS.has(advisory.kind) || typeof advisory.message !== 'string' || !advisory.message.trim()) continue;
+    const id = advisory.id ?? `${advisory.kind}:${advisory.lineIndex ?? ''}:${advisory.bodyTimeUs ?? ''}:${(advisory.evidenceHash ?? hashOf(advisory.message)).replace(/^sha256:/, '').slice(0, 16)}:${index}`;
+    markers.push({
+      id, kind: advisory.kind, level: advisory.level ?? (advisory.kind === 'suggestion' ? 'advice' : 'info'),
+      message: advisory.message,
+      ...(advisory.bodyTimeUs !== undefined ? { bodyTimeUs: advisory.bodyTimeUs } : {}),
+      ...(advisory.clipId ? { clipId: advisory.clipId } : {}),
+      ...(advisory.gapId ? { gapId: advisory.gapId } : {}),
+      ...(advisory.cueId ? { cueId: advisory.cueId } : {}),
+      ...(advisory.soundId ? { soundId: advisory.soundId } : {}),
+      ...(advisory.lineIndex !== undefined ? { lineIndex: advisory.lineIndex } : {}),
+      ...(advisory.evidenceHash ? { evidenceHash: advisory.evidenceHash } : {}),
+      source: advisory.source ?? 'advisory',
+    });
+  }
+
+  // 稳定排序 + 稳定去重 id（相同 id 保留首次出现，追加 #n 保证 DOM key 唯一）。
+  markers.sort((left, right) => {
+    const leftTime = left.bodyTimeUs ?? Number.POSITIVE_INFINITY;
+    const rightTime = right.bodyTimeUs ?? Number.POSITIVE_INFINITY;
+    return leftTime - rightTime || MARKER_KIND_ORDER[left.kind] - MARKER_KIND_ORDER[right.kind] || left.id.localeCompare(right.id);
+  });
+  const seen = new Map<string, number>();
+  return markers.map(marker => {
+    const count = seen.get(marker.id) ?? 0;
+    seen.set(marker.id, count + 1);
+    return count === 0 ? marker : { ...marker, id: `${marker.id}#${count + 1}` };
+  });
+}
