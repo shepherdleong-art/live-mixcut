@@ -1,4 +1,5 @@
 Status: needs-triage
+Execution: claimed
 要先做完：01
 
 # 让动作、位置和结果状态决定候选资格
