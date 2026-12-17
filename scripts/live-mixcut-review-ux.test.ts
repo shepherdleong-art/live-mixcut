@@ -502,7 +502,7 @@ const freshArrangement = arrangementOf(freshGuidance);
   assert.equal(shortcut({ key: 'a', code: 'KeyA', ctrlKey: true }), null);
   assert.equal(shortcut({ key: 'v', code: 'KeyV', ctrlKey: true }), null);
   assert.equal(shortcut({ key: 'ArrowLeft', code: 'ArrowLeft', altKey: true }), null);
-  // 焦点守卫：输入框/文本域/下拉/可编辑内容/分区手柄/对话框/封面编辑/原片监看/配镜面板/A-B 预演。
+  // 焦点守卫：输入框/文本域/下拉/可编辑内容/分区手柄/对话框/封面编辑/原片监看仍全部阻断。
   const guardedKeys = [
     { key: ' ', code: 'Space' }, { key: 'v' }, { key: 'b' }, { key: 'n' }, { key: 'Delete' },
     { key: 'z', ctrlKey: true }, { key: 'ArrowLeft' }, { key: 'ArrowRight', shiftKey: true },
@@ -510,13 +510,35 @@ const freshArrangement = arrangementOf(freshGuidance);
   const guards = [
     { tagName: 'INPUT' }, { tagName: 'input' }, { tagName: 'TEXTAREA' }, { tagName: 'SELECT' }, { isContentEditable: true },
     { inSeparator: true }, { inDialog: true }, { coverEditorOpen: true }, { sourceSessionOpen: true }, { shortcutsDialogOpen: true },
-    { matchPanelOpen: true }, { matchPreviewOpen: true },
   ];
   for (const guard of guards) {
     for (const key of guardedKeys) {
       assert.equal(resolveReviewShortcut({ ...key, ...guard }), null, `guard ${JSON.stringify(guard)} must block ${JSON.stringify(key)}`);
     }
   }
+  // 配镜核对页（matchPanelOpen）不再一刀切屏蔽底层快捷键：空格/V/B/N/Delete/撤销/重做/逐帧都仍生效；
+  // 面板里的输入控件仍由 tagName/可编辑守卫挡住，不会误触输入。
+  assert.deepEqual(shortcut({ matchPanelOpen: true }), { type: 'toggle-play' });
+  assert.deepEqual(shortcut({ matchPanelOpen: true, key: 'V' }), { type: 'tool', tool: 'select' });
+  assert.deepEqual(shortcut({ matchPanelOpen: true, key: 'B' }), { type: 'tool', tool: 'split' });
+  assert.deepEqual(shortcut({ matchPanelOpen: true, key: 'N' }), { type: 'toggle-snap' });
+  assert.deepEqual(shortcut({ matchPanelOpen: true, key: 'Delete' }), { type: 'delete-selection' });
+  assert.deepEqual(shortcut({ matchPanelOpen: true, key: 'z', ctrlKey: true }), { type: 'undo' });
+  assert.deepEqual(shortcut({ matchPanelOpen: true, key: 'z', ctrlKey: true, shiftKey: true }), { type: 'redo' });
+  assert.deepEqual(shortcut({ matchPanelOpen: true, key: 'ArrowLeft', code: 'ArrowLeft' }), { type: 'seek-frames', deltaFrames: -1 });
+  assert.equal(resolveReviewShortcut({ ...base, matchPanelOpen: true, tagName: 'INPUT' }), null, '配镜核对页输入框仍不触发热键');
+  assert.equal(resolveReviewShortcut({ ...base, matchPanelOpen: true, isContentEditable: true }), null);
+  // A/B 临时预演：保留 Space 播放/暂停与逐帧/Escape 试听导航；会改时间轴/工具/选中内容的键一律不生效。
+  assert.deepEqual(shortcut({ matchPreviewOpen: true }), { type: 'toggle-play' }, 'A/B 预演打开时 Space 仍播放/暂停');
+  assert.deepEqual(shortcut({ matchPreviewOpen: true, key: 'ArrowLeft', code: 'ArrowLeft' }), { type: 'seek-frames', deltaFrames: -1 });
+  assert.deepEqual(shortcut({ matchPreviewOpen: true, key: 'ArrowRight', code: 'ArrowRight', shiftKey: true }), { type: 'seek-frames', deltaFrames: 10 });
+  assert.deepEqual(shortcut({ matchPreviewOpen: true, key: 'Escape', code: 'Escape' }), { type: 'escape' });
+  for (const key of [{ key: 'v' }, { key: 'b' }, { key: 'n' }, { key: 'Delete' }, { key: 'z', ctrlKey: true },
+    { key: 'B', ctrlKey: true }, { key: 'z', ctrlKey: true, shiftKey: true }]) {
+    assert.equal(resolveReviewShortcut({ ...base, code: undefined, ...key, matchPreviewOpen: true }), null,
+      `A/B 预演不得触发会改时间轴/工具的键 ${JSON.stringify(key)}`);
+  }
+  assert.equal(resolveReviewShortcut({ ...base, matchPreviewOpen: true, tagName: 'INPUT' }), null);
   assert.equal(resolveReviewShortcut({ ...base, defaultPrevented: true }), null);
   assert.equal(resolveReviewShortcut({ ...base, isComposing: true }), null);
   // 普通按钮上的空格仍沿用原空格播放行为；输入框中的空格才由浏览器输入。

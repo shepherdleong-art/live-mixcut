@@ -669,21 +669,28 @@ export type ReviewShortcutAction =
   | { type: 'escape' };
 
 /**
- * 底层剪辑快捷键守卫：文本输入/内容可编辑、封面编辑、原片监看、弹窗、配镜核对/A-B 预演、
- * 分区手柄焦点下全部返回 null，不 preventDefault，也不引入 A/B/C 布局切换键。
+ * 底层剪辑快捷键守卫：文本输入/内容可编辑、封面编辑、原片监看、弹窗、分区手柄下返回 null。
+ * 配镜核对页继续沿用时间轴快捷键；A/B 临时预演只保留试听所需的播放/逐帧/Escape，
+ * 阻断会改时间轴或工具状态的键（V/B/N/Delete/撤销重做等），但保留 Space 播放/暂停。
  */
 export function resolveReviewShortcut(input: ReviewShortcutInput): ReviewShortcutAction | null {
   if (input.defaultPrevented || input.isComposing) return null;
   if (input.coverEditorOpen || input.sourceSessionOpen || input.shortcutsDialogOpen || input.inDialog || input.inSeparator) return null;
-  if (input.matchPanelOpen || input.matchPreviewOpen) return null;
   const tag = (input.tagName ?? '').toUpperCase();
   if (input.isContentEditable || tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return null;
 
+  const previewOnly = Boolean(input.matchPreviewOpen);
   const key = input.key;
   const lower = key.length === 1 ? key.toLowerCase() : key;
   const ctrl = Boolean(input.ctrlKey || input.metaKey);
   if ((key === ' ' || key === 'Spacebar' || input.code === 'Space') && !input.altKey) return { type: 'toggle-play' };
   if (key === 'Escape') return { type: 'escape' };
+  if (previewOnly) {
+    // A/B 预演是临时播放层：只放行逐帧查看候选，不改工具/快照/选中内容。
+    if (key === 'ArrowLeft') return input.altKey ? null : { type: 'seek-frames', deltaFrames: input.shiftKey ? -10 : -1 };
+    if (key === 'ArrowRight') return input.altKey ? null : { type: 'seek-frames', deltaFrames: input.shiftKey ? 10 : 1 };
+    return null;
+  }
   if (key === 'Delete' || key === 'Backspace') return { type: 'delete-selection' };
   if (key === 'ArrowLeft') return input.altKey ? null : { type: 'seek-frames', deltaFrames: input.shiftKey ? -10 : -1 };
   if (key === 'ArrowRight') return input.altKey ? null : { type: 'seek-frames', deltaFrames: input.shiftKey ? 10 : 1 };
