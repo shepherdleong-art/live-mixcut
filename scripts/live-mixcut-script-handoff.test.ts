@@ -322,7 +322,7 @@ try {
     '淘宝写文案的素材清单不包含只标小红书的素材');
 
   const frozenView = readViralWriteOverview(db, 'p', batch).run!;
-  assert.equal(frozenView.frozen?.materialSnapshotVersion, 'viral-material-snapshot/1');
+  assert.equal(frozenView.frozen?.materialSnapshotVersion, 'viral-material-snapshot/2');
   assert.equal(frozenView.frozen?.materialSnapshotCount, 6);
   const frozenRow = db.prepare('SELECT frozenJson FROM live_mixcut_viral_write_runs WHERE id=?')
     .get(write.run!.id) as { frozenJson: string };
@@ -331,7 +331,7 @@ try {
     materialSnapshot: { structureVersion: string; items: Array<{ logicalCode: string; folders: string[] }>;
       speechReferences: Array<{ assetId: string; logicalCode: string; source: string; text: string }> };
   };
-  assert.equal(frozen.structureVersion, 'viral-write-frozen/2');
+  assert.equal(frozen.structureVersion, 'viral-write-frozen/3');
   assert.deepEqual(frozen.materialSnapshot.items.find(item => item.logicalCode === 'P1')?.folders, ['selling_process']);
   assert.deepEqual(frozen.materialSnapshot.speechReferences.map(item => [item.logicalCode, item.source])
     .sort(), [['M1', 'source_speech'], ['VO2', 'planned_line']]);
