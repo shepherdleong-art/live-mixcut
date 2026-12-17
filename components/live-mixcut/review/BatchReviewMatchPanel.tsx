@@ -7,6 +7,8 @@ import {
   matchDraftCandidateKey, resolveMatchAdoption, type MatchDraft, type MatchSide,
 } from './review-ui-state';
 
+// audio 沿用既有检查成片右侧页签「配音BGM」的旧产品名（见 BatchReviewInspectorDock 与既有 Playwright 入口），
+// 不因 GLOSSARY 的用语建议（避免 BGM）单改这一处造成同一按钮两个名字、破坏既有用户可见一致性与验收脚本。
 const TAB_LABEL: Record<ReviewReturnInspectorTab, string> = {
   packaging: '包装', subtitle: '字幕', picture: '画面', cover: '封面', audio: '配音BGM',
 };
