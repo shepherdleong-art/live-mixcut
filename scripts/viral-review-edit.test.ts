@@ -96,11 +96,26 @@ function makeCopywriterModel(draftText?: () => string) {
       if (kind === 'template_analysis') {
         return { 说话感觉: '像朋友聊天', 开头词: ['你家'], 句长: '短句', 钩子套路: '先问一句', 结尾方式: '给理由', 禁用词: ['绝了'] };
       }
+      const withPlan = (reply: unknown): unknown => {
+        if (payload.planVersion !== 'copy-plan/1' || !reply || typeof reply !== 'object') return reply;
+        const body = reply as { segments?: Array<Record<string, unknown>>; buyerQuestion?: unknown; ending?: unknown };
+        if (!Array.isArray(body.segments) || !body.segments.length) return reply;
+        const question = payload.buyerQuestion as { id?: string; text?: string } | undefined;
+        const evidenceCount = Array.isArray(payload.evidenceRefs) ? payload.evidenceRefs.length : 0;
+        const allEvidenceRefs = Array.from({ length: evidenceCount }, (_, index) => index + 1);
+        return {
+          ...body,
+          buyerQuestion: body.buyerQuestion ?? { id: question?.id ?? '', text: question?.text ?? '' },
+          ending: body.ending ?? { type: 'cta', text: String(body.segments.at(-1)?.text ?? '') },
+          segments: body.segments.map(segment => ({ ...segment,
+            evidenceRefs: segment.evidenceRefs ?? allEvidenceRefs, actionRefs: segment.actionRefs ?? [] })),
+        };
+      };
       if (kind === 'draft') {
         counter.draft += 1;
         const custom = draftText?.();
-        if (custom) return custom;
-        return {
+        if (custom) return withPlan(typeof custom === 'string' ? JSON.parse(custom) : custom);
+        return withPlan({
           title: `补写的文案 ${counter.draft}`,
           coverTitleParts: { primary: '补写主标题', secondary: '沙发怎么挑' },
           note: '',
@@ -110,9 +125,9 @@ function makeCopywriterModel(draftText?: () => string) {
             { label: '卖点', text: '这张沙发用半青皮，坐上去踏实，打理也省心。', refs: [2] },
             { label: '逼单', text: '想要就点下方链接。', refs: [] },
           ],
-        };
+        });
       }
-      if (kind === 'repair') return payload.currentDraft;
+      if (kind === 'repair') return withPlan(payload.currentDraft);
       throw new Error(`测试没有为 ${kind} 准备回答`);
     },
   };

@@ -665,9 +665,11 @@ export function checkViralCopyPlan(input: ViralCopyPlanCheckInput): ViralCopyPla
     const rawText = String(segment.text ?? '');
     const text = rawText.normalize('NFKC');
     const normalizedRaw = normalizeCopyPlanText(rawText);
+    // 只有正文逐字包含一条已知/本次采用的口播原声整句时，整段才按原声豁免写稿事实核对。
+    // 反向包含（正文只是候选台词的一个短子串）不能证明这是真实原声，必须照常核验数字/实测/动作。
     const isTrustedVoice = normalizedRaw.length >= 4 && (input.exemptVoiceLines ?? []).some(line => {
       const normalizedLine = normalizeCopyPlanText(line);
-      return Boolean(normalizedLine) && (normalizedLine === normalizedRaw || normalizedLine.includes(normalizedRaw));
+      return normalizedLine.length >= 4 && normalizedRaw.includes(normalizedLine);
     });
     const citedIds = Array.from(new Set(segment.evidenceRefs?.length ? segment.evidenceRefs : segment.sellingPointIds));
     const missing = segment.evidenceRefs?.filter(id => !evidenceById.has(id)) ?? [];
@@ -784,8 +786,9 @@ export function checkViralCopyPlan(input: ViralCopyPlanCheckInput): ViralCopyPla
     }
 
     // 把详情页原文参数说成现场实测/验证：原文没有这个说法就是编造过程。
+    // 真实采用且逐字一致的口播原声是固定原文，不能按改写口吻判它编造；纯配音/改写句仍拦。
     const measurementRe = new RegExp(MEASUREMENT_RE.source, 'g');
-    for (const match of text.matchAll(measurementRe)) {
+    for (const match of isTrustedVoice ? [] : text.matchAll(measurementRe)) {
       const term = match[0];
       if (!term) continue;
       if (!combinedCanonical.includes(normalizeCopyPlanText(term))) {

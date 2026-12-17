@@ -40,6 +40,30 @@ const TEMPLATE_ROWS = [
   ['J3', '沙发', '功能沙发', '云朵功能沙发', '能躺能坐的功能沙发', REF_TEXT, '钩子>痛点>卖点>逼单', '先问一句再说顾虑', 'tpl-3'],
 ];
 
+/**
+ * 新计划请求的假回答补齐约定字段（买家问题/结尾/每段 evidenceRefs、actionRefs）；
+ * 没启用计划的旧请求保持旧形状不动，兼容路径照旧跑。
+ */
+function withPlanReply(reply: unknown, payload: Record<string, unknown>): unknown {
+  if (payload.planVersion !== 'copy-plan/1' || !reply || typeof reply !== 'object') return reply;
+  const body = reply as { segments?: Array<Record<string, unknown>>; buyerQuestion?: unknown; ending?: unknown };
+  if (!Array.isArray(body.segments) || !body.segments.length) return reply;
+  const question = payload.buyerQuestion as { id?: string; text?: string } | undefined;
+  const evidenceCount = Array.isArray(payload.evidenceRefs) ? payload.evidenceRefs.length : 0;
+  const allEvidenceRefs = Array.from({ length: evidenceCount }, (_, index) => index + 1);
+  const lastText = String(body.segments.at(-1)?.text ?? '');
+  return {
+    ...body,
+    buyerQuestion: body.buyerQuestion ?? { id: question?.id ?? '', text: question?.text ?? '' },
+    ending: body.ending ?? { type: 'cta', text: lastText },
+    segments: body.segments.map(segment => ({
+      ...segment,
+      evidenceRefs: segment.evidenceRefs ?? allEvidenceRefs,
+      actionRefs: segment.actionRefs ?? [],
+    })),
+  };
+}
+
 /** 和 copywriter 测试同款：按提示词里的 kind 回答的假模型，并记录并发峰值。 */
 function makeRunModel(handlers: {
   draft?: (attempt: number, callIndex: number) => unknown;
@@ -83,20 +107,20 @@ function makeRunModel(handlers: {
               title: '沙发靠背从侧面看', coverTitleParts: { primary: '靠背有多高', secondary: '坐给你看' }, note: '保持由外形到实坐。',
               segments: [
                 { label: '侧面开场', text: '先绕到沙发侧边，这样一眼就能看清靠背的高度。', refs: [] },
-                { label: '坐下验证', text: '靠背高九十七厘米，坐下以后肩背能靠住，抬头时也能顺势靠一靠。', refs: [1] },
+                { label: '坐下验证', text: '靠背高 97 厘米，坐下以后肩背能靠住，抬头时也能顺势靠一靠。', refs: [1] },
                 { label: '结尾行动', text: '在详情里看看靠背尺寸。', refs: [] },
               ],
             };
           } else {
             reply = handlers.draft?.(counters.draft, counters.draft) ?? draftVariant(counters.draft);
           }
-          return handlers.adaptVoice ? withVoiceAssignment(reply, payload) : reply;
+          return withPlanReply(handlers.adaptVoice ? withVoiceAssignment(reply, payload) : reply, payload);
         }
         if (kind === 'repair') {
           counters.repair += 1;
           const fallback = (payload.currentDraft as { segments?: unknown })?.segments
             ? payload.currentDraft : draftVariant(1);
-          return handlers.repair?.(payload, counters.repair) ?? fallback;
+          return withPlanReply(handlers.repair?.(payload, counters.repair) ?? fallback, payload);
         }
         throw new Error(`测试没有为 ${kind} 准备回答`);
       } finally {
@@ -108,6 +132,10 @@ function makeRunModel(handlers: {
 }
 
 let pureHookSerial = 0;
+/** 测试夹具的中文序号，避开正文阿拉伯数字（新计划会把数字当参数核对原文出处）。 */
+function chineseNumber(value: number): string {
+  return String(value).split('').map(digit => '零一二三四五六七八九'[Number(digit)]).join('');
+}
 
 /**
  * 按提示词里的口播分配改写首稿：分到哪句就逐字写哪句，纯配音就换成不含口播的句子。
@@ -123,7 +151,8 @@ function withVoiceAssignment(value: unknown, payload: Record<string, unknown>): 
   if (!assignment && !pure) return value;
   pureHookSerial += 1;
   // 纯配音的开头句也要每条不同，否则整批判重会把不同脚本判成同一句（夹具手段）。
-  const hook = assignment?.line ?? `先看这张沙发的皮面纹理第${pureHookSerial}号样品的细节很清楚。`;
+  // 新计划下正文里的阿拉伯数字会被当成参数核对原文，这里用中文序号标记，不写无来源数字。
+  const hook = assignment?.line ?? `先看这张沙发的皮面纹理第${chineseNumber(pureHookSerial)}号样品的细节很清楚。`;
   return {
     ...draft,
     segments: draft.segments.map((segment, index) => index === 0 && segment && typeof segment === 'object'
@@ -134,10 +163,11 @@ function withVoiceAssignment(value: unknown, payload: Record<string, unknown>): 
 /** 每条文案一套写法：钩子逐字写口播台词，痛点/卖点/逼单都换，避免整批判重命中。 */
 function draftVariant(index: number) {
   const variants = [
-    { title: '真皮沙发放心养猫', coverPrimary: '养猫也能买真皮', pain: '怕猫抓、又怕不好打理，很多人卡在这一步。', selling: '这张沙发用半青皮，猫爪划一下也不心疼。', cta: '点下方链接看看。' },
-    { title: '养猫家庭选沙发', coverPrimary: '关键看皮面', pain: '担心猫抓，也担心难清理，这些顾虑我都懂。', selling: '半青皮这个材质，钥匙划一下也不留印子。', cta: '喜欢就点下方链接。' },
-    { title: '客厅里养猫也能用', coverPrimary: '打理不麻烦', pain: '家里有猫，选沙发怕抓花，我也纠结很久。', selling: '这张沙发的皮面用的是半青皮，摸着扎实。', cta: '想看细节点下方链接。' },
-    { title: '先摸摸扶手再挑沙发', coverPrimary: '扶手摸起来怎样', pain: '我挑沙发总要坐一会儿，胳膊搭在扶手上才知道合不合适。', selling: '手掌从这块半青皮上慢慢滑过去，皮面的纹理能摸得到。', cta: '想看纹理可以打开详情页。' },
+    // 新计划下每条假稿都要真的回答本题主卖点（sp1 半青皮或 sp2 高靠背）并引原文事实，数字只用原文出现过的。
+    { title: '真皮沙发放心养猫', coverPrimary: '养猫也能买真皮', pain: '怕猫抓，也怕日常打理麻烦，很多人卡在这一步。', selling: '这张沙发用半青皮，皮面厚 1.2 毫米，猫爪划一下也不心疼，靠背高 97 厘米。', cta: '点下方链接看看。' },
+    { title: '养猫家庭选沙发', coverPrimary: '关键看皮面', pain: '担心猫抓，也担心难清理，这些顾虑我都懂。', selling: '选用半青皮这个材质，皮面厚 1.2 毫米，钥匙划一下也不留印子，靠背足足高 97 厘米。', cta: '喜欢就点下方链接。' },
+    { title: '客厅里养猫也能用', coverPrimary: '打理不麻烦', pain: '家里有猫，选沙发怕抓花，我也纠结很久。', selling: '这张沙发的皮面采用半青皮，皮面厚 1.2 毫米，摸着扎实，高靠背有 97 厘米。', cta: '想看细节点下方链接。' },
+    { title: '先摸摸扶手再挑沙发', coverPrimary: '扶手摸起来怎样', pain: '我挑沙发总要坐一会儿，胳膊搭在扶手上才知道合不合适。', selling: '手掌从采用半青皮的皮面上慢慢滑过去，皮面厚 1.2 毫米，纹理能摸得到，坐下去靠背有 97 厘米高。', cta: '想看纹理就点下方链接。' },
   ];
   const variant = variants[(index - 1) % variants.length];
   return {
@@ -619,18 +649,19 @@ try {
   const fiftyModel = makeRunModel({
     adaptVoice: true,
     draft: attempt => {
-      const tag = createHash('sha256').update(`fifty-${attempt}`).digest('hex').slice(0, 20);
+      const tag = createHash('sha256').update(`fifty-${attempt}`).digest('hex')
+        .replace(/[0-9]/g, digit => 'ghijklmnop'[Number(digit)]).slice(0, 20);
       const base = draftVariant(attempt);
       return {
         ...base,
-        title: `第${attempt}种客厅方案`,
-        coverTitleParts: { primary: `方案${attempt}`, secondary: '沙发怎么挑' },
-        note: `第 ${attempt} 条独立改稿说明。`,
+        title: `第${chineseNumber(attempt)}种客厅方案`,
+        coverTitleParts: { primary: `方案${chineseNumber(attempt)}`, secondary: '沙发怎么挑' },
+        note: `第 ${chineseNumber(attempt)} 条独立改稿说明。`,
         segments: [
           base.segments[0],
-          { ...base.segments[1], text: `${tag}${tag} 客厅预算和养猫顾虑都要照顾。` },
-          { ...base.segments[2], text: `${tag}${tag} 半青皮细节按卖点原文来讲。` },
-          { ...base.segments[3], text: `${tag} 想看第 ${attempt} 种细节就点下方链接。` },
+          { ...base.segments[1], text: `${tag}${tag} 客厅预算和养猫顾虑都要照顾，靠背高 97 厘米。` },
+          { ...base.segments[2], text: `${tag}${tag} 半青皮皮面厚 1.2 毫米，细节按卖点原文来讲。` },
+          { ...base.segments[3], text: `${tag} 想看第 ${chineseNumber(attempt)} 种细节就点下方链接。` },
         ],
       };
     },

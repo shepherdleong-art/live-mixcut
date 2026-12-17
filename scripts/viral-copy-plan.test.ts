@@ -259,6 +259,48 @@ function planFor(pointId: string, over: Partial<ViralCopyPlanFields> = {}): Vira
   assert.equal(quoted.issues.some(item => item.code === 'measurement_claim'), false);
 }
 
+// 8b. 真实采用并逐字引用的口播原声里的“实测/亲测”是固定原文，豁免改写口吻检查；纯配音句仍拦。
+{
+  const plan = planFor('sp1');
+  const tail = { label: '逼单', text: '想看细节，点下方链接。', sellingPointIds: [], evidenceRefs: [], actionRefs: [] };
+  const voiceLine = '我亲测过这款沙发，坐下去真的很稳当。';
+  const voiceSegment = { label: '钩子', text: voiceLine, sellingPointIds: [], evidenceRefs: [], actionRefs: [] };
+  const trusted = checkViralCopyPlan({ plan, segments: [voiceSegment, tail],
+    draftEnding: { type: 'cta', text: tail.text }, exemptVoiceLines: [voiceLine] });
+  assert.equal(trusted.issues.some(item => item.code === 'measurement_claim'), false,
+    '已采用且逐字引用的口播原声不按改写口吻拦亲测/实测');
+  const dubbed = checkViralCopyPlan({ plan, segments: [voiceSegment, tail],
+    draftEnding: { type: 'cta', text: tail.text }, exemptVoiceLines: [] });
+  assert(dubbed.issues.some(item => item.code === 'measurement_claim' && item.severity === 'blocking'),
+    '纯配音句出现亲测仍按实测口吻拦');
+}
+
+// 8c. 候选口播池里的台词没有被真正采用时，正文只是它的子串不构成原声豁免：实测口吻与无据数字照样拦。
+{
+  const plan = planFor('sp1');
+  const tail = { label: '逼单', text: '想看细节，点下方链接。', sellingPointIds: [], evidenceRefs: [], actionRefs: [] };
+  const candidateLine = '我现场实测这款沙发皮面厚 1.2 毫米，坐下去真的很稳当。';
+  const fragment = '现场实测这款沙发皮面厚 1.2 毫米';
+  assert(candidateLine.includes(fragment) && fragment.length >= 4);
+  const fragmentResult = checkViralCopyPlan({ plan, segments: [
+    { label: '卖点', text: `${fragment}，仅云朵款适用。`, sellingPointIds: ['sp1'], evidenceRefs: ['sp1'] },
+    tail,
+  ], draftEnding: { type: 'cta', text: tail.text }, exemptVoiceLines: [candidateLine] });
+  assert(fragmentResult.issues.some(item => item.code === 'measurement_claim' && item.severity === 'blocking'),
+    '候选口播的子串不是逐字采用的原声，仍拦现场实测口吻');
+  const numericCandidate = '我拿尺子量了，这款皮面足足有 3.8 毫米厚，真的扎实。';
+  const numericFragment = '拿尺子量了，这款皮面足足有 3.8 毫米厚';
+  assert(numericCandidate.includes(numericFragment));
+  const numericResult = checkViralCopyPlan({ plan, segments: [
+    { label: '卖点', text: `${numericFragment}。`, sellingPointIds: ['sp1'], evidenceRefs: ['sp1'] },
+    tail,
+  ], draftEnding: { type: 'cta', text: tail.text }, exemptVoiceLines: [numericCandidate] });
+  assert(numericResult.issues.some(item => item.code === 'evidence_mismatch' && item.severity === 'blocking'
+    && /3\.8/.test(item.message)), '候选口播子串里的无据数字 3.8 仍被拦');
+  assert(numericResult.issues.some(item => item.code === 'measurement_claim' && item.severity === 'blocking'),
+    '候选口播子串里的拿尺子量仍按实测口吻拦');
+}
+
 // 9. 动作/对象/前后状态与候选相反或未给出 → 硬标；未引用候选动作的动作描述只黄标；不确定原因只黄标。
 {
   const planSp1 = planFor('sp1');
@@ -362,6 +404,32 @@ function planFor(pointId: string, over: Partial<ViralCopyPlanFields> = {}): Vira
     previousBodyText: baseVoice.map(line => line.text).join('\n') });
   assert.equal(duplicated.voice.duplicate, true);
   assert(duplicated.flags.some(item => item.lineIndex === 2 && /出现多次/.test(item.flag.text)));
+  // 短已知台词被「已分配」长台词逐字包含：只是同一次原声，不算未分配偷用；独立出现才报。
+  const longAssigned = '预算想买真皮沙发的，机会来了，先看看这张半青皮沙发。';
+  const shortKnown = '机会来了';
+  const containedLines: ViralCopyLine[] = [
+    { index: 1, text: longAssigned, paragraph: '钩子', sellingPointIds: [], isVoiceOver: true, voIndex: 0 },
+    baseVoice[1]!, baseVoice[2]!,
+  ];
+  const contained = revalidateViralCopyLines({ lines: containedLines, editedLineIndexes: [1], plan,
+    knownVoiceLines: [longAssigned, shortKnown], assignedVoiceLine: longAssigned,
+    previousBodyText: containedLines.map(line => line.text).join('\n') });
+  assert.equal(contained.voice.adopted, true);
+  assert.deepEqual(contained.voice.unauthorizedLines, [], '已分配长句内含的短已知台词不算偷用');
+  assert.equal(contained.flags.some(item => /未分配给本条的口播/.test(item.flag.text)), false);
+  const independentUse: ViralCopyLine[] = containedLines.map(line => line.index === 3
+    ? { ...line, text: '想看细节，机会来了，点下方链接。' } : line);
+  const independent = revalidateViralCopyLines({ lines: independentUse, editedLineIndexes: [3], plan,
+    knownVoiceLines: [longAssigned, shortKnown], assignedVoiceLine: longAssigned,
+    previousBodyText: containedLines.map(line => line.text).join('\n') });
+  assert.deepEqual(independent.voice.unauthorizedLines, [shortKnown], '已分配长句外的独立短句仍要报');
+  assert(independent.flags.some(item => item.lineIndex === 3 && item.flag.level === 'red' && /未分配给本条的口播/.test(item.flag.text)));
+  const longerUnassigned = '预算想买真皮沙发的，机会来了，先看看这张半青皮沙发，今天下单更划算。';
+  const longerKnown = revalidateViralCopyLines({ lines: containedLines.map(line => line.index === 1
+    ? { ...line, text: longerUnassigned } : line), editedLineIndexes: [1], plan,
+    knownVoiceLines: [longAssigned, longerUnassigned], assignedVoiceLine: longAssigned,
+    previousBodyText: containedLines.map(line => line.text).join('\n') });
+  assert.deepEqual(longerKnown.voice.unauthorizedLines, [longerUnassigned], '较长的未分配台词不能被已分配长句掩盖');
   assert.equal(released.needsReplan, false, '干净改稿不无故标红');
   assert.equal(bad.needsReplan, true);
 }

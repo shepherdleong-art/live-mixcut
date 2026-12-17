@@ -528,7 +528,7 @@ function newFormatDraft(modify: (copy: Record<string, any>) => void = () => unde
     buyerQuestion: { id: PLAN_BASE.buyerQuestion.id, text: PLAN_BASE.buyerQuestion.text },
     ending: { type: 'cta', text: '想看细节就点下方链接。' },
     segments: [
-      { label: '钩子', text: VO_LINE, refs: [] },
+      { label: '钩子', text: VO_LINE, refs: [], evidenceRefs: [], actionRefs: [] },
       { label: '痛点', text: '云朵款靠背高 97 厘米，坐下去靠着很舒服，肩膀也能放松。', refs: [2], evidenceRefs: [2], actionRefs: [] },
       { label: '卖点', text: '这张沙发用半青皮，皮面厚 1.2 毫米，纹理清楚。', refs: [1], evidenceRefs: [1], actionRefs: [] },
       { label: '逼单', text: '想看细节就点下方链接。', refs: [], evidenceRefs: [], actionRefs: [] },
@@ -648,6 +648,83 @@ function newFormatDraft(modify: (copy: Record<string, any>) => void = () => unde
   assert.deepEqual(fixed.calls.map(call => call.kind), ['draft', 'repair']);
   assert.equal(ok.warnings.some(warning => warning.code === 'ending_missing'), false);
   assert.equal(ok.segments[3]!.text, '想看细节就点下方链接。');
+}
+
+// H. 新计划请求的模型漏约定字段：属模型不合规，重取一次仍缺 → 判失败，不能当旧稿降成全黄标放行。
+{
+  for (const field of ['buyerQuestion', 'ending'] as const) {
+    const { model, calls } = modelWith({ draft: () => newFormatDraft(copy => { delete copy[field]; }) });
+    await assert.rejects(writeViralCopy(planInput(), deps(model)), (error: unknown) => {
+      assert(error instanceof ViralCopyError);
+      assert.equal(error.code, 'draft_invalid', `新计划漏 ${field} 不得放行`);
+      return true;
+    });
+    assert.equal(calls.filter(call => call.kind === 'draft').length, 2, `漏 ${field} 先重取一次再失败`);
+  }
+  for (const field of ['evidenceRefs', 'actionRefs'] as const) {
+    for (const segmentIndex of [0, 1, 3]) {
+      const { model, calls } = modelWith({ draft: () => newFormatDraft(copy => { delete copy.segments[segmentIndex][field]; }) });
+      await assert.rejects(writeViralCopy(planInput(), deps(model)), (error: unknown) => {
+        assert(error instanceof ViralCopyError);
+        assert.equal(error.code, 'draft_invalid', `新计划第 ${segmentIndex + 1} 段漏 ${field} 不得放行`);
+        return true;
+      });
+      assert.equal(calls.filter(call => call.kind === 'draft').length, 2);
+    }
+  }
+  // 修补稿漏字段同样不能被当成合规稿：命中硬问题且修补稿不合规 → 仍判失败。
+  const bad = () => newFormatDraft(copy => {
+    copy.segments[1].text = '现场实测靠背高 97 厘米，坐下去靠着很舒服，肩膀也能放松。';
+  });
+  const repairLeak = modelWith({
+    draft: () => bad(),
+    repair: () => newFormatDraft(copy => { delete copy.buyerQuestion; }),
+  });
+  await assert.rejects(writeViralCopy(planInput(), deps(repairLeak.model)), (error: unknown) => {
+    assert(error instanceof ViralCopyError);
+    assert.equal(error.code, 'measurement_claim', '修补稿漏字段不能把硬问题洗成通过');
+    return true;
+  });
+  // 旧调用方没有 planVersion：旧格式回答（无新字段）仍按 legacy 跑通，不要求补字段。
+  const legacy = modelWith({ draft: () => draft() });
+  const legacyResult = await writeViralCopy(input(), deps(legacy.model));
+  assert.deepEqual(legacy.calls.map(call => call.kind), ['draft']);
+  assert.equal(legacyResult.planVersion, undefined);
+  assert.equal(legacyResult.warnings.some(warning => warning.code === 'question_unanswered'), false);
+}
+
+// I. 候选池口播未被真正采用、正文只是它的子串（含实测/无据数字）不豁免；已采用并逐字引用才豁免。
+{
+  const candidateLine = '我现场实测这款沙发靠背高 97 厘米，坐着特别舒服。';
+  const fragment = '现场实测这款沙发靠背高 97 厘米';
+  assert(candidateLine.includes(fragment) && fragment.length >= 4);
+  const badDraft = () => newFormatDraft(copy => {
+    copy.segments[1].text = `${fragment}，坐下去靠着很舒服，肩膀也能放松。`;
+    copy.segments[1].refs = [2];
+    copy.segments[1].evidenceRefs = [2];
+    copy.segments[1].actionRefs = [];
+  });
+  const { model, calls } = modelWith({
+    draft: () => badDraft(),
+    repair: (_payload, attempt) => attempt === 1 ? newFormatDraft() : badDraft(),
+  });
+  const result = await writeViralCopy(planInput({ voLines: [candidateLine] }), deps(model));
+  assert.deepEqual(calls.map(call => call.kind), ['draft', 'repair'], '候选口播的子串不豁免实测口吻，进局部修补');
+  const issues = calls[1]!.payload.issues as Array<Record<string, any>>;
+  assert(issues.some(issue => issue.code === 'measurement_claim' && JSON.stringify(issue.segmentNumbers) === '[2]'),
+    '第 2 段只是候选口播的子串，现场实测仍被标为硬问题');
+  assert.equal(result.segments[1]!.text, newFormatDraft().segments[1]!.text);
+  assert.equal(result.warnings.some(warning => warning.code === 'measurement_claim'), false);
+
+  // 本次真正采用、正文逐字引用完整口播句时，句里的亲测/数字属于固定原声，照常豁免。
+  const adoptedLine = '我亲测这款沙发靠背高 97 厘米，坐着特别舒服。';
+  const adopted = modelWith({ draft: () => newFormatDraft(copy => {
+    copy.segments[0] = { label: '钩子', text: adoptedLine, refs: [], evidenceRefs: [], actionRefs: [] };
+  }) });
+  const adoptedResult = await writeViralCopy(planInput({ voLines: [adoptedLine] }), deps(adopted.model));
+  assert.deepEqual(adopted.calls.map(call => call.kind), ['draft'], '逐字采用的口播原声不触发改写类修补');
+  assert.equal(adoptedResult.warnings.some(warning => warning.code === 'measurement_claim'), false);
+  assert.equal(adoptedResult.segments[0]!.text, adoptedLine);
 }
 
 console.log('viral-copy-single-pass: 单稿、重试、合并修补、软提示与并发去重通过');
