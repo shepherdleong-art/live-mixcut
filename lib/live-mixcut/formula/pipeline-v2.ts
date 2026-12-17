@@ -23,6 +23,10 @@ import type { FormulaJudgmentInput } from './judgment.ts';
 import type { FormulaTtsService } from './narration.ts';
 import type { FormulaExternalNarration } from './external-narration.ts';
 import { formulaNarrationReuseKey } from './narration.ts';
+import {
+  isUnifiedNarrationVersion, UNIFIED_NARRATION_FALLBACK_VERSION,
+  type UnifiedNarrationAlignment, type UnifiedNarrationVersion,
+} from './unified-narration-align.ts';
 import { isFormulaRulesV2 } from './rules-version.ts';
 import { formulaLineMissingText, selectionHasOnlyShotGaps } from './shot-gaps.ts';
 import { queueFormulaSchedule } from './schedule-store.ts';
@@ -33,10 +37,11 @@ import { formulaGenerationMaterialSnapshot, formulaGenerationMaterialForAsset,
   isVoiceOverForGeneration, materialKindForGeneration, manualRangeForGeneration,
   plannedLineForGeneration, formulaGenerationBoundaryForBinding,
   formulaGenerationSourceForAsset,
-  FORMULA_GENERATION_MATERIAL_SNAPSHOT_VERSION } from './generation-materials.ts';
+  isVersionedFormulaMaterialSnapshot } from './generation-materials.ts';
 import type { FormulaFrozenBoundary } from './generation-boundaries.ts';
 import type { FormulaMaterialViewItem, FormulaMaterialViewSource } from './material-view.ts';
 import { readFormulaLineMatch } from './line-match-store.ts';
+import type { FormulaLineMatchDocument } from './line-matching.ts';
 import { isViralPlatformUsable, type ViralPlatform } from '../viral/platforms.ts';
 import { effectiveFormulaPlatform } from './settings.ts';
 
@@ -60,6 +65,16 @@ export interface FormulaVoiceStageInput {
    * 补镜也只从这里取。旧阶段结果没有这个字段，按旧规矩从素材池补镜。
    */
   lineTakes?: SchedulingLineTake[];
+  /** 06：统一配音显式选择整稿合成试验版本；旧阶段输入没有此字段。 */
+  unifiedNarrationVersion?: UnifiedNarrationVersion;
+  /** 06：显式回退逐行配音的版本与原因；只影响这一修订及之后，不静默混用声源。 */
+  unifiedNarrationFallback?: FormulaUnifiedNarrationFallback;
+}
+export interface FormulaUnifiedNarrationFallback {
+  version: 'per-line/1';
+  from: 'single-take/1';
+  reason: string;
+  failedStageId?: string;
 }
 export interface FormulaVoiceStageResult {
   status: 'ready'; algorithmVersion: 'formula-voice/1'; executionReady: false;
@@ -67,15 +82,31 @@ export interface FormulaVoiceStageResult {
   plan: VoicePlan;
   narrationLines: number[];
   missingCodes: string[];
+  narrationMode?: 'per-line/1' | 'single-take/1';
+  unifiedNarrationFallback?: FormulaUnifiedNarrationFallback;
 }
 export interface FormulaVoiceNarrationItem { id: string; lineIndex: number; text: string }
 export interface FormulaVoiceNarrationStageInput {
   formatVersion: 1; service: FormulaTtsService | null; items: FormulaVoiceNarrationItem[]; reuseKeys: string[];
   externalNarration?: FormulaExternalNarration;
+  unifiedNarrationVersion?: UnifiedNarrationVersion;
+  unifiedNarrationFallback?: FormulaUnifiedNarrationFallback;
+}
+export interface FormulaVoiceNarrationUnifiedResult {
+  version: 'single-take/1';
+  alignmentVersion: UnifiedNarrationAlignment['alignmentVersion'];
+  pausePolicy: UnifiedNarrationAlignment['pausePolicy'];
+  text: string;
+  audio: import('./narration.ts').FormulaNarrationAudio;
+  lines: UnifiedNarrationAlignment['lines'];
+  words: UnifiedNarrationAlignment['words'];
 }
 export interface FormulaVoiceNarrationStageResult {
   status: 'ready'; algorithmVersion: 'formula-narration-stage/2'; executionReady: false;
   items: Array<FormulaVoiceNarrationItem & { audio: import('./narration.ts').FormulaNarrationAudio }>;
+  narrationMode?: 'per-line/1' | 'single-take/1';
+  unifiedNarration?: FormulaVoiceNarrationUnifiedResult;
+  unifiedNarrationFallback?: FormulaUnifiedNarrationFallback;
 }
 export interface FormulaJudgmentStage {
   id: string; selectionStageId: string; revision: number; input: FormulaJudgmentStageInput;
@@ -139,6 +170,19 @@ export function readFormulaVoiceNarrationInput(db: Database.Database, stageId: s
   if (!row) throw new BatchDomainError('not_found', '配音阶段不存在');
   const input = JSON.parse(row.inputJson) as FormulaVoiceNarrationStageInput;
   if (input.formatVersion !== 1) throw new BatchDomainError('conflict', '不支持这次配音的输入版本');
+  if (input.unifiedNarrationVersion !== undefined && !isUnifiedNarrationVersion(input.unifiedNarrationVersion)) {
+    throw new BatchDomainError('conflict', '不支持这次整稿配音的输入版本');
+  }
+  if (input.unifiedNarrationFallback !== undefined) {
+    const fallback = input.unifiedNarrationFallback;
+    if (!fallback || fallback.version !== UNIFIED_NARRATION_FALLBACK_VERSION || fallback.from !== 'single-take/1'
+      || typeof fallback.reason !== 'string' || !fallback.reason.trim() || fallback.reason.length > 500) {
+      throw new BatchDomainError('conflict', '逐行配音回退记录无效');
+    }
+  }
+  if (input.unifiedNarrationVersion && input.externalNarration) {
+    throw new BatchDomainError('conflict', '外部整篇配音不能与内部整稿配音同时启用');
+  }
   return input;
 }
 
@@ -287,7 +331,8 @@ const natural = (left: string, right: string): number => left.localeCompare(righ
 
 function schedulingFile(binding: { assetId: string; contentFingerprint: string; sourceName: string },
   logicalCode: string, durationUs: number, usableInUs: number, usableOutUs: number, speech: SchedulingSpeech | null,
-  action: { startUs: number; doneUs: number | null; endUs: number; seen: boolean } | null = null): SchedulingFile | null {
+  action: { startUs: number; doneUs: number | null; endUs: number; seen: boolean } | null = null,
+  actionEvidence?: SchedulingFile['actionEvidence']): SchedulingFile | null {
   const inUs = Math.max(0, Math.min(usableInUs, durationUs));
   const outUs = Math.min(usableOutUs, durationUs);
   if (speech) {
@@ -302,28 +347,28 @@ function schedulingFile(binding: { assetId: string; contentFingerprint: string; 
   if (outUs <= inUs) return null;
   return { assetId: binding.assetId, contentFingerprint: binding.contentFingerprint, fileName: binding.sourceName,
     logicalCode, durationUs, usableInUs: inUs, usableOutUs: outUs, speech: null,
-    action: action ? { startUs: action.startUs, doneUs: action.doneUs, endUs: action.endUs, seen: action.seen } : null };
+    action: action ? { startUs: action.startUs, doneUs: action.doneUs, endUs: action.endUs, seen: action.seen } : null,
+    ...(actionEvidence ? { actionEvidence } : {}) };
 }
 
 /**
- * 定声音的素材清单：公式里的编号只留选中的那份文件（选片的轮换已经生效），
+ * 定声音的素材清单：按公式槽位保留选中的文件（同一编号可以选中不同原片或绑定），
  * 其余可用素材作为补镜和替代池；没有分析画面的非口播文件不参与。
  */
 export function buildFormulaSchedulingMaterials(db: Database.Database, projectId: string, request: FormulaGenerationRequest,
   selection: FormulaSelection, speech: Map<string, SpeechEntry>,
-  platform: ViralPlatform | null = null): SchedulingSlotMaterial[] {
+  platform: ViralPlatform | null = null, match?: FormulaLineMatchDocument | null): SchedulingSlotMaterial[] {
   const durations = assetDurations(db, projectId);
   const snapshot = formulaGenerationMaterialSnapshot(request);
   if (snapshot) {
-    const formulaCodes = [...new Set(selection.slots.map(slot => slot.logicalCode))];
-    const formulaSet = new Set(formulaCodes);
-    const selectedByCode = new Map<string, string>();
-    for (const slot of selection.slots) if (slot.assetId) selectedByCode.set(slot.logicalCode, slot.assetId);
+    const formulaSet = new Set(selection.slots.map(slot => slot.logicalCode));
+    const matches = new Map(match?.lines.map(line => [line.lineIndex, line]));
     const materials: SchedulingSlotMaterial[] = [];
 
     const sourceForItem = (item: NonNullable<ReturnType<typeof formulaGenerationMaterialForAsset>>,
-      logicalCode: string) => {
-      const matching = item.sources.filter(source => source.logicalCode === logicalCode);
+      logicalCode: string, bindingId?: string | null) => {
+      const matching = item.sources.filter(source => source.logicalCode === logicalCode
+        && (!bindingId || source.bindingId === bindingId));
       const available = matching.filter(source => source.available && !source.excluded);
       // 平台限制属于来源绑定：选了某份来源，就不能拿同素材另一份来源的
       // 平台标注替它过关。没有可用来源时留空，让这个编号走缺镜，
@@ -331,12 +376,17 @@ export function buildFormulaSchedulingMaterials(db: Database.Database, projectId
       if (platform) return available.find(source => isViralPlatformUsable(source.platforms, platform)) ?? null;
       return available[0] ?? null;
     };
-    const frozenBoundaryOf = (_item: NonNullable<ReturnType<typeof formulaGenerationMaterialForAsset>>,
-      bindingId: string | null | undefined): FormulaFrozenBoundary | null =>
-      formulaGenerationBoundaryForBinding(request, bindingId);
+    const frozenBoundaryOf = (item: NonNullable<ReturnType<typeof formulaGenerationMaterialForAsset>>,
+      bindingId: string | null | undefined): FormulaFrozenBoundary | null => {
+      const frozen = formulaGenerationBoundaryForBinding(request, bindingId);
+      if (frozen && request.input.editorialRulesVersion && (frozen.bindingId !== bindingId
+        || frozen.assetId !== item.assetId || frozen.contentFingerprint !== item.contentFingerprint
+        || !item.sources.some(source => source.bindingId === bindingId && source.logicalCode === frozen.logicalCode))) return null;
+      return frozen;
+    };
     const usableOf = (item: NonNullable<ReturnType<typeof formulaGenerationMaterialForAsset>>,
       bindingId: string | null | undefined, durationUs: number) => {
-      if (snapshot.structureVersion === FORMULA_GENERATION_MATERIAL_SNAPSHOT_VERSION) {
+      if (isVersionedFormulaMaterialSnapshot(snapshot.structureVersion)) {
         const frozen = frozenBoundaryOf(item, bindingId);
         if (!frozen || frozen.status !== 'complete' || !frozen.renderRangeUs || !(frozen.durationUs > 0)) return null;
         return {
@@ -362,14 +412,15 @@ export function buildFormulaSchedulingMaterials(db: Database.Database, projectId
         hardRange: null, durationUs, frozen: null };
     };
 
-    for (const logicalCode of formulaCodes) {
-      const selectedAssetId = selectedByCode.get(logicalCode) ?? null;
+    for (const [slotIndex, slot] of selection.slots.entries()) {
+      const { logicalCode, assetId: selectedAssetId } = slot;
+      const line = matches.get(slot.clipId);
       const item = (selectedAssetId ? snapshot.view.items.find(candidate => candidate.assetId === selectedAssetId) : null)
         ?? snapshot.view.items.find(candidate => candidate.codes.some(code => code.logicalCode === logicalCode)
           || candidate.sources.some(source => source.logicalCode === logicalCode)) ?? null;
-      const source = item ? sourceForItem(item, logicalCode) : null;
+      const source = item ? sourceForItem(item, logicalCode, line?.bindingId) : null;
       if (!item || !source || !selectedAssetId) {
-        materials.push({ logicalCode, kind: materialKindForGeneration(request, logicalCode),
+        materials.push({ slotIndex, logicalCode, kind: materialKindForGeneration(request, logicalCode),
           files: [], isVo: isVoiceOverForGeneration(request, logicalCode),
           voLine: plannedLineOf(request, selectedAssetId ?? ''), wide: item?.wide ?? false,
           wideExperience: item?.wideExperience ?? false,
@@ -381,18 +432,18 @@ export function buildFormulaSchedulingMaterials(db: Database.Database, projectId
       const entry = speech.get(selectedAssetId);
       const cleaned = entry ? cleanedFormulaSpeech(request, selectedAssetId, entry.result) : null;
       const spoken = cleaned ? speechOf(cleaned) : null;
-      const frozenCandidate = snapshot.structureVersion === FORMULA_GENERATION_MATERIAL_SNAPSHOT_VERSION
+      const frozenCandidate = isVersionedFormulaMaterialSnapshot(snapshot.structureVersion)
         ? frozenBoundaryOf(item, source.bindingId) : null;
-      const durationUs = snapshot.structureVersion === FORMULA_GENERATION_MATERIAL_SNAPSHOT_VERSION
+      const durationUs = isVersionedFormulaMaterialSnapshot(snapshot.structureVersion)
         ? frozenCandidate?.durationUs ?? 0
         : spoken && cleaned?.status === 'transcribed' ? cleaned.mediaDurationUs
           : item.range?.mediaDurationUs ?? item.analysis?.durationUs ?? durations.get(selectedAssetId) ?? 0;
       const isVo = item.voiceOver;
       // 新规则：口播和画面遵守同一硬边界；缺 policy 的历史快照保留当时的原声取段方式。
-      const manual = snapshot.structureVersion === FORMULA_GENERATION_MATERIAL_SNAPSHOT_VERSION
+      const manual = isVersionedFormulaMaterialSnapshot(snapshot.structureVersion)
         ? null : isVo ? manualRangeForGeneration(request, item.assetId, item.contentFingerprint) : null;
       const currentBoundary = item.automaticBoundary ?? item.analysis?.boundary;
-      const usable = snapshot.structureVersion === FORMULA_GENERATION_MATERIAL_SNAPSHOT_VERSION
+      const usable = isVersionedFormulaMaterialSnapshot(snapshot.structureVersion)
         ? usableOf(item, source.bindingId, durationUs)
         : isVo && spoken && !currentBoundary?.policy
           ? { inUs: manual?.inUs ?? 0, outUs: manual?.outUs ?? durationUs, hardRange: null, durationUs, frozen: null }
@@ -404,11 +455,12 @@ export function buildFormulaSchedulingMaterials(db: Database.Database, projectId
             sourceName: source.sourceName }, logicalCode, durationUs, usable.inUs, usable.outUs, spoken)
           : schedulingFile({ assetId: selectedAssetId, contentFingerprint: item.contentFingerprint,
             sourceName: source.sourceName }, logicalCode, durationUs, usable.inUs, usable.outUs, null,
-            item.analysis?.action ?? null);
+            item.analysis?.action ?? null, item.analysis?.actionEvidence ?? null);
       }
+      if (file) file.bindingId = source.bindingId;
       if (file && usable?.hardRange) file.hardRange = usable.hardRange;
       else if (file && currentBoundary?.policy) file.hardRange = { inUs: usable!.inUs, outUs: usable!.outUs };
-      materials.push({ logicalCode, kind: materialKindForGeneration(request, logicalCode, selectedAssetId),
+      materials.push({ slotIndex, logicalCode, kind: materialKindForGeneration(request, logicalCode, selectedAssetId),
         files: file ? [file] : [], isVo, voLine: item.plannedLine, wide: item.wide,
         wideExperience: item.wideExperience, platforms: [...source.platforms], folders: [...(item.folders ?? [])] });
     }
@@ -419,16 +471,17 @@ export function buildFormulaSchedulingMaterials(db: Database.Database, projectId
       // 补镜和替代都从这个池子里挑，同样不能取废片。
       const source = usableMaterialSource(item, platform);
       if (!source?.logicalCode) continue;
-      const durationUs = snapshot.structureVersion === FORMULA_GENERATION_MATERIAL_SNAPSHOT_VERSION
+      const durationUs = isVersionedFormulaMaterialSnapshot(snapshot.structureVersion)
         ? frozenBoundaryOf(item, source.bindingId)?.durationUs ?? 0
         : item.range?.mediaDurationUs ?? item.analysis?.durationUs ?? durations.get(item.assetId) ?? 0;
       const usable = usableOf(item, source.bindingId, durationUs);
       if (!usable || durationUs <= 0 || usable.outUs <= usable.inUs
-        || (snapshot.structureVersion !== FORMULA_GENERATION_MATERIAL_SNAPSHOT_VERSION && !item.analysis)) continue;
+        || (!isVersionedFormulaMaterialSnapshot(snapshot.structureVersion) && !item.analysis)) continue;
       const file = schedulingFile({ assetId: item.assetId, contentFingerprint: item.contentFingerprint,
         sourceName: source.sourceName }, source.logicalCode, durationUs, usable.inUs, usable.outUs, null,
-        item.analysis?.action ?? null);
+        item.analysis?.action ?? null, item.analysis?.actionEvidence ?? null);
       if (!file) continue;
+      file.bindingId = source.bindingId;
       if (usable.hardRange) {
         file.hardRange = usable.hardRange;
       } else if ((item.automaticBoundary ?? item.analysis?.boundary)?.policy) {
@@ -442,21 +495,19 @@ export function buildFormulaSchedulingMaterials(db: Database.Database, projectId
     return materials;
   }
   const notes = new Map(request.input.materialNotes.map(note => [note.bindingId, note]));
-  const formulaCodes = [...new Set(selection.slots.map(slot => slot.logicalCode))];
-  const formulaSet = new Set(formulaCodes);
-  const selected = new Map<string, string>();
-  for (const slot of selection.slots) if (slot.candidate) selected.set(slot.logicalCode, slot.candidate.assetId);
+  const formulaSet = new Set(selection.slots.map(slot => slot.logicalCode));
   const bindings = request.input.materialIndex.bindings.filter(binding =>
     binding.logicalCode && binding.available && !binding.excludedReason);
   const byCode = new Map<string, typeof bindings>();
   for (const binding of bindings) byCode.set(binding.logicalCode!, [...(byCode.get(binding.logicalCode!) ?? []), binding]);
   const materials: SchedulingSlotMaterial[] = [];
-  for (const logicalCode of formulaCodes) {
+  for (const [slotIndex, slot] of selection.slots.entries()) {
+    const { logicalCode } = slot;
     const isVo = isVoiceOver(logicalCode);
     const first = bindings.find(binding => binding.logicalCode === logicalCode);
     const files: SchedulingFile[] = [];
     for (const binding of [...(byCode.get(logicalCode) ?? [])].sort((left, right) => left.assetId.localeCompare(right.assetId))) {
-      if (selected.get(logicalCode) !== binding.assetId) continue;
+      if (slot.candidate?.assetId !== binding.assetId) continue;
       const analysis = notes.get(binding.id)?.analysis ?? null;
       const entry = speech.get(binding.assetId);
       const cleaned = entry ? cleanedFormulaSpeech(request, binding.assetId, entry.result) : null;
@@ -475,7 +526,7 @@ export function buildFormulaSchedulingMaterials(db: Database.Database, projectId
             : null;
       if (file) files.push(file);
     }
-    materials.push({ logicalCode, kind: first?.detectedCode?.replace(/\d+$/, '') ?? logicalCode.replace(/\d+$/, ''),
+    materials.push({ slotIndex, logicalCode, kind: first?.detectedCode?.replace(/\d+$/, '') ?? logicalCode.replace(/\d+$/, ''),
       files, isVo, voLine: first?.voLine ?? null, wide: first?.wide ?? false, wideExperience: first?.wideExperience ?? false,
       platforms: [] });
   }
@@ -513,12 +564,13 @@ function lineMissingText(need: { subject: string | null; detail: string | null; 
  * 但它们仍是这一句的合格候选，补镜要用。取段按冻结的有效片段和动作打点重建。
  */
 function frozenCandidateFile(request: FormulaGenerationRequest, assetId: string, code: string,
-  platform: ViralPlatform | null): SchedulingFile | null {
+  platform: ViralPlatform | null, bindingId?: string): SchedulingFile | null {
   const snapshot = formulaGenerationMaterialSnapshot(request);
   if (!snapshot) return null;
   const item = snapshot.view.items.find(candidateItem => candidateItem.assetId === assetId);
-  if (!item) return null;
+  if (!item || item.disabled || !item.available) return null;
   const source = item.sources.find(candidateSource => candidateSource.logicalCode === code
+    && (!bindingId || candidateSource.bindingId === bindingId)
     && candidateSource.available && !candidateSource.excluded
     && (!platform || isViralPlatformUsable(candidateSource.platforms, platform)));
   if (!source) return null;
@@ -527,9 +579,11 @@ function frozenCandidateFile(request: FormulaGenerationRequest, assetId: string,
   let usableInUs = item.usableInUs ?? item.analysis?.usableInUs ?? 0;
   let usableOutUs = item.usableOutUs ?? item.analysis?.usableOutUs ?? durationUs;
   let hardRange: { inUs: number; outUs: number } | null = null;
-  if (snapshot.structureVersion === FORMULA_GENERATION_MATERIAL_SNAPSHOT_VERSION) {
+  if (isVersionedFormulaMaterialSnapshot(snapshot.structureVersion)) {
     const frozen = formulaGenerationBoundaryForBinding(request, source.bindingId);
     if (!frozen || frozen.status !== 'complete' || !frozen.renderRangeUs || !(frozen.durationUs > 0)) return null;
+    if (bindingId && (frozen.bindingId !== bindingId || frozen.assetId !== assetId
+      || frozen.contentFingerprint !== item.contentFingerprint || frozen.logicalCode !== code)) return null;
     durationUs = frozen.durationUs;
     usableInUs = frozen.renderRangeUs.startUs;
     usableOutUs = frozen.renderRangeUs.endUs;
@@ -540,12 +594,13 @@ function frozenCandidateFile(request: FormulaGenerationRequest, assetId: string,
   }
   if (!(durationUs > 0) || usableOutUs <= usableInUs) return null;
   return {
-    assetId, contentFingerprint: item.contentFingerprint, fileName: source.sourceName, logicalCode: code,
+    assetId, contentFingerprint: item.contentFingerprint, fileName: source.sourceName, logicalCode: code, bindingId: source.bindingId,
     durationUs, usableInUs, usableOutUs, speech: null,
     action: item.analysis?.action
       ? { startUs: item.analysis.action.startUs, doneUs: item.analysis.action.doneUs,
         endUs: item.analysis.action.endUs, seen: item.analysis.action.seen }
       : null,
+    ...(item.analysis?.actionEvidence ? { actionEvidence: item.analysis.actionEvidence } : {}),
     ...(hardRange ? { hardRange } : {}),
   };
 }
@@ -557,30 +612,38 @@ function frozenCandidateFile(request: FormulaGenerationRequest, assetId: string,
  * 核验未通过的候选不在这里复活（工单 05 的结论照用）。
  */
 export function buildFormulaSchedulingLineTakes(db: Database.Database, request: FormulaGenerationRequest,
-  materials: readonly SchedulingSlotMaterial[], planId: string): SchedulingLineTake[] {
-  const stored = readFormulaLineMatch(db, planId);
-  if (!stored) return [];
-  const output = request.outputs.find(item => item.planId === planId);
+  materials: readonly SchedulingSlotMaterial[], planId: string,
+  document: FormulaLineMatchDocument | null = readFormulaLineMatch(db, planId)?.document ?? null): SchedulingLineTake[] {
+  if (!document) return [];
+  const output = request.outputs?.find(item => item.planId === planId);
   const script = output ? request.input.scripts.find(item => item.key === output.scriptKey) : null;
   const platform = script ? effectiveFormulaPlatform(script, request.input.settings.settings.platform) : null;
-  const byAsset = new Map<string, SchedulingFile>();
-  for (const material of materials) {
-    for (const file of material.files) if (!byAsset.has(file.assetId)) byAsset.set(file.assetId, file);
-  }
-  return stored.document.lines.map(line => {
+  const files = materials.flatMap(material => material.files);
+  return document.lines.map(line => {
     const candidates: SchedulingFile[] = [];
     const added = new Set<string>();
     for (const candidate of line.candidates) {
       if (line.source === 'manual' && line.assetId !== candidate.assetId) continue;
       if (!candidate.eligible) continue;
-      if (added.has(candidate.assetId)) continue;
-      const base = byAsset.get(candidate.assetId) ?? frozenCandidateFile(request, candidate.assetId, candidate.code, platform);
-      if (!base) continue;
-      added.add(candidate.assetId);
+      if (candidate.decision !== undefined && candidate.decision !== 'eligible') continue;
+      const editorialCandidate = document.structureVersion === 'formula-line-matching/2';
+      if (editorialCandidate && (!candidate.candidateId || !candidate.bindingId || candidate.decision !== 'eligible'
+        || candidate.policy?.candidateId !== candidate.candidateId || candidate.policy.bindingId !== candidate.bindingId)) continue;
+      const candidateKey = editorialCandidate ? candidate.candidateId! : candidate.assetId;
+      if (added.has(candidateKey)) continue;
+      const base = files.find(file => file.assetId === candidate.assetId && (!editorialCandidate
+        || (file.bindingId === candidate.bindingId && file.logicalCode === candidate.code)))
+        ?? frozenCandidateFile(request, candidate.assetId, candidate.code, platform, candidate.bindingId);
+      if (!base || (editorialCandidate && base.contentFingerprint !== candidate.contentFingerprint)) continue;
+      added.add(candidateKey);
       const hasTake = candidate.takeInUs !== null && candidate.takeOutUs !== null
         && (candidate.takeOutUs as number) > (candidate.takeInUs as number);
       candidates.push({
         ...base,
+        ...(editorialCandidate ? {
+          candidateId: candidate.candidateId, bindingId: candidate.bindingId ?? base.bindingId,
+          policy: candidate.policy ?? null,
+        } : {}),
         matchRange: hasTake ? { inUs: candidate.takeInUs as number, outUs: candidate.takeOutUs as number } : null,
       });
     }
@@ -591,7 +654,18 @@ export function buildFormulaSchedulingLineTakes(db: Database.Database, request: 
       takeInUs: line.takeInUs,
       takeOutUs: line.takeOutUs,
       missing: lineMissingText(line.need, line.missing),
+      ...(line.need ? { need: {
+        subject: line.need.subject ?? null, detail: line.need.detail ?? null, action: line.need.action ?? null,
+        ...(line.need.kind ? { kind: line.need.kind } : {}),
+        ...(typeof line.need.explicit === 'boolean' ? { explicit: line.need.explicit } : {}),
+        ...(line.need.location !== undefined ? { location: line.need.location ?? null } : {}),
+        ...(line.need.beforeStates ? { beforeStates: [...line.need.beforeStates] } : {}),
+        ...(line.need.afterStates ? { afterStates: [...line.need.afterStates] } : {}),
+      } } : {}),
       candidates,
+      ...(line.candidateId || line.policy ? {
+        candidateId: line.candidateId ?? null, bindingId: line.bindingId ?? null, policy: line.policy ?? null,
+      } : {}),
     };
   });
 }
@@ -663,7 +737,8 @@ export function queueFormulaV2Plan(db: Database.Database, projectId: string, bat
     // 否则按条重试匹配后这里仍会按旧的导入公式排画面。
     const scriptInput: SchedulingScript = { scriptNumber: output.scriptNumber, copyIndex: output.copyIndex, lines,
       codes: selection.slots.map(slot => slot.logicalCode), estimatedDurationSec: script.targetDurationSec ?? null };
-    const materials = buildFormulaSchedulingMaterials(db, projectId, request, selection, speech, platform);
+    const match = readFormulaLineMatch(db, output.planId)?.document ?? null;
+    const materials = buildFormulaSchedulingMaterials(db, projectId, request, selection, speech, platform, match);
     // 整篇外部配音是一段连续录音，按行均分只是给画面一个时长预算，不是「这一句说了这么久」：
     // 不能按逐句取段判缺口，仍按公式镜头 + 动态补镜铺满（既有行为）。
     const wholeTakeAudio = Boolean(request.input.externalNarrations?.some(item =>
@@ -671,8 +746,10 @@ export function queueFormulaV2Plan(db: Database.Database, projectId: string, bat
     const input: FormulaVoiceStageInput = { formatVersion: 1, script: scriptInput, voiceMode: mode,
       materials,
       // 逐句匹配的取段和合格候选：定声音的缺号替代与排时间的取段/补镜共用这一份。
-      lineTakes: wholeTakeAudio ? [] : buildFormulaSchedulingLineTakes(db, request, materials, output.planId),
-      judgment: judgment.judgment };
+      lineTakes: wholeTakeAudio ? [] : buildFormulaSchedulingLineTakes(db, request, materials, output.planId, match),
+      judgment: judgment.judgment,
+      ...(mode === 'narration' && !wholeTakeAudio && request.input.unifiedNarrationVersion
+        ? { unifiedNarrationVersion: request.input.unifiedNarrationVersion } : {}) };
     const id = randomUUID();
     db.prepare(`INSERT INTO live_mixcut_formula_voice_stages
       (id,selectionStageId,judgmentStageId,revision,inputJson,createdAt) VALUES (?,?,?,1,?,?)`)
@@ -684,8 +761,9 @@ export function queueFormulaV2Plan(db: Database.Database, projectId: string, bat
 
   const voice = readFormulaVoiceResult(db, selectStage.id);
   if (!voice) return;
+  const latestVoiceStageId = voiceStageId(db, selectStage.id)!;
   const narrationId = db.prepare('SELECT id FROM live_mixcut_formula_voice_narration_stages WHERE voiceStageId=?')
-    .get(voiceStageId(db, selectStage.id)!) as { id: string } | undefined;
+    .get(latestVoiceStageId) as { id: string } | undefined;
   if (voice.narrationLines.length && !narrationId) {
     const items: FormulaVoiceNarrationItem[] = voice.narrationLines.map(lineIndex => ({ id: `line-${lineIndex}`,
       lineIndex, text: voice.plan.lines[lineIndex].text }));
@@ -694,11 +772,21 @@ export function queueFormulaV2Plan(db: Database.Database, projectId: string, bat
       || speechContent(external.text) !== speechContent(lines.join('')))) {
       throw new BatchDomainError('conflict', '外部配音与实际朗读文案不一致，请重新核对整篇配音');
     }
+    const latestVoiceInput = readFormulaVoiceStage(db, latestVoiceStageId).input;
+    const fallback = voice.unifiedNarrationFallback ?? latestVoiceInput.unifiedNarrationFallback;
+    const unifiedVersion = !external && mode === 'narration' && !fallback
+      && isUnifiedNarrationVersion(request.input.unifiedNarrationVersion)
+      ? request.input.unifiedNarrationVersion : undefined;
+    const wholeText = items.map(item => item.text).join('\n');
     const input: FormulaVoiceNarrationStageInput = external
       ? { formatVersion: 1, service: null, items: [{ id: 'line-0', lineIndex: 0, text: external.text }],
         reuseKeys: [`external:${external.id}:${external.audio!.fingerprint}`], externalNarration: external }
       : { formatVersion: 1, service: request.input.ttsService ?? null,
-        items, reuseKeys: narrationReuseKeys(items, request.input.ttsService ?? null) };
+        items,
+        reuseKeys: unifiedVersion ? [formulaNarrationReuseKey(wholeText, request.input.ttsService ?? null)]
+          : narrationReuseKeys(items, request.input.ttsService ?? null),
+        ...(unifiedVersion ? { unifiedNarrationVersion: unifiedVersion } : {}),
+        ...(fallback ? { unifiedNarrationFallback: fallback } : {}) };
     const id = randomUUID();
     db.prepare('INSERT INTO live_mixcut_formula_voice_narration_stages (id,voiceStageId,inputJson,createdAt) VALUES (?,?,?,?)')
       .run(id, voiceStageId(db, selectStage.id)!, JSON.stringify(input), new Date().toISOString());

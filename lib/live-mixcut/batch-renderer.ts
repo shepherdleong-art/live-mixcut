@@ -1427,7 +1427,8 @@ export async function renderBatchOutputVersion(first: BatchRenderInput | Databas
       }
       let musicLabel = 'music';
       if (formulaAudio) {
-        const envelope = createMusicDuckingEnvelope(formulaAudio.plan.clips, readMusicDucking(snapshot.arrangement.music?.ducking));
+        const envelope = createMusicDuckingEnvelope(formulaAudio.duckingClips ?? formulaAudio.plan.clips,
+          readMusicDucking(snapshot.arrangement.music?.ducking));
         if (envelope.windows.length) {
           const expression = musicDuckingExpression(envelope);
           filters.push(`[music]aformat=channel_layouts=stereo,aeval=exprs='val(0)*(${expression})|val(1)*(${expression})':c=stereo[duckedMusic]`);

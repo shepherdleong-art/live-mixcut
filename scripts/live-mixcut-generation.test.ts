@@ -60,6 +60,13 @@ try {
   assert.ok(listOutputPlans(db, first.batchVersionId).every(plan => plan.currentVersionId === null), '有输入记录不等于已有可审成片');
   assert.throws(() => readFormulaGenerationRequest(db, 'other', batch, first.id), /不存在/);
   await assert.rejects(() => createFormulaGenerationRequest(db, 'p', batch, { ...input, settingsId: 'changed' }), /同一生成请求/);
+  // 幂等回读必须覆盖 editorialRulesVersion：同 requestKey 换规则版本不能被当作旧请求静默复用。
+  await assert.rejects(() => createFormulaGenerationRequest(db, 'p', batch, { ...input, editorialRulesVersion: 'action-state-evidence/1' }),
+    /动作\/状态证据规则版本/);
+  assert.equal(readFormulaGenerationRequest(db, 'p', batch, first.id).input.editorialRulesVersion, undefined,
+    '被拒绝的换版本请求不能改写已冻结的旧请求');
+  assert.deepEqual(await createFormulaGenerationRequest(db, 'p', batch, input), first,
+    '不带规则版本的旧请求仍按旧键幂等');
   await assert.rejects(() => createFormulaGenerationRequest(db, 'p', batch, { ...input, requestKey: 'another-click' }), /冻结/);
   const reopened = new Database(path.join(root, 'workbench.db'));
   try { assert.deepEqual(readFormulaGenerationRequest(reopened, 'p', batch, first.id), first, '新数据库连接可恢复完整请求'); }
@@ -79,6 +86,12 @@ try {
     createFormulaGenerationRequest(db, 'p', concurrent.batchId, concurrent)]);
   assert.deepEqual(pair[0], pair[1], '同时请求只能生成一套输出和种子');
   assert.equal(listOutputPlans(db, pair[0].batchVersionId).length, 3);
+  const race = await prepare('同一请求并发使用不同版本');
+  const raced = await Promise.allSettled([{}, { cutFitVersion: 'cut-fit/1' as const }].map(versions =>
+    createFormulaGenerationRequest(db, 'p', race.batchId, { ...race, rulesVersion: 'formula-generation/2', ...versions })));
+  assert.equal(raced.filter(result => result.status === 'fulfilled').length, 1);
+  const conflict = raced.find(result => result.status === 'rejected');
+  assert.match(String(conflict?.reason), /不同的切点规则版本/);
   const rollback = await prepare('事务失败');
   const beforeRollback = getBatchProduction(db, 'p', rollback.batchId);
   db.exec(`CREATE TRIGGER test_fail_second_plan BEFORE INSERT ON live_mixcut_output_plans WHEN NEW.seq=2

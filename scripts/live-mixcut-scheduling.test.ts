@@ -5,11 +5,12 @@
 import assert from 'node:assert/strict';
 import {
   arrangeFormulaTime, assignFormulaVoice, estimatedSpeechUs, framesToMicroseconds, microsecondsToFrames,
-  rotationIndex, validateFormulaShortFilm,
+  rotationIndex, validateFormulaShortFilm, CUT_FIT_VERSION,
   type NarrationTake, type SchedulingFile, type SchedulingInput, type SchedulingJudgment,
-  type SchedulingSlotMaterial, type SchedulingSpeech, type SchedulingWord,
+  type SchedulingLineTake, type SchedulingSlotMaterial, type SchedulingSpeech, type SchedulingWord,
+  type SchedulingUnifiedNarration,
 } from '../lib/live-mixcut/scheduling/index.ts';
-import { withFormulaFrozenActions } from '../lib/live-mixcut/formula/schedule.ts';
+import { buildFormulaSchedulePlan, withFormulaFrozenActions } from '../lib/live-mixcut/formula/schedule.ts';
 import type { FormulaGenerationRequest } from '../lib/live-mixcut/formula/generation.ts';
 
 const US = 1_000_000;
@@ -868,4 +869,218 @@ for (const action of [undefined, { start: 2, done: 4, end: 5 }]) {
 // 估算时长只作参考：字数为 0 时也给一个最短时长。
 assert.ok(estimatedSpeechUs('') >= 600_000);
 
+// 04：按真实词级时间把动作完成点对齐关键词；只改画面切点，声音/逐字字幕逐微秒不变。
+{
+  const text = '把书放好，看看效果怎么样。';
+  const durationUs = 3_200_000;
+  const p1 = file('P1', { in: 0, out: 10, duration: 10, action: { start: 2, done: 4, end: 6 } });
+  const materials = [material('P1', [p1])];
+  const plan = assignFormulaVoice(baseInput({ script: { scriptNumber: '1', copyIndex: 1, lines: [text], codes: ['P1'] }, materials }));
+  const narrationWords = words(text, 0, durationUs);
+  const narrations: NarrationTake[] = [{ lineIndex: 0, text, durationUs, words: narrationWords }];
+  const lineTakes: SchedulingLineTake[] = [{ lineIndex: 0, text, missing: null, takeInUs: 500_000, takeOutUs: 8_000_000,
+    candidates: [p1], need: { subject: '书', detail: null, action: '放' } }];
+  const legacy = arrangeFormulaTime({ plan, materials, narrations, judgment: null, scriptNumber: '1', copyIndex: 1, lineTakes });
+  const cutFit = arrangeFormulaTime({ plan, materials, narrations, judgment: null, scriptNumber: '1', copyIndex: 1, lineTakes,
+    cutFitVersion: CUT_FIT_VERSION });
+  const oldShot = legacy.clips[0], newShot = cutFit.clips[0];
+  assert.deepEqual(validateFormulaShortFilm({ plan, timeline: cutFit, materials }), []);
+  assert.equal(oldShot.sourceInUs, 1_320_000, '旧规则仍从完成余量贴着句尾倒推');
+  assert.equal(oldShot.sourceOutUs, 5_280_000, '旧规则出点 4.52s 再沿用 0.75 秒收尾');
+  assert.equal(newShot.sourceInUs, 3_000_000, '新规则：完成点(4.0s)在词尾(约0.985s)入画');
+  assert.equal(newShot.sourceOutUs, 6_960_000, '新规则出点 6.20s 同样按原规则收尾（不越过取段窗 8s）');
+  assert.equal(newShot.sourceInUs + 1_000_000, 4_000_000, '动作完成点在台词念完「放好」后 1.0s 入画，与词尾差不超过 1 帧');
+  assert.equal(cutFit.cutDecisions![0].sourceOutUs, 6_200_000);
+  assert.ok(cutFit.cutDecisions![0].sourceOutUs - 4_000_000 >= 13 * 40_000, '动作完成后至少保留现有 0.5 秒余量');
+  assert.equal(cutFit.totalFrames, legacy.totalFrames, '总帧数不变');
+  assert.deepEqual(cutFit.sounds, legacy.sounds, '声音起止与文本逐微秒不变');
+  assert.deepEqual(cutFit.words, legacy.words, 'TimelineWord 字幕时间不漂移');
+  assert.deepEqual(cutFit.clips.filter(clip => clip.kind === 'vo').map(clip => clip.sourceInUs), legacy.clips.filter(clip => clip.kind === 'vo').map(clip => clip.sourceInUs));
+  assert.equal(cutFit.cutFitVersion, CUT_FIT_VERSION);
+  assert.equal(legacy.cutFitVersion, undefined, '未传规则版本不产出新字段');
+  assert.equal(cutFit.cutDecisions?.length, 1);
+  const decision = cutFit.cutDecisions![0];
+  assert.deepEqual(decision.lineIndexes, [0]);
+  assert.equal(decision.assetId, 'P1');
+  assert.equal(decision.sourceInUs, 3_000_000);
+  assert.equal(decision.sourceOutUs, 6_200_000);
+  assert.equal(decision.timelineStartFrame, 0);
+  assert.equal(decision.timelineEndFrame, 80);
+  assert.deepEqual(decision.anchor, { text: '放好', startUs: 492_308, endUs: 984_616 });
+  assert.equal(decision.doneUs, 4_000_000);
+  assert.equal(decision.holdFrames, 13);
+  assert.equal(decision.sharedFromLine, null);
+  assert.equal(decision.borrowedFrames, 0);
+  assert.match(decision.reason, /放好/);
+  // 无新重叠/静帧/越界：相邻片段时间线首尾相接，源帧数等于时间线帧数。
+  for (let index = 1; index < cutFit.clips.length; index += 1) {
+    assert.equal(cutFit.clips[index].timelineStartFrame, cutFit.clips[index - 1].timelineEndFrame);
+  }
+  for (const clip of cutFit.clips) {
+    assert.equal(microsecondsToFrames(clip.sourceOutUs) - microsecondsToFrames(clip.sourceInUs),
+      clip.timelineEndFrame - clip.timelineStartFrame);
+  }
+}
+
+// 04 回退矩阵：无可靠词/空词表、人工锁定必须与旧输出逐字段一致；省略版本号也是旧行为。
+{
+  const text = '把书放好，看看效果怎么样。';
+  const p1 = file('P1', { in: 0, out: 10, duration: 10, action: { start: 2, done: 4, end: 6 } });
+  const materials = [material('P1', [p1])];
+  const plan = assignFormulaVoice(baseInput({ script: { scriptNumber: '1', copyIndex: 1, lines: [text], codes: ['P1'] }, materials }));
+  const emptyNarration: NarrationTake[] = [{ lineIndex: 0, text, durationUs: 3_200_000, words: [] }];
+  const baseTakes = (manual: boolean): SchedulingLineTake[] => [{ lineIndex: 0, text, manual, missing: null,
+    takeInUs: 500_000, takeOutUs: 7_000_000, candidates: [p1], need: { subject: '书', detail: null, action: '放' } }];
+  const legacyEmpty = arrangeFormulaTime({ plan, materials, narrations: emptyNarration, judgment: null,
+    scriptNumber: '1', copyIndex: 1, lineTakes: baseTakes(false) });
+  const cutEmpty = arrangeFormulaTime({ plan, materials, narrations: emptyNarration, judgment: null,
+    scriptNumber: '1', copyIndex: 1, lineTakes: baseTakes(false), cutFitVersion: CUT_FIT_VERSION });
+  assert.deepEqual(cutEmpty, legacyEmpty, '没有真实逐字时间时整条时间轴与旧规则一致');
+  const withWords: NarrationTake[] = [{ lineIndex: 0, text, durationUs: 3_200_000, words: words(text, 0, 3_200_000) }];
+  const legacyManual = arrangeFormulaTime({ plan, materials, narrations: withWords, judgment: null,
+    scriptNumber: '1', copyIndex: 1, lineTakes: baseTakes(true) });
+  const cutManual = arrangeFormulaTime({ plan, materials, narrations: withWords, judgment: null,
+    scriptNumber: '1', copyIndex: 1, lineTakes: baseTakes(true), cutFitVersion: CUT_FIT_VERSION });
+  assert.deepEqual(cutManual, legacyManual, '人工锁定的句子即使有词也保持旧切点');
+  assert.equal(cutManual.clips[0].sourceInUs, 1_320_000);
+  // 02 新规则存在但本句候选缺 policy：切点规划不接手，交给旧新规则路径决定（不伪造证明）。
+  const bare = arrangeFormulaTime({ plan, materials, narrations: withWords, judgment: null,
+    scriptNumber: '1', copyIndex: 1, lineTakes: baseTakes(false), cutFitVersion: CUT_FIT_VERSION,
+    editorialRulesVersion: 'action-state-evidence/1' });
+  assert.equal(bare.cutDecisions, undefined, '缺 policy 的旧新规则输入不产出切点决策');
+  assert.ok(bare.lineGaps.length > 0 || bare.clips.every(clip => !clip.editorialProof), '缺证明时沿用旧新规则结果，不冒充已复验');
+}
+
+// 04：外部整篇配音按行均分（words 为空，不推断逐字时间）→ 与旧输出逐字段一致，仍只播放一次整段声音。
+{
+  const line = '把书放好，看看效果怎么样。';
+  const p1 = file('P1', { in: 0, out: 10, duration: 10, action: { start: 2, done: 4, end: 6 } });
+  const materials = [material('P1', [p1])];
+  const voicePlan = assignFormulaVoice(baseInput({ voiceMode: 'narration', script: { scriptNumber: '1', copyIndex: 1,
+    lines: [line], codes: ['P1'] }, materials }));
+  const narration = { status: 'ready' as const, algorithmVersion: 'formula-narration-stage/2' as const, executionReady: false as const,
+    items: [{ id: 'line-0', lineIndex: 0, text: line, audio: { relativePath: 'audio/ext.wav', fingerprint: 'ext-fp',
+      durationUs: 3_200_000, words: [], timingSource: 'manual' as const, externalNarrationId: 'external-1' } }] };
+  const lineTakes: SchedulingLineTake[] = [{ lineIndex: 0, text: line, missing: null, takeInUs: 500_000, takeOutUs: 7_000_000,
+    candidates: [p1], need: { subject: '书', detail: null, action: '放' } }];
+  const baseInputPlan = { script: { scriptNumber: '1', copyIndex: 1, lines: [line], codes: ['P1'] }, plan: voicePlan,
+    materials, judgment: { similar: [], bestVo: null, related: [] }, narration, lineTakes };
+  const legacy = buildFormulaSchedulePlan(baseInputPlan);
+  const cut = buildFormulaSchedulePlan({ ...baseInputPlan, cutFitVersion: CUT_FIT_VERSION });
+  assert.deepEqual(cut, legacy, '外部整篇均分时不使用按词切点，整条时间轴保持旧行为');
+  assert.equal(cut.sounds.length, 1);
+  assert.equal(cut.sounds[0].externalNarrationId, 'external-1');
+  assert.equal(cut.cutDecisions, undefined);
+}
+
+// 04：原声口播镜头仍按原样取段/留余量，只对同片里需要配音的镜头按词级时间移切点。
+{
+  const voText = '现场原话';
+  const shotText = '把书放好，看看效果怎么样。';
+  const vo = file('VO1', { duration: 8, in: 0.5, out: 7.5, speech: speech(voText, 2, 4) });
+  const p1 = file('P1', { duration: 10, in: 0, out: 10, action: { start: 2, done: 4, end: 6 } });
+  const materials = [material('VO1', [vo], { voLine: voText }), material('P1', [p1])];
+  const plan = assignFormulaVoice(baseInput({ voiceMode: 'mixed', materials,
+    script: { scriptNumber: '1', copyIndex: 1, lines: [voText, shotText], codes: ['VO1', 'P1'] } }));
+  assert.equal(plan.lines[0].fate?.type, 'source');
+  const narrations: NarrationTake[] = [{ lineIndex: 1, text: shotText, durationUs: 3_200_000,
+    words: words(shotText, 0, 3_200_000) }];
+  const lineTakes: SchedulingLineTake[] = [{ lineIndex: 1, text: shotText, missing: null,
+    takeInUs: 500_000, takeOutUs: 8_000_000, candidates: [p1], need: { subject: '书', detail: null, action: '放' } }];
+  const legacy = arrangeFormulaTime({ plan, materials, narrations, judgment: null, scriptNumber: '1', copyIndex: 1, lineTakes });
+  const cut = arrangeFormulaTime({ plan, materials, narrations, judgment: null, scriptNumber: '1', copyIndex: 1, lineTakes,
+    cutFitVersion: CUT_FIT_VERSION });
+  assert.deepEqual(validateFormulaShortFilm({ plan, timeline: cut, materials }), []);
+  const legacyVo = legacy.clips.find(clip => clip.kind === 'vo')!;
+  const cutVo = cut.clips.find(clip => clip.kind === 'vo')!;
+  assert.deepEqual(cutVo, legacyVo, '原声口播镜头的取段/声音/字幕不被切点规划改动');
+  assert.deepEqual(cut.sounds, legacy.sounds, '原声与配音起止逐帧不变');
+  assert.deepEqual(cut.words, legacy.words, '原声逐字字幕不变');
+  assert.equal(cut.cutDecisions?.length, 1);
+  assert.deepEqual(cut.cutDecisions![0].lineIndexes, [1], '只为配音句产出切点决策');
+  assert.equal(cut.cutDecisions![0].assetId, 'P1');
+  assert.notEqual(cut.clips.find(clip => clip.kind === 'shot')!.sourceInUs, legacy.clips.find(clip => clip.kind === 'shot')!.sourceInUs);
+}
+
+// 06 single-take scheduling pure assertions
+{
+  const line0 = '把10本放好。';
+  const line1 = '再放两本。';
+  const p1 = file('P1', { duration: 10, in: 0, out: 10 });
+  const p2 = file('P2', { duration: 10, in: 0, out: 10 });
+  const materials = [material('P1', [p1]), material('P2', [p2])];
+  const plan = assignFormulaVoice(baseInput({ voiceMode: 'narration', materials,
+    script: { scriptNumber: '1', copyIndex: 1, lines: [line0, line1], codes: ['P1', 'P2'] } }));
+  const unified: SchedulingUnifiedNarration = {
+    version: 'single-take/1', durationUs: 3_200_000, relativePath: 'live-mixcut/narration/p/whole/narration.wav',
+    contentFingerprint: 'whole-fp',
+    words: [
+      { text: '把', startUs: 100_000, endUs: 300_000 }, { text: '10', startUs: 300_000, endUs: 600_000 },
+      { text: '本', startUs: 600_000, endUs: 800_000 }, { text: '放好。', startUs: 800_000, endUs: 1_200_000 },
+      { text: '再', startUs: 1_600_000, endUs: 1_800_000 }, { text: '放', startUs: 1_800_000, endUs: 2_100_000 },
+      { text: '两本', startUs: 2_100_000, endUs: 2_600_000 },
+    ],
+    lines: [
+      { lineIndex: 0, text: line0, speechStartUs: 100_000, speechEndUs: 1_200_000, windowStartUs: 0, windowEndUs: 1_600_000,
+        words: [{ text: '把', startUs: 100_000, endUs: 300_000 }, { text: '10', startUs: 300_000, endUs: 600_000 },
+          { text: '本', startUs: 600_000, endUs: 800_000 }, { text: '放好。', startUs: 800_000, endUs: 1_200_000 }] },
+      { lineIndex: 1, text: line1, speechStartUs: 1_600_000, speechEndUs: 2_600_000, windowStartUs: 1_600_000, windowEndUs: 3_200_000,
+        words: [{ text: '再', startUs: 1_600_000, endUs: 1_800_000 }, { text: '放', startUs: 1_800_000, endUs: 2_100_000 },
+          { text: '两本', startUs: 2_100_000, endUs: 2_600_000 }] },
+    ],
+  };
+  const timeline = arrangeFormulaTime({ plan, materials, narrations: [], judgment: null, scriptNumber: '1', copyIndex: 1,
+    unifiedNarration: unified });
+  assert.deepEqual(validateFormulaShortFilm({ plan, timeline, materials }), []);
+  const narrationSounds = timeline.sounds.filter(sound => sound.kind === 'narration');
+  assert.equal(narrationSounds.length, 1);
+  const sound = narrationSounds[0];
+  assert.equal(sound.id, 'narration:unified');
+  assert.equal(sound.narrationId, 'unified');
+  assert.equal(sound.unifiedNarrationVersion, 'single-take/1');
+  assert.deepEqual(sound.lineIndexes, [0, 1]);
+  assert.equal(sound.timelineStartUs, 0);
+  assert.equal(sound.timelineEndUs, 3_200_000);
+  assert.equal(sound.timelineEndFrame, 80);
+  assert.equal(sound.sourceInUs, 0);
+  assert.equal(sound.sourceOutUs, 3_200_000);
+  assert.equal(sound.relativePath, unified.relativePath);
+  assert.equal(sound.contentFingerprint, 'whole-fp');
+  assert.equal(timeline.words.length, 7);
+  assert.ok(timeline.words.every(word => word.soundId === 'narration:unified'));
+  assert.deepEqual(timeline.words.map(word => word.text), ['把', '10', '本', '放好。', '再', '放', '两本']);
+  assert.deepEqual(timeline.words.map(word => [word.startUs, word.endUs]), unified.words.map(word => [word.startUs, word.endUs]));
+  const shot1 = timeline.clips.find(clip => clip.logicalCode === 'P1')!;
+  const shot2 = timeline.clips.find(clip => clip.logicalCode === 'P2')!;
+  assert.equal(shot1.timelineStartFrame, 0);
+  assert.equal(shot1.timelineEndFrame, 40);
+  assert.equal(shot2.timelineStartFrame, 40);
+  assert.equal(shot2.timelineStartUs, 1_600_000);
+  assert.equal(timeline.clips[timeline.clips.length - 1].timelineEndUs, timeline.totalDurationUs);
+  // 04 切点规划仍可显式启用：只改画面取段，整段声音/字幕/行窗口预算不漂移。
+  const lineTakes: SchedulingLineTake[] = [
+    { lineIndex: 0, text: line0, missing: null, takeInUs: 500_000, takeOutUs: 8_000_000,
+      candidates: [p1], need: { subject: '本', detail: null, action: '放' } },
+    { lineIndex: 1, text: line1, missing: null, takeInUs: 500_000, takeOutUs: 8_000_000,
+      candidates: [p2], need: { subject: '本', detail: null, action: '放' } },
+  ];
+  const legacyLineTakes = arrangeFormulaTime({ plan, materials, narrations: [], judgment: null, scriptNumber: '1', copyIndex: 1,
+    unifiedNarration: unified, lineTakes });
+  const cutFitTimeline = arrangeFormulaTime({ plan, materials, narrations: [], judgment: null, scriptNumber: '1', copyIndex: 1,
+    unifiedNarration: unified, lineTakes, cutFitVersion: CUT_FIT_VERSION });
+  assert.equal(cutFitTimeline.cutFitVersion, CUT_FIT_VERSION);
+  assert.equal(cutFitTimeline.cutDecisions?.length, 2, '统一整稿配音每句仍产出切点决策');
+  assert.deepEqual(cutFitTimeline.sounds, legacyLineTakes.sounds, '整段 WAV 仍只排一次且起止不漂移');
+  assert.deepEqual(cutFitTimeline.words, legacyLineTakes.words, '整段真实词字幕时间不漂移');
+  assert.deepEqual(validateFormulaShortFilm({ plan, timeline: cutFitTimeline, materials }), []);
+  assert.deepEqual(cutFitTimeline.clips.map(clip => clip.timelineEndFrame), legacyLineTakes.clips.map(clip => clip.timelineEndFrame),
+    '画面预算仍按真实行窗口帧数');
+  assert.throws(() => arrangeFormulaTime({ plan, materials, narrations: [], judgment: null, scriptNumber: '1', copyIndex: 1,
+    unifiedNarration: { ...unified, lines: [unified.lines[0], { ...unified.lines[1], windowStartUs: 1_700_000 }] } }),
+  /整稿配音|窗口|行/);
+  assert.throws(() => arrangeFormulaTime({ plan, materials, narrations: [], judgment: null, scriptNumber: '1', copyIndex: 1,
+    unifiedNarration: { ...unified, durationUs: 3_300_000 } }), /整稿配音|窗口|时长/);
+  assert.throws(() => arrangeFormulaTime({ plan, materials, narrations: [], judgment: null, scriptNumber: '1', copyIndex: 1,
+    unifiedNarration: { ...unified, lines: [unified.lines[0]] } }), /整稿配音|缺少|行/);
+}
 console.log('live-mixcut scheduling tests passed');

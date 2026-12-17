@@ -28,8 +28,11 @@ const { createFormulaGenerationRequest, readFormulaGenerationRequest } = await i
 const { getFormulaCollection } = await import('../lib/live-mixcut/formula/collection-store.ts');
 const { registerManagedCopy } = await import('../lib/live-mixcut/media-catalog.ts');
 const { registerFormulaAssetBinding, setFormulaMaterialDisabled } = await import('../lib/live-mixcut/formula/material-bindings.ts');
-const { saveFormulaMaterialAnalysis } = await import('../lib/live-mixcut/formula/material-analysis.ts');
-const { VIDEO_BOUNDARY_ANALYSIS_METHOD } = await import('../lib/media-core/adapters/video-analysis.ts');
+const { saveFormulaMaterialAnalysis, saveFormulaActionEvidence, readFormulaActionEvidence } = await import('../lib/live-mixcut/formula/material-analysis.ts');
+const { readFormulaMaterialView } = await import('../lib/live-mixcut/formula/material-view.ts');
+const { VIDEO_BOUNDARY_ANALYSIS_METHOD, VIDEO_ACTION_EVIDENCE_VERSION } = await import('../lib/media-core/adapters/video-analysis.ts');
+const { EDITORIAL_RULES_VERSION } = await import('../lib/live-mixcut/editorial/action-state-policy.ts');
+const { validateFormulaLineMatchDocument } = await import('../lib/live-mixcut/formula/line-match-store.ts');
 const { runFfmpeg } = await import('../lib/ffmpeg.ts');
 const { readFormulaLineMatch } = await import('../lib/live-mixcut/formula/line-match-store.ts');
 const { evaluateFormulaLineCandidate, evaluateFormulaLines, resolveFormulaLineMatches,
@@ -84,6 +87,10 @@ interface MaterialSpec {
   inUs: number;
   outUs: number;
   action?: { seen: boolean; startUs: number; doneUs: number | null; endUs: number };
+  /** 02：同号多文件需要不同画面内容指纹时换色。 */
+  variant?: number;
+  /** 02：版本化动作/状态事实。 */
+  evidence?: import('../lib/media-core/action-evidence.ts').VideoActionEvidence;
 }
 
 const workbookOf = (scripts: Array<{ number: string; platform: string; formula: string; bodyText: string }>) => {
@@ -119,7 +126,9 @@ async function addMaterial(batchId: string, spec: MaterialSpec) {
   const source = path.join(root, `fixture-${++fileCounter}.mp4`);
   // 每个素材一份内容不同的小视频：素材身份按内容指纹去重，不同画面必须是不同文件。
   const colors = ['red', 'blue', 'green', 'yellow', 'purple', 'orange', 'white', 'gray'];
-  const color = colors[(spec.code.charCodeAt(1) * 7 + spec.code.length) % colors.length];
+  const color = spec.variant !== undefined
+    ? `0x${((fileCounter * 0x1f1f1f + 0x101010 + spec.variant * 0x070707) % 0xffffff).toString(16).padStart(6, '0')}`
+    : colors[(spec.code.charCodeAt(1) * 7 + spec.code.length) % colors.length];
   await runFfmpeg(['-f', 'lavfi', '-i', `color=${color}:s=64x64:r=25:d=4`, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', source]);
   const assetId = await registerManagedCopy(db, 'p', { sourcePath: source });
   const binding = registerFormulaAssetBinding(db, 'p', batchId, { assetId, sourcePath: `实拍/${spec.file}` });
@@ -137,6 +146,7 @@ async function addMaterial(batchId: string, spec: MaterialSpec) {
       scenes: [{ startUs: 0, endUs: durationUs, description: spec.summary, labels: [], qualityScore: 1 }],
       ...(spec.action ? { action: { description: spec.summary, kind: 'discrete' as const, prepUs: null,
         reason: '测试动作打点', stepUs: 40_000, ...spec.action } } : {}),
+      ...(spec.evidence ? { actionEvidence: spec.evidence } : {}),
     },
   });
   // 人工有效片段是这一版唯一被生成接受的有效片段依据（ADR-0009）。
@@ -150,11 +160,13 @@ async function addMaterial(batchId: string, spec: MaterialSpec) {
 }
 
 async function generate(batch: { batchId: string; settingsId: string }, requestKey: string,
-  model: TextJsonModel | null, options: { rulesVersion?: 'formula-generation/1' | 'formula-generation/2' } = {}): Promise<FormulaGenerationRequest> {
+  model: TextJsonModel | null, options: { rulesVersion?: 'formula-generation/1' | 'formula-generation/2';
+    editorialRulesVersion?: typeof EDITORIAL_RULES_VERSION } = {}): Promise<FormulaGenerationRequest> {
   const view = readFormulaSettings(db, 'p', batch.batchId);
   return createFormulaGenerationRequest(db, 'p', batch.batchId, {
     requestKey, settingsId: batch.settingsId, expectedInputRevision: view.inputRevision,
     rulesVersion: options.rulesVersion ?? 'formula-generation/2', matchModel: model,
+    ...(options.editorialRulesVersion ? { editorialRulesVersion: options.editorialRulesVersion } : {}),
   });
 }
 
@@ -570,7 +582,329 @@ try {
     assert.deepEqual(match.document.lines.map(line => line.status), ['matched', 'match_failed']);
   }
 
+  // 十一、02 新规则（显式 opt-in）：独立需求、候选短 ID、同号多文件、同片多动作、低分唯一正确。
+  const US = 1_000_000;
+  const mkFact = (overrides: Record<string, unknown>) => ({
+    id: 'a1', kind: 'transition', subject: '书', location: '床头', action: '放下',
+    beforeStates: ['书在手里'], afterStates: ['书已放稳'], startUs: 100_000, doneUs: 1_000_000,
+    observedFromUs: 0, endUs: 1_900_000, evidenceTimesUs: [100_000, 1_000_000], uncertainReasons: [],
+    ...overrides,
+  });
+  const mkEvidence = (facts: unknown[]) => ({ version: VIDEO_ACTION_EVIDENCE_VERSION, method: 'fixture-vision/1',
+    modelIdentity: { providerId: 'fixture', model: 'fixture-vision' },
+    facts: facts as import('../lib/media-core/action-evidence.ts').VideoActionFact[] });
+  const takeFact = mkFact({ id: 'take-1', action: '取书', beforeStates: ['书在床头'], afterStates: ['书在手里'],
+    startUs: 100_000, doneUs: 900_000, observedFromUs: 0, endUs: 1_500_000, evidenceTimesUs: [100_000, 900_000] });
+  const putFact = mkFact({ id: 'put-1', action: '放下', beforeStates: ['书在手里'], afterStates: ['书已放稳'],
+    startUs: 2_100_000, doneUs: 3_000_000, observedFromUs: 2_000_000, endUs: 3_900_000,
+    evidenceTimesUs: [2_100_000, 3_000_000] });
+
+  // 工作台用后台选片任务发起首次配镜。漏答的句子必须能回读并按条重试。
+  const deferred = await createBatch('后台新规则配镜', [
+    { number: '56', platform: '抖音', formula: 'M84 M84', bodyText: '放下书\n床头还能放绘本吗？' },
+  ], 2);
+  await addMaterial(deferred.batchId, { code: 'M84', file: 'M84_近景_放书_抖快.mp4',
+    summary: '床头放下书', inUs: 0, outUs: 4_000_000, evidence: mkEvidence([putFact]) });
+  const deferredRequest = await createFormulaGenerationRequest(db, 'p', deferred.batchId, {
+    ...input, settingsId: deferred.settingsId, expectedInputRevision: readFormulaSettings(db, 'p', deferred.batchId).inputRevision,
+    editorialRulesVersion: EDITORIAL_RULES_VERSION,
+  });
+  const putLine = (body: Record<string, unknown>) => {
+    const [candidate] = body.candidates as Array<{ candidateId: string; factId: string }>;
+    return { lineIndex: 0, need: { kind: 'transition', explicit: true, subject: '书', action: '放下', location: '床头' },
+      candidates: [{ candidateId: candidate.candidateId, matchedFactIds: [candidate.factId], score: 7 }] };
+  };
+  const incomplete = createModel(body => ({ lines: [putLine(body)] }));
+  await runPendingOnce({ db, workerId: 'background-v2', concurrency: 2,
+    executors: [createFormulaStageExecutor(async () => null, async () => incomplete.model)], log: () => {} });
+  for (const output of deferredRequest.outputs) {
+    const match = readFormulaLineMatch(db, output.planId)!.document;
+    assert.equal(match.structureVersion, 'formula-line-matching/2');
+    assert.deepEqual(match.lines.map(line => line.status), ['matched', 'match_failed']);
+  }
+  const recovery = createModel(body => ({ lines: [putLine(body), {
+    lineIndex: 1, need: { kind: 'discourse', explicit: false }, candidates: [],
+  }] }));
+  const retry = await retryFormulaLineMatching(db, 'p', deferred.batchId, deferredRequest.outputs[0]!.planId,
+    { requestKey: 'retry-deferred', expectedRevision: 1, model: recovery.model });
+  assert.equal(retry.status, 'complete');
+  assert.equal(readFormulaLineMatch(db, deferredRequest.outputs[1]!.planId)!.document.status, 'incomplete');
+
+  const multiBatch = await createBatch('02 同号多文件候选身份', [
+    { number: '61', platform: '抖音', formula: 'M85 M85 M85', bodyText: '床头放下书\n把书拿走\n床头还能放绘本吗？有娃的赶紧冲' },
+  ], 1);
+  const putMaterial = await addMaterial(multiBatch.batchId, { code: 'M85', variant: 0,
+    file: 'M85_近景_使用_A.mp4', summary: '模特把书放稳在床头', inUs: 0, outUs: 4_000_000,
+    evidence: mkEvidence([putFact]) });
+  const takeMaterial = await addMaterial(multiBatch.batchId, { code: 'M85', variant: 1,
+    file: 'M85_近景_使用_B.mp4', summary: '模特从床头把书拿走', inUs: 0, outUs: 4_000_000,
+    evidence: mkEvidence([takeFact]) });
+  assert.notEqual(putMaterial.assetId, takeMaterial.assetId, '同号两份文件必须是不同内容身份');
+  // 事实读回与素材视图透传：人工标签不是事实来源，版本化证据不能被旧单 action 顶替。
+  assert.equal(readFormulaActionEvidence(db, 'p', putMaterial.binding.contentFingerprint)?.facts[0]?.id, 'put-1');
+  const v2PromptSeen: Array<Record<string, unknown>> = [];
+  let v2Calls = 0;
+  const v2Model = createModel(body => {
+    v2Calls += 1;
+    const script = body.script as { lines: Array<{ lineIndex: number; text: string }> };
+    const candidates = body.candidates as Array<Record<string, any>>;
+    if (v2PromptSeen.length === 0) v2PromptSeen.push(...candidates);
+    const needPut = { kind: 'transition', explicit: true, subject: '书', detail: null, action: '放下',
+      location: '床头', beforeStates: ['书在手里'], afterStates: ['书已放稳'], quote: null };
+    const needTake = { kind: 'transition', explicit: true, subject: '书', detail: null, action: '取书',
+      location: '床头', beforeStates: ['书在床头'], afterStates: ['书在手里'], quote: null };
+    const needGuide = { kind: 'discourse', explicit: false, subject: null, detail: null, action: null,
+      location: null, beforeStates: [], afterStates: [], quote: '床头还能放绘本吗？有娃的赶紧冲' };
+    const ref = (factAction: string, score: number) => {
+      const entry = candidates.find(item => item.action === factAction)!;
+      return { candidateId: entry.candidateId, score, matchedFactIds: [entry.factId] };
+    };
+    return { lines: script.lines.map(line => line.text.includes('放下书')
+      ? { lineIndex: line.lineIndex, need: needPut, candidates: [ref('取书', 10), ref('放下', 2)] }
+      : line.text.includes('拿走')
+        ? { lineIndex: line.lineIndex, need: needTake, candidates: [ref('放下', 9), ref('取书', 5)] }
+        : { lineIndex: line.lineIndex, need: needGuide, candidates: [ref('放下', 4)] }) };
+  });
+  assert.equal(v2PromptSeen.length, 0);
+  const multiRequest = await generate(multiBatch, 'v2-multi-file', v2Model.model,
+    { editorialRulesVersion: EDITORIAL_RULES_VERSION });
+  assert.equal(v2Calls, 1);
+  assert.equal(multiRequest.input.materialSnapshot!.structureVersion, 'formula-generation-material-snapshot/3',
+    '新规则显式冻结素材快照 /3，旧 /2 不原地升格');
+  const multiDoc = readFormulaLineMatch(db, multiRequest.outputs[0]!.planId)!.document;
+  assert.equal(multiDoc.structureVersion, 'formula-line-matching/2');
+  assert.equal(multiDoc.promptVersion, 'formula-line-matching/2');
+  assert.equal(multiDoc.editorialRulesVersion, EDITORIAL_RULES_VERSION);
+  assert.equal(v2PromptSeen.length, 2, '同号两份文件各自发一个候选，不再只用 anchor 描述');
+  assert.equal(new Set(v2PromptSeen.map(item => item.candidateId)).size, 2);
+  assert.deepEqual(multiDoc.lines.map(line => line.code), ['M85', 'M85', 'M85']);
+  assert.equal(multiDoc.lines[0]!.assetId, putMaterial.assetId, '方向相反的高分取书被淘汰');
+  assert.equal(multiDoc.lines[0]!.score, 2, '低分唯一合格候选仍被选中（新规则不以 3 分否决）');
+  const takeRejected = multiDoc.lines[0]!.candidates.find(candidate => candidate.assetId === takeMaterial.assetId)!;
+  assert.equal(takeRejected.eligible, false);
+  assert.equal(takeRejected.decision, 'rejected');
+  assert.equal(takeRejected.reasonCode, 'direction_conflict');
+  assert.match(String(takeRejected.rejectedReason), /方向相反/);
+  assert.equal(multiDoc.lines[1]!.assetId, takeMaterial.assetId, '拿书句选真实取书文件，不等同于同号另一份');
+  assert.equal(multiDoc.lines[1]!.score, 5);
+  assert.deepEqual(multiDoc.lines[0]!.candidateId !== multiDoc.lines[1]!.candidateId, true);
+  assert.equal(multiDoc.lines[2]!.need.kind, 'discourse');
+  assert.equal(multiDoc.lines[2]!.status, 'matched', '疑问/引导语不强求动作，仍可选用普通画面');
+  assert.deepEqual(multiDoc.lines[2]!.policy!.requiredEvidenceUs, []);
+  assert.ok((multiDoc.metrics?.issuedCandidates ?? 0) >= 2);
+  assert.equal(typeof multiDoc.metrics?.eligible, 'number');
+  assert.equal(typeof multiDoc.metrics?.uncertain, 'number');
+  console.log('02 候选计数', JSON.stringify({ ...multiDoc.metrics, lines: multiDoc.lines.length }));
+  const viewForEvidence = readFormulaMaterialView(db, 'p', multiBatch.batchId);
+  const viewPut = viewForEvidence.items.find(item => item.assetId === putMaterial.assetId)!;
+  assert.equal(viewPut.analysis?.actionEvidence?.facts[0]?.id, 'put-1', '素材视图保留版本化动作证据');
+
+  // 十二、同片多动作：同一原片两个候选身份分别承担先放后取，不按 assetId 合并吞掉。
+  const chainBatch = await createBatch('02 同片多动作', [
+    { number: '62', platform: '抖音', formula: 'M84 M84', bodyText: '先把书放下\n再把书拿起来' },
+  ], 1);
+  const chainMaterial = await addMaterial(chainBatch.batchId, { code: 'M84', variant: 2,
+    file: 'M84_近景_使用.mp4', summary: '先取书再放稳回床头', inUs: 0, outUs: 4_000_000,
+    evidence: mkEvidence([takeFact, putFact]) });
+  const chainModel = createModel(body => {
+    const script = body.script as { lines: Array<{ lineIndex: number; text: string }> };
+    const candidates = body.candidates as Array<Record<string, any>>;
+    return { lines: script.lines.map(line => line.text.includes('放下')
+      ? { lineIndex: line.lineIndex, need: { kind: 'transition', explicit: true, subject: '书', action: '放下',
+          location: '床头', beforeStates: ['书在手里'], afterStates: ['书已放稳'] },
+        candidates: candidates.filter(item => item.action === '放下').map(item => ({ candidateId: item.candidateId, score: 1, matchedFactIds: [item.factId] })) }
+      : { lineIndex: line.lineIndex, need: { kind: 'transition', explicit: true, subject: '书', action: '取书',
+          location: '床头', beforeStates: ['书在床头'], afterStates: ['书在手里'] },
+        candidates: candidates.filter(item => item.action === '取书').map(item => ({ candidateId: item.candidateId, score: 1, matchedFactIds: [item.factId] })) }) };
+  });
+  const chainRequest = await generate(chainBatch, 'v2-same-asset-actions', chainModel.model,
+    { editorialRulesVersion: EDITORIAL_RULES_VERSION });
+  const chainDoc = readFormulaLineMatch(db, chainRequest.outputs[0]!.planId)!.document;
+  assert.equal(chainDoc.lines[0]!.assetId, chainMaterial.assetId);
+  assert.equal(chainDoc.lines[1]!.assetId, chainMaterial.assetId, '同一原片另一动作不被资产级去重吞掉');
+  assert.notEqual(chainDoc.lines[0]!.candidateId, chainDoc.lines[1]!.candidateId);
+  assert.deepEqual(chainDoc.lines[0]!.policy!.requiredEvidenceUs, [{ inUs: 2_100_000, outUs: 3_500_000 }]);
+  assert.deepEqual(chainDoc.lines[1]!.policy!.requiredEvidenceUs, [{ inUs: 100_000, outUs: 1_400_000 }]);
+  assert.equal(chainDoc.metrics?.issuedCandidates, 2, '同片两个动作是两个候选');
+  const chainSelection = await selectFormulaOutputV2(db, 'p', chainRequest, chainRequest.outputs[0]!,
+    new AbortController().signal, { verify: (assetId, fingerprint, sources, signal) => verifyFormulaCandidate(db, 'p', assetId, fingerprint, sources, signal) });
+  assert.equal(chainSelection.status, 'selected');
+
+  // 十三、人工固定仍锁文件：模型没排到也选对该文件里符合本句的动作窗；不兼容则留人工缺口。
+  const manualV2Batch = await createBatch('02 人工锁定动作窗', [
+    { number: '63', platform: '抖音', formula: 'M90 M90', bodyText: '床头放下书\n把书拿走' },
+  ], 1);
+  const manualV2Material = await addMaterial(manualV2Batch.batchId, { code: 'M90', variant: 3,
+    file: 'M90_近景_使用.mp4', summary: '先取后放同一原片', inUs: 0, outUs: 4_000_000,
+    evidence: mkEvidence([takeFact, putFact]) });
+  const manualV2Rev = readFormulaSettings(db, 'p', manualV2Batch.batchId).inputRevision;
+  saveFormulaSelectionRules(db, 'p', manualV2Batch.batchId, {
+    expectedInputRevision: manualV2Rev, expectedRulesRevision: 0, scriptsSessionId: manualV2Batch.scriptsSessionId,
+    rules: { primary: [], overrides: [{ scriptKey: '1:2', slotIndex: 0, logicalCode: 'M90', sourceLogicalCode: 'M90',
+      assetId: manualV2Material.assetId }], rotation: [], replacements: [] },
+  });
+  const manualV2Model = createModel(body => {
+    const script = body.script as { lines: Array<{ lineIndex: number; text: string }> };
+    const candidates = body.candidates as Array<Record<string, any>>;
+    return { lines: script.lines.map(line => line.text.includes('放下')
+      ? { lineIndex: line.lineIndex, need: { kind: 'transition', explicit: true, subject: '书', action: '放下',
+          location: '床头', beforeStates: ['书在手里'], afterStates: ['书已放稳'] }, candidates: [] }
+      : { lineIndex: line.lineIndex, need: { kind: 'transition', explicit: true, subject: '书', action: '取书',
+          location: '床头', beforeStates: ['书在床头'], afterStates: ['书在手里'] },
+        candidates: candidates.filter(item => item.action === '取书').map(item => ({ candidateId: item.candidateId, score: 8, matchedFactIds: [item.factId] })) }) };
+  });
+  const manualV2Request = await generate(manualV2Batch, 'v2-manual-lock', manualV2Model.model,
+    { editorialRulesVersion: EDITORIAL_RULES_VERSION });
+  const manualV2Doc = readFormulaLineMatch(db, manualV2Request.outputs[0]!.planId)!.document;
+  assert.equal(manualV2Doc.lines[0]!.source, 'manual');
+  assert.equal(manualV2Doc.lines[0]!.assetId, manualV2Material.assetId);
+  assert.equal(manualV2Doc.lines[0]!.status, 'matched');
+  assert.deepEqual(manualV2Doc.lines[0]!.policy!.factIds, ['put-1'], '人工锁定文件后自动选该文件里放书的正确时段');
+  assert.deepEqual(manualV2Doc.lines[1]!.policy!.factIds, ['take-1']);
+
+  const incompatibleBatch = await createBatch('02 人工固定不兼容缺口', [
+    { number: '64', platform: '抖音', formula: 'M91', bodyText: '床头放下书' },
+  ], 1);
+  const incompatibleMaterial = await addMaterial(incompatibleBatch.batchId, { code: 'M91', variant: 4,
+    file: 'M91_近景_使用.mp4', summary: '只有把书拿走', inUs: 0, outUs: 4_000_000,
+    evidence: mkEvidence([takeFact]) });
+  await addMaterial(incompatibleBatch.batchId, { code: 'M91', variant: 5, file: 'M91_另一个可用原片.mp4',
+    summary: '另一份能放书的原片', inUs: 0, outUs: 4_000_000, evidence: mkEvidence([putFact]) });
+  const incompatibleRev = readFormulaSettings(db, 'p', incompatibleBatch.batchId).inputRevision;
+  saveFormulaSelectionRules(db, 'p', incompatibleBatch.batchId, {
+    expectedInputRevision: incompatibleRev, expectedRulesRevision: 0, scriptsSessionId: incompatibleBatch.scriptsSessionId,
+    rules: { primary: [], overrides: [{ scriptKey: '1:2', slotIndex: 0, logicalCode: 'M91', sourceLogicalCode: 'M91',
+      assetId: incompatibleMaterial.assetId }], rotation: [], replacements: [] },
+  });
+  const incompatibleModel = createModel(body => {
+    const script = body.script as { lines: Array<{ lineIndex: number }> };
+    return { lines: script.lines.map(line => ({ lineIndex: line.lineIndex,
+      need: { kind: 'transition', explicit: true, subject: '书', action: '放下', location: '床头',
+        beforeStates: ['书在手里'], afterStates: ['书已放稳'] }, candidates: [] })) };
+  });
+  const incompatibleRequest = await generate(incompatibleBatch, 'v2-manual-incompatible', incompatibleModel.model,
+    { editorialRulesVersion: EDITORIAL_RULES_VERSION });
+  assert.deepEqual(slotCodes(incompatibleRequest), [''], '人工固定不兼容时留缺口，不换同号其他文件');
+  const incompatibleDoc = readFormulaLineMatch(db, incompatibleRequest.outputs[0]!.planId)!.document;
+  assert.equal(incompatibleDoc.lines[0]!.source, 'manual');
+  assert.equal(incompatibleDoc.lines[0]!.status, 'no_candidate');
+  assert.match(String(incompatibleDoc.lines[0]!.reason), /人工指定/);
+  assert.match(String(incompatibleDoc.lines[0]!.reason), /方向相反/);
+
+  // 十四、不确定单列：保留原因与三态，不折叠成普通无候选。
+  const uncertainBatch = await createBatch('02 不确定单列', [
+    { number: '65', platform: '抖音', formula: 'M92', bodyText: '床头放下书' },
+  ], 1);
+  await addMaterial(uncertainBatch.batchId, { code: 'M92', variant: 6, file: 'M92_近景_使用.mp4',
+    summary: '放书动作完成点被遮挡', inUs: 0, outUs: 4_000_000,
+    evidence: mkEvidence([mkFact({ id: 'put-unsure', uncertainReasons: ['完成点被遮挡'], evidenceTimesUs: [100_000, 1_000_000] })]) });
+  const uncertainModel = createModel(body => {
+    const script = body.script as { lines: Array<{ lineIndex: number }> };
+    const candidates = body.candidates as Array<Record<string, any>>;
+    return { lines: script.lines.map(line => ({ lineIndex: line.lineIndex,
+      need: { kind: 'transition', explicit: true, subject: '书', action: '放下', location: '床头',
+        beforeStates: ['书在手里'], afterStates: ['书已放稳'] },
+      candidates: candidates.map(item => ({ candidateId: item.candidateId, score: 9, matchedFactIds: [] })) })) };
+  });
+  const uncertainRequest = await generate(uncertainBatch, 'v2-uncertain', uncertainModel.model,
+    { editorialRulesVersion: EDITORIAL_RULES_VERSION });
+  assert.deepEqual(slotCodes(uncertainRequest), ['']);
+  const uncertainDoc = readFormulaLineMatch(db, uncertainRequest.outputs[0]!.planId)!.document;
+  const uncertainCandidate = uncertainDoc.lines[0]!.candidates[0]!;
+  assert.equal(uncertainCandidate.decision, 'uncertain');
+  assert.equal(uncertainCandidate.eligible, false);
+  assert.match(String(uncertainCandidate.rejectedReason), /遮挡/);
+  assert.match(String(uncertainDoc.lines[0]!.reason), /不确定/);
+  assert.equal(uncertainDoc.metrics?.uncertain, 1);
+
+  // 十五、缓存身份隔离：旧 /1 缓存不被新规则命中；证据变更后新指纹不复用；旧文档继续可读。
+  const versionBatch = await createBatch('02 版本与缓存隔离', [
+    { number: '70', platform: '抖音', formula: 'M24', bodyText: '这个皮面纹理很细' },
+  ], 1);
+  const versionMaterial = await addMaterial(versionBatch.batchId, { code: 'M24', variant: 7,
+    file: 'M24_近景_材质_牛皮.mp4', summary: '皮面纹理近景', inUs: 0, outUs: 4_000_000 });
+  let oldCalls = 0;
+  const oldRuleModel = createModel(body => {
+    oldCalls += 1;
+    return candidatesFor(body, [{ match: '皮面纹理', candidates: [{ code: 'M24', score: 9, detail: '皮面纹理' }] }]);
+  });
+  const oldRequest = await generate(versionBatch, 'v1-before-v2', oldRuleModel.model);
+  const oldDoc = readFormulaLineMatch(db, oldRequest.outputs[0]!.planId)!.document;
+  assert.equal(oldDoc.structureVersion, 'formula-line-matching/1', '旧规则仍写 /1 协议');
+  assert.equal(oldRequest.input.materialSnapshot!.structureVersion, 'formula-generation-material-snapshot/2',
+    '旧规则请求仍冻结 /2 快照');
+  assert.equal(oldCalls, 1);
+  let newCalls = 0;
+  const newRuleModel = createModel(body => {
+    newCalls += 1;
+    const script = body.script as { lines: Array<{ lineIndex: number }> };
+    const candidates = body.candidates as Array<Record<string, any>>;
+    return { lines: script.lines.map(line => ({ lineIndex: line.lineIndex,
+      need: { kind: 'display', explicit: false, subject: '皮面', detail: '纹理', action: null, location: null,
+        beforeStates: [], afterStates: [] },
+      candidates: candidates.slice(0, 1).map(item => ({ candidateId: item.candidateId, score: 9, matchedFactIds: [] })) })) };
+  });
+  const attachRange = (batchId: string, binding: { assetId: string; contentFingerprint: string }) => {
+    const collection = getFormulaCollection(db, 'p', batchId)!;
+    db.prepare(`INSERT INTO live_mixcut_formula_asset_ranges
+      (id,collectionId,assetId,contentFingerprint,revision,contentJson,createdAt) VALUES (?,?,?,?,1,?,?)`)
+      .run(randomUUID(), collection.id, binding.assetId, binding.contentFingerprint, JSON.stringify({
+        origin: 'manual', audioStatus: 'pending', mediaDurationUs: 4_000_000,
+        ranges: [{ id: randomUUID(), label: '测试有效片段', inUs: 0, outUs: 4_000_000, protected: null }],
+      }), new Date().toISOString());
+  };
+  const v2Batch = await createBatch('02 新规则同内容新指纹', [
+    { number: '70', platform: '抖音', formula: 'M24', bodyText: '这个皮面纹理很细' },
+  ], 1);
+  registerFormulaAssetBinding(db, 'p', v2Batch.batchId, { assetId: versionMaterial.assetId,
+    sourcePath: 'M24_近景_材质_牛皮.mp4' });
+  attachRange(v2Batch.batchId, versionMaterial.binding);
+  const newRequest = await generate(v2Batch, 'v2-after-v1', newRuleModel.model,
+    { editorialRulesVersion: EDITORIAL_RULES_VERSION });
+  const newDoc = readFormulaLineMatch(db, newRequest.outputs[0]!.planId)!.document;
+  assert.equal(newDoc.structureVersion, 'formula-line-matching/2');
+  assert.equal(newCalls, 1, '旧 /1 判断不能顶替新规则模型判断');
+  assert.notEqual(newDoc.inputFingerprint, oldDoc.inputFingerprint);
+  assert.equal(readFormulaLineMatch(db, oldRequest.outputs[0]!.planId)!.document.structureVersion, 'formula-line-matching/1');
+  // 改变动作/状态事实 -> 候选清单/指纹改变；新批次重新冻结后不能沿用旧规则身份。
+  saveFormulaActionEvidence(db, 'p', { contentFingerprint: versionMaterial.binding.contentFingerprint,
+    evidence: mkEvidence([mkFact({ id: 'state-1', kind: 'state', action: null, beforeStates: [], afterStates: ['皮面纹理可见'],
+      startUs: null, doneUs: null, observedFromUs: 500_000, endUs: 3_500_000, evidenceTimesUs: [500_000, 3_000_000],
+      uncertainReasons: [] })]) as never });
+  const changedBatch = await createBatch('02 证据变更后新指纹', [
+    { number: '70', platform: '抖音', formula: 'M24', bodyText: '这个皮面纹理很细' },
+  ], 1);
+  registerFormulaAssetBinding(db, 'p', changedBatch.batchId, { assetId: versionMaterial.assetId,
+    sourcePath: 'M24_近景_材质_牛皮.mp4' });
+  attachRange(changedBatch.batchId, versionMaterial.binding);
+  assert.equal(readFormulaMaterialView(db, 'p', changedBatch.batchId).items
+    .find(item => item.assetId === versionMaterial.assetId)?.analysis?.actionEvidence?.facts[0]?.id, 'state-1',
+  '版本化证据按内容指纹透传到新绑定的素材视图');
+  let changedCalls = 0;
+  const changedModel = createModel(body => {
+    changedCalls += 1;
+    const script = body.script as { lines: Array<{ lineIndex: number }> };
+    const candidates = body.candidates as Array<Record<string, any>>;
+    return { lines: script.lines.map(line => ({ lineIndex: line.lineIndex,
+      need: { kind: 'display', explicit: false, subject: '皮面', detail: '纹理', action: null, location: null,
+        beforeStates: [], afterStates: [] },
+      candidates: candidates.slice(0, 1).map(item => ({ candidateId: item.candidateId, score: 8, matchedFactIds: [] })) })) };
+  });
+  const changedRequest = await generate(changedBatch, 'v2-evidence-changed', changedModel.model,
+    { editorialRulesVersion: EDITORIAL_RULES_VERSION });
+  const changedDoc = readFormulaLineMatch(db, changedRequest.outputs[0]!.planId)!.document;
+  assert.equal(changedCalls, 1, '证据/候选清单改变后必须重新判断');
+  assert.equal(changedDoc.reused, false);
+  assert.notEqual(changedDoc.inputFingerprint, newDoc.inputFingerprint);
+  assert.notEqual(changedDoc.candidateManifestFingerprint, newDoc.candidateManifestFingerprint);
+  const changedCandidates = changedDoc.lines[0]!.candidates;
+  assert.ok(changedCandidates[0]?.factIds?.includes('state-1'), '新快照带上更新后的版本化事实');
+  assert.equal(readFormulaLineMatch(db, oldRequest.outputs[0]!.planId)!.document.structureVersion, 'formula-line-matching/1',
+    '新规则写入不覆盖旧 /1 文档');
+  assert.throws(() => validateFormulaLineMatchDocument({ structureVersion: 'formula-line-matching/99' }), /不支持/);
+
   console.log('逐句配镜：先候选后公式、缺口、停用、人工失效、匹配未完成重试与复用通过');
+  console.log('02 新规则：同号多文件/同片多动作/人工锁定/不确定单列/旧版回读与缓存隔离通过');
 } finally {
   db.close();
   (await import('../lib/db.ts')).closeDb();

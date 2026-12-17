@@ -22,7 +22,8 @@ const LIMIT_KIND_ALIASES: Record<string, ViralSellingPointLimitKind> = {
 function inferLimitKind(text: string): ViralSellingPointLimitKind {
   if (/^(?:脚注|备注|说明)|以实物为准|详见|活动解释权/.test(text)) return 'footnote';
   if (/数据来源|检测|测试|报告|实验室|统计|调研|销量/.test(text)) return 'source';
-  if (/仅|只适用|限|款式|型号|规格|颜色|尺寸|版本/.test(text)) return 'model';
+  // 单独的“限”会命中“限定说明”等泛称；只把明确的适用范围词升级为款式/规格限定。
+  if (/仅|只适用|款式|型号|规格|颜色|尺寸|版本|专用|^限(?:于|[^定].*款)/.test(text)) return 'model';
   return 'other';
 }
 

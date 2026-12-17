@@ -14,7 +14,10 @@ import { previewSourceAudio } from './preview-source-audio.ts';
 import { projectAssetFileIdentity, projectAssetMimeType } from '../project-asset-media.ts';
 import { listAssetSources, resolveSourceFilePath } from '../media-catalog.ts';
 import { arrangeFormulaTime, framesToMicroseconds, SCHEDULING_FPS, validateFormulaShortFilm, type NarrationTake, type TimelinePlan, type VoicePlan } from '../scheduling/index.ts';
-import type { BatchShotUsage, SchedulingJudgment, SchedulingLineGap, SchedulingLineTake, SchedulingScript, SchedulingSlotMaterial } from '../scheduling/types.ts';
+import type { BatchShotUsage, SchedulingFile, SchedulingJudgment, SchedulingLineGap, SchedulingLineTake, SchedulingScript, SchedulingSlotMaterial,
+  SchedulingUnifiedNarration } from '../scheduling/types.ts';
+import { isUnifiedNarrationVersion, UNIFIED_NARRATION_VERSION, type UnifiedNarrationVersion } from './unified-narration-align.ts';
+import { narrationSourceForSound } from './narration-source.ts';
 import type { FormulaGenerationOutput, FormulaGenerationRequest } from './generation.ts';
 import type { FormulaSelection } from './selection.ts';
 import { readFormulaVoiceStage, readFormulaVoiceNarrationResultOfStage, readFormulaVoiceResultOfStage,
@@ -28,6 +31,10 @@ export interface FormulaScheduleStageInput {
   formatVersion: 1;
   /** 排片算法的版本；算法一变就按新输入重排一次，不沿用旧结果。旧记录没有这个字段。 */
   schedulingVersion?: string;
+  /** 04：按真实词级时间规划切点的规则版本；不传走旧切点规则。 */
+  cutFitVersion?: import('../scheduling/types.ts').CutFitVersion;
+  /** 06：显式整稿配音版本；阶段输入可选记录，旧阶段没有此字段。 */
+  unifiedNarrationVersion?: UnifiedNarrationVersion;
   voiceStageId: string;
   narrationStageId: string | null;
 }
@@ -59,12 +66,13 @@ export interface FormulaScheduleStage {
  */
 export function withFormulaFrozenActions(materials: SchedulingSlotMaterial[],
   request: FormulaGenerationRequest): SchedulingSlotMaterial[] {
-  const { actionByAsset, evidenceByAsset } = frozenActionsByAsset(request);
+  const { actionByAsset, evidenceByAsset, actionEvidenceByAsset } = frozenActionsByAsset(request);
   return materials.map(material => ({
     ...material,
     files: material.files.map(file => file.speech
       ? file
-      : { ...file, visualEvidence: evidenceByAsset.get(file.assetId), action: actionByAsset.get(file.assetId) ?? null }),
+      : { ...file, visualEvidence: evidenceByAsset.get(file.assetId), action: actionByAsset.get(file.assetId) ?? null,
+        ...(actionEvidenceByAsset.get(file.assetId) ? { actionEvidence: actionEvidenceByAsset.get(file.assetId) } : {}) }),
   }));
 }
 
@@ -75,18 +83,20 @@ export function withFormulaFrozenActions(materials: SchedulingSlotMaterial[],
 export function withFormulaFrozenTakeActions(lineTakes: readonly SchedulingLineTake[] | undefined,
   request: FormulaGenerationRequest): SchedulingLineTake[] | undefined {
   if (!lineTakes) return undefined;
-  const { actionByAsset, evidenceByAsset } = frozenActionsByAsset(request);
+  const { actionByAsset, evidenceByAsset, actionEvidenceByAsset } = frozenActionsByAsset(request);
   return lineTakes.map(take => ({
     ...take,
     candidates: take.candidates.map(file => file.speech
       ? file
-      : { ...file, visualEvidence: evidenceByAsset.get(file.assetId), action: actionByAsset.get(file.assetId) ?? null }),
+      : { ...file, visualEvidence: evidenceByAsset.get(file.assetId), action: actionByAsset.get(file.assetId) ?? null,
+        ...(actionEvidenceByAsset.get(file.assetId) ? { actionEvidence: actionEvidenceByAsset.get(file.assetId) } : {}) }),
   }));
 }
 
 function frozenActionsByAsset(request: FormulaGenerationRequest) {
   const evidenceByAsset = new Map<string, string>();
   const actionByAsset = new Map<string, { startUs: number; doneUs: number | null; endUs: number; seen: boolean } | null>();
+  const actionEvidenceByAsset = new Map<string, SchedulingFile['actionEvidence']>();
   const snapshot = formulaGenerationMaterialSnapshot(request);
   if (snapshot) {
     for (const item of snapshot.view.items) {
@@ -95,6 +105,7 @@ function frozenActionsByAsset(request: FormulaGenerationRequest) {
       actionByAsset.set(item.assetId, action ? {
         startUs: action.startUs, doneUs: action.doneUs, endUs: action.endUs, seen: action.seen,
       } : null);
+      if (item.analysis?.actionEvidence) actionEvidenceByAsset.set(item.assetId, item.analysis.actionEvidence);
     }
   } else {
     const notes = new Map(request.input.materialNotes.map(note => [note.bindingId, note]));
@@ -109,7 +120,7 @@ function frozenActionsByAsset(request: FormulaGenerationRequest) {
       } : null);
     }
   }
-  return { actionByAsset, evidenceByAsset };
+  return { actionByAsset, evidenceByAsset, actionEvidenceByAsset };
 }
 
 export function readFormulaScheduleStage(db: Database.Database, stageId: string): FormulaScheduleStage {
@@ -118,6 +129,9 @@ export function readFormulaScheduleStage(db: Database.Database, stageId: string)
   if (!row) throw new BatchDomainError('not_found', '排时间阶段不存在');
   const input = JSON.parse(row.inputJson) as FormulaScheduleStageInput;
   if (input.formatVersion !== 1) throw new BatchDomainError('conflict', '不支持这次排时间的输入版本');
+  if (input.unifiedNarrationVersion !== undefined && !isUnifiedNarrationVersion(input.unifiedNarrationVersion)) {
+    throw new BatchDomainError('conflict', '不支持这次排时间的整稿配音版本');
+  }
   return { ...row, input };
 }
 
@@ -143,9 +157,40 @@ export function readFormulaScheduleStageId(db: Database.Database, selectStageId:
 
 /** 配音的逐行结果；没有要配音的行时是空数组。 */
 export function narrationTakes(result: FormulaVoiceNarrationStageResult | null): NarrationTake[] {
+  if (result?.unifiedNarration) {
+    const frameUs = 1_000_000 / SCHEDULING_FPS;
+    const frameCeil = (us: number) => Math.max(0, Math.ceil(us / frameUs - 1e-6));
+    return result.unifiedNarration.lines.map(line => ({
+      lineIndex: line.lineIndex, text: line.text,
+      durationUs: line.windowEndUs - line.windowStartUs,
+      durationFrames: frameCeil(line.windowEndUs) - frameCeil(line.windowStartUs),
+      words: line.words.map(word => ({ text: word.text, startUs: word.startUs - line.windowStartUs,
+        endUs: word.endUs - line.windowStartUs })),
+      contentFingerprint: result.unifiedNarration!.audio.fingerprint,
+    }));
+  }
   return (result?.items ?? []).map(item => ({ lineIndex: item.lineIndex, text: item.text,
     durationUs: item.audio.durationUs, words: item.audio.words.map(word => ({ text: word.text, startUs: word.startUs, endUs: word.endUs })),
     contentFingerprint: item.audio.fingerprint, relativePath: item.audio.relativePath }));
+}
+
+/** 整稿配音结果 → 排时间纯输入；旧逐行/外部整篇/回退逐行返回 null。 */
+export function unifiedNarrationScheduleInput(result: FormulaVoiceNarrationStageResult | null): SchedulingUnifiedNarration | null {
+  const unified = result?.unifiedNarration;
+  if (!unified) return null;
+  if (unified.version !== UNIFIED_NARRATION_VERSION) {
+    throw new BatchDomainError('conflict', '整稿配音结果版本不受支持，请重新生成或显式回退逐行配音');
+  }
+  return {
+    version: UNIFIED_NARRATION_VERSION, durationUs: unified.audio.durationUs,
+    relativePath: unified.audio.relativePath, contentFingerprint: unified.audio.fingerprint,
+    words: unified.words.map(word => ({ text: word.text, startUs: word.startUs, endUs: word.endUs })),
+    lines: unified.lines.map(line => ({
+      lineIndex: line.lineIndex, text: line.text, speechStartUs: line.speechStartUs, speechEndUs: line.speechEndUs,
+      windowStartUs: line.windowStartUs, windowEndUs: line.windowEndUs,
+      words: line.words.map(word => ({ text: word.text, startUs: word.startUs, endUs: word.endUs })),
+    })),
+  };
 }
 
 export function formulaBatchShotUsage(request: FormulaGenerationRequest, output: FormulaGenerationOutput): BatchShotUsage | undefined {
@@ -173,23 +218,37 @@ export interface FormulaSchedulePlanInput {
   narration: FormulaVoiceNarrationStageResult | null;
   /** 逐句匹配的取段与合格候选；旧阶段结果没有时按旧规矩补镜。 */
   lineTakes?: readonly SchedulingLineTake[];
+  /** 02：显式新规则；旧阶段结果不传保持旧行为。 */
+  editorialRulesVersion?: import('../editorial/action-state-policy.ts').EditorialRulesVersion;
+  /** 04：显式切点规则版本；不传、无可靠词、人工锁定、外部整篇均分或缺口时保持旧规则。 */
+  cutFitVersion?: import('../scheduling/types.ts').CutFitVersion;
+  /** 06：显式整稿配音版本；结果缺少整稿对齐且没有逐行回退记录时拒绝排片。 */
+  unifiedNarrationVersion?: UnifiedNarrationVersion;
 }
 
 /** 纯计算：排片计算 + 逐条检查。规矩 h 不通过时抛错，由调用方让这条成片带原因失败。 */
 export function buildFormulaSchedulePlan(input: FormulaSchedulePlanInput): TimelinePlan {
-  const external = input.narration?.items.find(item => item.audio.externalNarrationId);
+  const unified = unifiedNarrationScheduleInput(input.narration);
+  const external = unified ? undefined : input.narration?.items.find(item => item.audio.externalNarrationId);
+  if (!unified && input.unifiedNarrationVersion === UNIFIED_NARRATION_VERSION
+    && !external && !input.narration?.unifiedNarrationFallback) {
+    throw new BatchDomainError('conflict', '整稿配音结果缺失或不可用，不能按旧的逐行/平均时间冒充整稿对齐；请重新生成或显式回退逐行配音');
+  }
   // An imported recording is one continuous take. These frame budgets guide
   // pictures only; no audio is split and no word/cue timing is inferred.
   const lines = input.plan.lines.filter(line => !line.fate);
   const totalFrames = external ? Math.ceil(external.audio.durationUs * SCHEDULING_FPS / 1_000_000) : 0;
-  const narration = external ? lines.map((line, index): NarrationTake => {
+  const narration = unified ? narrationTakes(input.narration) : external ? lines.map((line, index): NarrationTake => {
     const start = Math.floor(index * totalFrames / lines.length);
     const end = Math.floor((index + 1) * totalFrames / lines.length);
     return { lineIndex: line.index, text: line.text, durationUs: framesToMicroseconds(Math.max(1, end - start)), words: [] };
   }) : narrationTakes(input.narration);
   const timeline = arrangeFormulaTime({ batchUsage: input.batchUsage, plan: input.plan, materials: input.materials, narrations: narration,
     judgment: input.judgment, scriptNumber: input.script.scriptNumber, copyIndex: input.script.copyIndex,
-    ...(input.lineTakes?.length ? { lineTakes: input.lineTakes } : {}) });
+    ...(unified ? { unifiedNarration: unified } : {}),
+    ...(input.lineTakes?.length ? { lineTakes: input.lineTakes } : {}),
+    ...(input.editorialRulesVersion ? { editorialRulesVersion: input.editorialRulesVersion } : {}),
+    ...(input.cutFitVersion ? { cutFitVersion: input.cutFitVersion } : {}) });
   if (external) {
     timeline.sounds = [{ id: `narration:${external.lineIndex}`, kind: 'narration', slotIndex: null,
       lineIndexes: lines.map(line => line.index), logicalCode: null, assetId: null,
@@ -313,7 +372,7 @@ export async function resolveFormulaScheduleMedia(db: Database.Database, project
   if (!sound) throw new BatchDomainError('not_found', '这段声音不属于当前排片');
   if (sound.kind === 'narration') {
     const narration = result.narrationStageId ? readFormulaVoiceNarrationResultOfStage(db, result.narrationStageId) : null;
-    const item = narration?.items.find(entry => `narration:${entry.lineIndex}` === sound.id);
+    const item = narrationSourceForSound(narration, sound);
     if (!item || item.audio.fingerprint !== sound.contentFingerprint) throw new BatchDomainError('conflict', '配音不属于这份成片');
     const absolutePath = assertFormulaNarrationAudio(projectId, item.text, item.audio);
     return { absolutePath, identity: projectAssetFileIdentity(fs.statSync(absolutePath)), mimeType: 'audio/wav' };

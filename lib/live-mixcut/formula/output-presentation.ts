@@ -8,6 +8,7 @@ import { FINAL_EDIT_INTRO_DURATION_US } from '../../media-core/render-contract.t
 import type { FormulaGenerationRequest } from './generation.ts';
 import { parseFormulaProductionSettings } from './production-settings.ts';
 import type { FormulaTimelineResult } from './timeline.ts';
+import { pickDefaultCover } from './cover-recommendations.ts';
 
 export interface FormulaPresentationLocks { packaging: boolean; cover: boolean }
 
@@ -85,49 +86,6 @@ export function captureFormulaPresentationProject(db: Database.Database, project
   } catch {
     return base;
   }
-}
-
-/** 封面优先用全景产品镜头（无人出镜的整体外观），不在第一个镜头的第一帧上偷懒。 */
-function pickCoverAsset(request: FormulaGenerationRequest, planId: string, timeline: Extract<FormulaTimelineResult, { status: 'planned' }>) {
-  const bindings = request.input.materialIndex.bindings;
-  const notes = new Map(request.input.materialNotes.map(note => [note.source.assetId, note]));
-  const wide = bindings.filter(binding => {
-    const name = binding.sourceName ?? '';
-    return /整体外观/u.test(name) && !/单人出镜|人物使用/u.test(name);
-  });
-  const candidates = wide.length ? wide : bindings.filter(binding => {
-    const name = binding.sourceName ?? '';
-    return /整体外观|全景/u.test(name) && !/单人出镜|人物使用/u.test(name);
-  });
-  if (candidates.length) {
-    const index = createHash('sha256').update(String(planId)).digest().readUInt32BE(0) % candidates.length;
-    const binding = candidates[index];
-    const analysis = notes.get(binding.assetId)?.analysis;
-    const duration = analysis?.durationUs ?? 0;
-    const times = analysis?.coverFrameTimesUs ?? [];
-    const timeUs = times.find(time => time > 0) ?? Math.round(duration * 0.4);
-    return { assetId: binding.assetId, timeUs };
-  }
-  const bindingByAsset = new Map(bindings.map(binding => [binding.assetId, binding]));
-  const noteByAsset = new Map(request.input.materialNotes.map(note => [note.source.assetId, note]));
-  const score = (clip: (typeof timeline.duration.clips)[number]): number => {
-    const binding = bindingByAsset.get(clip.assetId);
-    const code = binding?.logicalCode ?? clip.logicalCode ?? '';
-    const name = binding?.sourceName ?? '';
-    const description = noteByAsset.get(clip.assetId)?.analysis?.description ?? '';
-    let value = clip.hasSourceSpeech || /^VO/.test(code) ? 100 : 0;
-    if (/单人出镜|人物使用|两人/u.test(name)) value += 8;
-    if (/无人出镜/u.test(name)) value -= 8;
-    if (/整体外观|全景/u.test(name)) value -= 6;
-    if (/全景|整体/.test(description)) value -= 4;
-    if (/^S/.test(code)) value -= 2;
-    else if (/^P/.test(code)) value -= 1;
-    return value;
-  };
-  const clip = [...timeline.duration.clips].sort((left, right) => score(left) - score(right))[0] ?? timeline.duration.clips[0];
-  // 整条都是缺口的工作台草稿没有画面，封面留空；导出已被缺口拦截，不会用到空封面。
-  if (!clip) return null;
-  return { assetId: clip.assetId, timeUs: Math.round(clip.sourceInUs + (clip.sourceOutUs - clip.sourceInUs) * 0.4) };
 }
 
 function choose(request: Pick<FormulaGenerationRequest, 'seed'>, planId: string, kind: string, ids: string[]): string {
@@ -252,7 +210,12 @@ export function initialFormulaPresentation(request: FormulaGenerationRequest, pl
     text: cue.displayText, startSec: (cue.startUs + FINAL_EDIT_INTRO_DURATION_US) / 1e6,
     endSec: (cue.endUs + FINAL_EDIT_INTRO_DURATION_US) / 1e6,
   }));
-  const cover = pickCoverAsset(request, planId, timeline);
+  // 封面默认选法沿用原有全景/整体外观启发式；可视化推荐不覆盖这里选出的封面。
+  const cover = pickDefaultCover({
+    bindings: request.input.materialIndex.bindings,
+    notes: request.input.materialNotes,
+    clips: timeline.duration.clips,
+  }, count => createHash('sha256').update(String(planId)).digest().readUInt32BE(0) % count);
   if (!cover && timeline.duration.clips.length > 0) throw new BatchDomainError('conflict', '没有可用于封面的已排片画面');
   return {
     presentationLocks: { packaging: false, cover: false },

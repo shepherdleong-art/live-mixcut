@@ -6,7 +6,8 @@
  * 校验要认得出缺口区间，不能把它当成画面缝隙、静帧或声音越界；
  * 缺口之外的规矩一条都不放宽。
  */
-import { SCHEDULING_FPS, type SchedulingFile, type SchedulingSlotMaterial, type TimelinePlan, type VoicePlan } from './types.ts';
+import { SCHEDULING_FPS, type SchedulingSlotMaterial, type TimelinePlan, type VoicePlan } from './types.ts';
+import { EDITORIAL_RULES_VERSION, verifyActualClip } from '../editorial/action-state-policy.ts';
 
 const FRAME_US = 1_000_000 / SCHEDULING_FPS;
 const framesOf = (us: number): number => Math.max(0, Math.round(us / FRAME_US));
@@ -55,10 +56,19 @@ export function validateFormulaShortFilm(input: ValidateInput): string[] {
   }
 
   // 2. 每段画面都在素材文件范围内；没有静帧、倒放或变速。
-  const files = new Map<string, SchedulingFile>();
-  for (const material of input.materials ?? []) for (const file of material.files) files.set(file.assetId, file);
+  const files = (input.materials ?? []).flatMap(material => material.files);
+  const editorialTimeline = timeline.editorialRulesVersion === EDITORIAL_RULES_VERSION
+    || timeline.clips.some(clip => Boolean(clip.editorialProof));
+  const used = new Map<string, TimelinePlan['clips']>();
   let previousEnd = 0;
   for (const clip of timeline.clips) {
+    if (editorialTimeline || timeline.cutFitVersion) {
+      const previous = used.get(clip.assetId) ?? [];
+      const duplicate = previous.find(other => other.sourceInUs < clip.sourceOutUs && clip.sourceInUs < other.sourceOutUs);
+      if (duplicate) problems.push(`画面 ${clip.id} 和 ${duplicate.id} 重复取用同一截原片 ${clip.fileName}`);
+      previous.push(clip);
+      used.set(clip.assetId, previous);
+    }
     // 缺口区间允许画面断开：这是这一句暂时没有画面，不是切点出错。
     if (clip.timelineStartFrame !== previousEnd && !inGap(previousEnd, clip.timelineStartFrame)) {
       problems.push(`画面 ${clip.id} 与上一段之间有缝隙或重叠`);
@@ -70,12 +80,28 @@ export function validateFormulaShortFilm(input: ValidateInput): string[] {
     if (sourceFrames !== clip.timelineEndFrame - clip.timelineStartFrame) {
       problems.push(`画面 ${clip.id} 在变速：原片取 ${sourceFrames} 帧，时间线占 ${clip.timelineEndFrame - clip.timelineStartFrame} 帧`);
     }
-    const file = files.get(clip.assetId);
+    const file = files.find(entry => entry.assetId === clip.assetId
+      && (!clip.bindingId || entry.bindingId === clip.bindingId));
     if (file && (clip.sourceInUs < 0 || clip.sourceOutUs > file.durationUs)) {
       problems.push(`画面 ${clip.id} 超出素材 ${file.fileName} 的范围`);
     }
     if (file?.hardRange && (clip.sourceInUs < file.hardRange.inUs || clip.sourceOutUs > file.hardRange.outUs)) {
       problems.push(`画面 ${clip.id} 超出冻结有效片段 ${file.fileName} 的硬边界`);
+    }
+    // 02：新规则按最终实际区间复验证据策略（主镜覆盖证据、补镜/尾延只进安全窗、禁入反向动作）。
+    if (clip.editorialProof) {
+      const proof = clip.editorialProof;
+      if (proof.candidateId !== proof.policy.candidateId || clip.bindingId !== proof.policy.bindingId
+        || proof.assetId !== clip.assetId || proof.contentFingerprint !== clip.contentFingerprint
+        || (file && file.contentFingerprint !== clip.contentFingerprint)) {
+        problems.push(`画面 ${clip.id} 的候选身份、原片或绑定与取段证明不一致`);
+      }
+      const checked = verifyActualClip(proof.policy, { inUs: clip.sourceInUs, outUs: clip.sourceOutUs }, proof.role);
+      for (const violation of checked.violations) {
+        problems.push(`画面 ${clip.id} 未通过最终取段复验：${violation.message}`);
+      }
+    } else if (editorialTimeline && clip.kind !== 'vo') {
+      problems.push(`画面 ${clip.id} 缺少新规则的最终取段证明，不能推定已验证`);
     }
     previousEnd = clip.timelineEndFrame;
   }
@@ -116,7 +142,8 @@ export function validateFormulaShortFilm(input: ValidateInput): string[] {
       && item.lineIndexes.every(lineIndex => gapLines.has(lineIndex));
   let itemIndex = 0;
   for (const clip of formulaClips) {
-    while (itemIndex < formulaItems.length && formulaItems[itemIndex].logicalCode !== clip.logicalCode) {
+    while (itemIndex < formulaItems.length && (formulaItems[itemIndex].logicalCode !== clip.logicalCode
+      || (clip.slotIndex !== undefined && formulaItems[itemIndex].slotIndex !== clip.slotIndex))) {
       const item = formulaItems[itemIndex];
       if (!gapOnly(item)) {
         problems.push(`第 ${itemIndex + 1} 段画面应为 ${item.logicalCode}，实际是 ${clip.logicalCode}`);

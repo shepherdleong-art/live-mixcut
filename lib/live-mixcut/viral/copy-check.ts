@@ -13,7 +13,7 @@ import type {
 } from './planner-types.ts';
 
 /** 需要详情页依据的说法；沿用 creative studio 的说法清单，按类别合并同义说法。 */
-const CLAIM_RULES: ReadonlyArray<{ label: string; re: RegExp }> = [
+export const CLAIM_RULES: ReadonlyArray<{ label: string; re: RegExp }> = [
   { label: '防猫抓', re: /防猫抓|不怕猫|抓不坏|猫抓不/ },
   { label: '耐刮/不留痕', re: /防刮|耐刮|不留痕|没留印|刮不花|看不出痕迹/ },
   { label: '防污/好打理', re: /防污|好打理|一擦就净|易清洁|不怕脏|耐脏/ },

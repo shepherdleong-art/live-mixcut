@@ -6,6 +6,12 @@ import {
 } from '../effective-boundary-policy.ts';
 import { isCurrentLunaFinalMethod } from '../luna-boundary/final-method.ts';
 import { INLINE_FORMAL_TAIL_METHOD, readInlineFormalTail, type InlineFormalTailObservation } from '../luna-boundary/formal-tail.ts';
+import {
+  VIDEO_ACTION_EVIDENCE_VERSION, readVideoActionEvidence,
+  type VideoActionEvidence, type VideoActionFact, type VideoActionFactKind,
+} from '../action-evidence.ts';
+export { VIDEO_ACTION_EVIDENCE_VERSION, readVideoActionEvidence, validateVideoActionEvidence,
+  type VideoActionEvidence, type VideoActionFact, type VideoActionFactKind } from '../action-evidence.ts';
 import { runFfmpeg, probeVideoStreamTiming } from '../../ffmpeg.ts';
 import { processLifecycle } from '../../process-lifecycle.ts';
 import { withMediaLane } from '../media-work-pool.ts';
@@ -133,6 +139,7 @@ interface RawAnalysis {
   qualityIssues?: unknown;
   coverFrames?: unknown;
   action?: unknown;
+  actions?: unknown;
   folders?: unknown;
   speech?: unknown;
   effectiveRange?: unknown;
@@ -276,6 +283,8 @@ export interface VideoContentAnalysis {
   coverFrameTimesUs: number[];
   scenes: Array<{ startUs: number; endUs: number; description: string; labels: string[]; qualityScore: number }>;
   action?: VideoActionMarks;
+  /** 02：版本化动作/状态事实列表（可选；旧分析没有，不能据此推定已验证）。 */
+  actionEvidence?: VideoActionEvidence;
   /** 正片边界；旧分析没有。incomplete 表示边界步骤未完成，不等于整段有效。 */
   boundary?: VideoEffectiveBoundary;
   /** 只见画面的事实：是否明确看到人物对镜头说话；背景交谈、画外音不算。 */
@@ -373,6 +382,56 @@ export function readVideoActionMarks(raw: unknown, frames: readonly VideoActionF
     reason: typeof value.reason === 'string' ? value.reason.trim() : '',
     stepUs,
   };
+}
+
+/** 02：把模型返回的动作/状态事实列表里的帧号换成原片微秒。旧 action 完全不受影响。 */
+export const VIDEO_ACTION_EVIDENCE_METHOD = 'video-action-evidence-frames/1';
+export function readVideoActionFactsFromResponse(rawActions: unknown, frames: readonly VideoActionFrame[],
+  durationUs: number, modelIdentity?: { providerId: string; model: string }): VideoActionEvidence | null {
+  if (!Array.isArray(rawActions)) return null;
+  const frameAt = (index: unknown): number | null => {
+    const number = Number(index);
+    return Number.isInteger(number) && number >= 1 && number <= frames.length ? frames[number - 1].timeUs : null;
+  };
+  const atEnd = (index: unknown): number => {
+    const number = Number(index);
+    if (!Number.isInteger(number) || number < 1 || number > frames.length) return durationUs;
+    return number === frames.length ? durationUs : frames[number - 1].timeUs;
+  };
+  const facts: VideoActionFact[] = [];
+  rawActions.slice(0, 64).forEach((entry, position) => {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return;
+    const item = entry as Record<string, unknown>;
+    const kind: VideoActionFactKind | null = item.kind === 'discrete' || item.kind === 'transition' ? 'transition'
+      : item.kind === 'continuous' ? 'continuous' : item.kind === 'state' ? 'state' : null;
+    const subject = typeof item.subject === 'string' ? item.subject.trim() : '';
+    if (!kind || !subject) return;
+    const text = (value: unknown): string | null => typeof value === 'string' && value.trim() ? value.trim().slice(0, 160) : null;
+    const list = (value: unknown): string[] => Array.isArray(value)
+      ? [...new Set(value.filter((v): v is string => typeof v === 'string' && Boolean(v.trim())).map(v => v.trim().slice(0, 80)))].slice(0, 16) : [];
+    const reasons = list(item.uncertainReasons).slice(0, 16);
+    const evidenceFrom = Array.isArray(item.evidenceFrames) ? item.evidenceFrames : Array.isArray(item.evidenceTimesUs) ? item.evidenceTimesUs : [];
+    const evidenceTimesUs = [...new Set(evidenceFrom.map((value: unknown) =>
+      typeof value === 'number' && !Number.isInteger(value) ? Math.round(value) : frameAt(value))
+      .filter((value): value is number => value !== null))].sort((a, b) => a - b);
+    const startUs = item.startFrame === undefined || item.startFrame === null ? null : frameAt(item.startFrame);
+    const doneUs = item.doneFrame === undefined || item.doneFrame === null ? null : frameAt(item.doneFrame);
+    const observedFromUs = frameAt(item.observedFromFrame ?? item.startFrame) ?? (typeof item.observedFromUs === 'number' ? Math.round(item.observedFromUs) : 0);
+    const endUs = item.endFrame === undefined || item.endFrame === null
+      ? (typeof item.endUs === 'number' ? Math.round(item.endUs) : durationUs) : atEnd(item.endFrame);
+    facts.push({
+      id: `a${position + 1}`, kind, subject,
+      location: text(item.location), action: text(item.action),
+      beforeStates: list(item.beforeStates), afterStates: list(item.afterStates),
+      startUs: kind === 'transition' ? startUs : (startUs ?? observedFromUs),
+      doneUs: kind === 'transition' ? doneUs : null,
+      observedFromUs, endUs, evidenceTimesUs, uncertainReasons: reasons,
+    });
+  });
+  return readVideoActionEvidence({
+    version: VIDEO_ACTION_EVIDENCE_VERSION, method: VIDEO_ACTION_EVIDENCE_METHOD,
+    ...(modelIdentity ? { modelIdentity } : {}), facts,
+  }, durationUs);
 }
 
 /** 正片边界换算成可用的有效片段；incomplete 或起止不合法时为空，绝不回退整段。 */
@@ -1125,6 +1184,8 @@ export async function analyzeVideoWithVision(input: {
   materialFields?: Record<string, string>;
   combinedBoundary?: boolean;
   dynamicGrid?: boolean;
+  /** opt-in：向画面模型额外请求版本化动作/状态事实列表。 */
+  actionEvidence?: boolean;
   /** 所选模型的图片容量；不给就按宫格路径的保守默认校验。 */
   imageCapacity?: Partial<MaterialGridCapacity>;
   /** 卖点库只是可选参考：素材分析发生在导入详情页之前，默认不传。 */
@@ -1161,7 +1222,7 @@ export async function analyzeVideoWithVision(input: {
     userPrompt: buildVideoAnalysisPrompt({ sourceName: input.sourceName ?? null, logicalCode: input.logicalCode,
       materialFields: input.materialFields, durationUs, frames, stepUs, combinedBoundary: input.combinedBoundary,
       gridColumns: grid?.columns, denseTail: denseTail ?? undefined,
-      sellingPointLibrary: input.sellingPointLibrary }),
+      sellingPointLibrary: input.sellingPointLibrary, actionEvidence: input.actionEvidence }),
     temperature: 0.2,
     images,
     ...(grid ? { preserveImageBytes: true } : {}),
@@ -1214,6 +1275,8 @@ export async function analyzeVideoWithVision(input: {
   const coverFrameTimesUs = (Array.isArray(raw.coverFrames) ? raw.coverFrames : []).map(Number)
     .filter(index => Number.isInteger(index) && index >= 1 && index <= frames.length).map(index => frames[index - 1].timeUs);
   const speechObservation = readVideoSpeechObservation(raw.speech);
+  const actionEvidence = raw.actions === undefined ? undefined : readVideoActionFactsFromResponse(raw.actions, frames, durationUs,
+    input.model ? { providerId: input.providerId, model: input.model } : undefined);
   const combinedBoundary = input.combinedBoundary ? readVideoCombinedBoundary(raw.effectiveRange, frames, durationUs, coverage) : undefined;
   const tailObservation: InlineFormalTailObservation | undefined = denseTail && combinedBoundary?.continuous === true
     && combinedBoundary.end.certainty === 'clear' && combinedBoundary.end.timeUs === durationUs ? {
@@ -1240,6 +1303,7 @@ export async function analyzeVideoWithVision(input: {
     coverFrameTimesUs,
     scenes: [{ startUs: 0, endUs: durationUs, description: action.description || summary, labels: semanticTags, qualityScore: 1 }],
     action,
+    ...(actionEvidence ? { actionEvidence } : {}),
     boundary,
     speechObservation,
     ...('folders' in raw ? { folders: raw.folders, foldersMethod: FORMULA_MATERIAL_FOLDER_METHOD } : {}),
@@ -1284,7 +1348,7 @@ export interface VideoContentModel {
   imageCapacity?: MaterialGridCapacity;
   analyze(input: { filePath: string; assetId: string; cacheDir: string; signal: AbortSignal;
     sourceName?: string | null; logicalCode?: string | null; materialFields?: Record<string, string>;
-    combinedBoundary?: boolean; dynamicGrid?: boolean }): Promise<VideoContentAnalysis>;
+    combinedBoundary?: boolean; dynamicGrid?: boolean; actionEvidence?: boolean }): Promise<VideoContentAnalysis>;
   /** 已有观察缓存补归类；不需要重新抽帧或上传媒体。 */
   classify?(input: { signal: AbortSignal; sourceName?: string | null; logicalCode?: string | null;
     materialFields?: Record<string, string>; summary: string; scenes: readonly string[];

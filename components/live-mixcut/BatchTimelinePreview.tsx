@@ -78,6 +78,8 @@ export interface BatchTimelinePreviewClip {
 export interface BatchTimelinePreviewHandle {
   togglePlayback: () => void;
   playFrom: (sec: number) => void;
+  /** 停止当前播放并保持播放头；A/B 预演取消/过期时只停声不写状态。 */
+  pause: () => void;
 }
 
 /** 工作台草稿里的句级缺口：播放器跨过它继续播，画面上显示台词和待补状态。 */
@@ -1070,7 +1072,7 @@ export default function BatchTimelinePreview({
     if (playing) stopPlayback();
     else playFrom(playheadSec >= totalSec ? 0 : playheadSec);
   };
-  useImperativeHandle(playbackRef, () => ({ togglePlayback, playFrom }));
+  useImperativeHandle(playbackRef, () => ({ togglePlayback, playFrom, pause: stopPlayback }));
 
   useEffect(() => {
     const sync = () => setIsFullscreen(document.fullscreenElement === fullscreenRef.current);

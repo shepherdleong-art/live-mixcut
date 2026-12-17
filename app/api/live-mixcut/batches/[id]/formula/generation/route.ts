@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getDb } from '@/lib/db';
 import { assertFormulaApiReady } from '@/lib/live-mixcut/formula/runtime-readiness';
 import { createFormulaGenerationRequest } from '@/lib/live-mixcut/formula/generation';
+import { parseGenerationTrialVersions } from '@/lib/live-mixcut/formula/trial-rules';
 import { ensureBatchSchedulerStarted } from '@/lib/live-mixcut/bootstrap';
 import { BatchDomainError } from '@/lib/live-mixcut/errors';
 import { BATCH_NO_STORE_HEADERS, batchRouteErrorResponse } from '../../../response';
@@ -30,11 +31,15 @@ export async function POST(request: NextRequest, route: { params: Promise<{ id: 
     try { input = JSON.parse(Buffer.concat(chunks).toString('utf8')); }
     catch { throw new BatchDomainError('invalid_input', '生成请求格式不正确'); }
     if (!input || typeof input !== 'object' || Array.isArray(input)) throw new BatchDomainError('invalid_input', '生成请求格式不正确');
+    // 试验规则版本：请求体逐字段校验后原样透传，由 createFormulaGenerationRequest 冻结进新请求快照。
+    const trial = parseGenerationTrialVersions(input as Record<string, unknown>);
+    if (!trial.ok) throw new BatchDomainError('invalid_input', trial.message);
     const { id } = await route.params;
     const result = await createFormulaGenerationRequest(getDb(), projectId, id, {
       requestKey: input.requestKey, settingsId: input.settingsId, expectedInputRevision: input.expectedInputRevision,
       // 工作台的生成入口一律按新规矩建立批次；旧批次保留自己的 rulesVersion。
       rulesVersion: 'formula-generation/2', backgroundMatching: true, signal: request.signal,
+      ...trial.versions,
     });
     await ensureBatchSchedulerStarted();
     return NextResponse.json({ requestId: result.id, batchVersionId: result.batchVersionId, outputCount: result.outputs.length }, { headers: BATCH_NO_STORE_HEADERS });

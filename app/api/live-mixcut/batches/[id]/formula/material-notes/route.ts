@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getDb } from '@/lib/db';
 import { assertFormulaApiReady } from '@/lib/live-mixcut/formula/runtime-readiness';
 import { readFormulaMaterialNotes, readFormulaMaterialProgress, saveFormulaMaterialNote, organizeFormulaMaterialNotes, cancelFormulaMaterialAnalysis } from '@/lib/live-mixcut/formula/material-notes';
+import { parseMaterialActionEvidence } from '@/lib/live-mixcut/formula/trial-rules';
 import { listVideoContentModels, resolveVideoContentModel, type VideoContentModel } from '@/lib/media-core/adapters/video-analysis';
 import { resolveLunaBoundaryStages, type LunaBoundaryStages } from '@/lib/media-core/luna-boundary/service';
 import { loadFormulaLunaStageCache } from '@/lib/live-mixcut/formula/material-luna-boundary-store';
@@ -71,6 +72,9 @@ export async function POST(request: NextRequest, route: { params: Promise<{ id: 
     if (body.dynamicGrid !== undefined && typeof body.dynamicGrid !== 'boolean') {
       throw new BatchDomainError('invalid_input', '宫格分析设置格式无效');
     }
+    // 02 动作/状态证据试验：布尔开关原样透传为 organizeFormulaMaterialNotes 的 actionEvidence 选项；缺省关闭。
+    const actionEvidenceOption = parseMaterialActionEvidence(body.actionEvidence);
+    if (!actionEvidenceOption.ok) throw new BatchDomainError('invalid_input', actionEvidenceOption.message);
     if (body.reviewBoundaryOnly !== undefined && (typeof body.reviewBoundaryOnly !== 'boolean'
       || (body.reviewBoundaryOnly && body.bindingIds?.length !== 1))) {
       throw new BatchDomainError('invalid_input', '请选择一条素材复核有效片段');
@@ -93,6 +97,7 @@ export async function POST(request: NextRequest, route: { params: Promise<{ id: 
     const result = await organizeFormulaMaterialNotes(db, projectId, id,
       { expectedRevision: body.expectedRevision, signal: request.signal, bindingIds: body.bindingIds, dynamicGrid: body.dynamicGrid,
         reviewBoundaryOnly: body.reviewBoundaryOnly,
+        ...(actionEvidenceOption.actionEvidence ? { actionEvidence: true } : {}),
         lunaBoundary: { stages: lunaStages } }, model);
     return NextResponse.json(result, { headers: BATCH_NO_STORE_HEADERS });
   } catch (error) { return batchRouteErrorResponse(error, 'formula_material_organize_failed', '素材分析失败，请重试'); }

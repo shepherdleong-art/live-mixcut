@@ -24,7 +24,12 @@ import type { FormulaWorkbookPreview } from './workbook.ts';
 import { queueFormulaSelection } from './selection-store.ts';
 import { readFormulaSelectionRules } from './selection-rules.ts';
 import { captureFormulaSpeechService } from './speech-provider.ts';
-import { captureFormulaGenerationMaterialSnapshot, formulaGenerationBoundaryGapFor } from './generation-materials.ts';
+import { captureFormulaGenerationMaterialSnapshot, formulaGenerationBoundaryGapFor,
+  FORMULA_GENERATION_MATERIAL_SNAPSHOT_V3 } from './generation-materials.ts';
+import { isEditorialRulesVersion } from '../editorial/action-state-policy.ts';
+import { isCutFitVersion } from '../scheduling/types.ts';
+import { isUnifiedNarrationVersion } from './unified-narration-align.ts';
+import { parseGenerationTrialVersions, type GenerationTrialVersions } from './trial-rules.ts';
 import { assertFormulaNarrationAudio, captureFormulaTtsService } from './narration.ts';
 import { readFormulaExternalNarrations } from './external-narration.ts';
 import { captureFormulaPresentationProject } from './output-presentation.ts';
@@ -37,7 +42,7 @@ import { formulaScriptMatchLines, planFormulaFixedLineMatching, planFormulaGener
   resolveFormulaLineMatchingModel, type FormulaLineMatchDocument } from './line-matching.ts';
 import { ensureFormulaLineMatchTable, insertFormulaLineMatch } from './line-match-store.ts';
 
-export interface FormulaGenerationInput {
+export interface FormulaGenerationInput extends GenerationTrialVersions {
   requestKey: string;
   expectedInputRevision: number;
   settingsId: string;
@@ -132,6 +137,15 @@ function captureInput(db: Database.Database, projectId: string, batchId: string,
   if (external.length && view.saved.settings.production.audio.mode !== 'narration') throw new BatchDomainError('conflict', '外部整篇配音须使用统一配音模式；其他模式请先移除外部配音');
   const externalNarrations = external.map(item => item.saved!);
   for (const item of externalNarrations) assertFormulaNarrationAudio(projectId, item.text, item.audio!);
+  const unifiedNarrationVersion = isUnifiedNarrationVersion(input.unifiedNarrationVersion) ? input.unifiedNarrationVersion : undefined;
+  if (unifiedNarrationVersion) {
+    if (view.saved.settings.production.audio.mode !== 'narration') {
+      throw new BatchDomainError('invalid_input', '整稿配音只支持统一配音模式，请选择统一配音或关闭整稿试验');
+    }
+    if (externalNarrations.length) {
+      throw new BatchDomainError('conflict', '外部整篇上传配音不能与内部整稿配音同时启用，请移除外部配音或关闭整稿试验');
+    }
+  }
   // 保存整份已确认的解释及人工修改记录，不能只保存当前行文案。
   const sessions = db.prepare(`SELECT id,kind,filename,fingerprint,previewJson,excludedKeysJson,extractionJson,confirmedRevision
     FROM live_mixcut_formula_import_sessions WHERE collectionId=? AND state='confirmed' AND id IN (?,?) ORDER BY kind`)
@@ -141,7 +155,10 @@ function captureInput(db: Database.Database, projectId: string, batchId: string,
     }>;
   const batch = db.prepare('SELECT currentVersionId FROM live_mixcut_productions WHERE id=?').get(batchId) as { currentVersionId: string | null };
   const speechService = captureFormulaSpeechService();
-  const materialSnapshot = captureFormulaGenerationMaterialSnapshot(db, projectId, batchId, speechService, frozenAt);
+  const editorialRulesVersion = isEditorialRulesVersion(input.editorialRulesVersion) ? input.editorialRulesVersion : undefined;
+  const cutFitVersion = isCutFitVersion(input.cutFitVersion) ? input.cutFitVersion : undefined;
+  const materialSnapshot = captureFormulaGenerationMaterialSnapshot(db, projectId, batchId, speechService, frozenAt,
+    editorialRulesVersion ? FORMULA_GENERATION_MATERIAL_SNAPSHOT_V3 : undefined);
   if (isFormulaRulesV2(rulesVersion)) {
     if (view.viralConfirmed) {
       scripts = recoverAutomaticDetails(db, projectId, batchId, view.saved.scriptsSessionId,
@@ -158,6 +175,9 @@ function captureInput(db: Database.Database, projectId: string, batchId: string,
   return {
     formatVersion: 1 as const, algorithmVersion: 'formula-input/1' as const,
     ...(input.backgroundMatching && isFormulaRulesV2(rulesVersion) ? { backgroundMatching: true } : {}),
+    ...(editorialRulesVersion ? { editorialRulesVersion } : {}),
+    ...(cutFitVersion ? { cutFitVersion } : {}),
+    ...(unifiedNarrationVersion ? { unifiedNarrationVersion } : {}),
     collectionId: collection.id, inputRevision: collection.revision, previousBatchVersionId: batch.currentVersionId,
     settings: view.saved, scripts,
     sessions: sessions.map(row => ({ id: row.id, kind: row.kind, filename: row.filename, fingerprint: row.fingerprint,
@@ -280,6 +300,7 @@ async function runLineMatching(db: Database.Database, projectId: string, batchId
     scripts,
     settings: captured.settings, selectionRules: captured.selectionRules,
     materialSnapshot: captured.materialSnapshot,
+    ...(captured.editorialRulesVersion ? { editorialRulesVersion: captured.editorialRulesVersion } : {}),
   }, {
     model: input.matchModel !== undefined ? input.matchModel : await captureLineMatchingModel(captured, input.requestKey),
     signal: input.signal,
@@ -296,6 +317,8 @@ export async function createFormulaGenerationRequest(db: Database.Database, proj
   }
   input.signal?.throwIfAborted();
   assertFormulaBatch(db, projectId, batchId);
+  const trial = parseGenerationTrialVersions({ ...input });
+  if (!trial.ok) throw new BatchDomainError('invalid_input', trial.message);
   const rulesVersion = input.rulesVersion ?? LEGACY_FORMULA_RULES_VERSION;
   if (rulesVersion !== LEGACY_FORMULA_RULES_VERSION && rulesVersion !== FORMULA_RULES_VERSION) {
     throw new BatchDomainError('invalid_input', '不支持这次生成的规矩版本');
@@ -308,7 +331,18 @@ export async function createFormulaGenerationRequest(db: Database.Database, proj
       || row.rulesVersion !== rulesVersion) {
       throw new BatchDomainError('conflict', '同一生成请求标识不能用于不同的输入，请重新发起生成');
     }
-    return readFormulaGenerationRequest(db, projectId, batchId, row.id);
+    // 首次查询和事务内并发回读都要核对冻结的试验版本。
+    const prior = readFormulaGenerationRequest(db, projectId, batchId, row.id);
+    if ((prior.input.editorialRulesVersion ?? null) !== (input.editorialRulesVersion ?? null)) {
+      throw new BatchDomainError('conflict', '同一生成请求标识不能用于不同的动作/状态证据规则版本，请重新发起生成');
+    }
+    if ((prior.input.cutFitVersion ?? null) !== (input.cutFitVersion ?? null)) {
+      throw new BatchDomainError('conflict', '同一生成请求标识不能用于不同的切点规则版本，请重新发起生成');
+    }
+    if ((prior.input.unifiedNarrationVersion ?? null) !== (input.unifiedNarrationVersion ?? null)) {
+      throw new BatchDomainError('conflict', '同一生成请求标识不能用于不同的整稿配音版本，请重新发起生成');
+    }
+    return prior;
   };
   const prior = existing();
   if (prior) return prior;

@@ -40,6 +40,30 @@ const TEMPLATE_ROWS = [
   ['J3', '沙发', '功能沙发', '云朵功能沙发', '能躺能坐的功能沙发', REF_TEXT, '钩子>痛点>卖点>逼单', '先问一句再说顾虑', 'tpl-3'],
 ];
 
+/**
+ * 新计划请求的假回答补齐约定字段（买家问题/结尾/每段 evidenceRefs、actionRefs）；
+ * 没启用计划的旧请求保持旧形状不动，兼容路径照旧跑。
+ */
+function withPlanReply(reply: unknown, payload: Record<string, unknown>): unknown {
+  if (payload.planVersion !== 'copy-plan/1' || !reply || typeof reply !== 'object') return reply;
+  const body = reply as { segments?: Array<Record<string, unknown>>; buyerQuestion?: unknown; ending?: unknown };
+  if (!Array.isArray(body.segments) || !body.segments.length) return reply;
+  const question = payload.buyerQuestion as { id?: string; text?: string } | undefined;
+  const evidenceCount = Array.isArray(payload.evidenceRefs) ? payload.evidenceRefs.length : 0;
+  const allEvidenceRefs = Array.from({ length: evidenceCount }, (_, index) => index + 1);
+  const lastText = String(body.segments.at(-1)?.text ?? '');
+  return {
+    ...body,
+    buyerQuestion: body.buyerQuestion ?? { id: question?.id ?? '', text: question?.text ?? '' },
+    ending: body.ending ?? { type: 'cta', text: lastText },
+    segments: body.segments.map(segment => ({
+      ...segment,
+      evidenceRefs: segment.evidenceRefs ?? allEvidenceRefs,
+      actionRefs: segment.actionRefs ?? [],
+    })),
+  };
+}
+
 /** 和 copywriter 测试同款：按提示词里的 kind 回答的假模型，并记录并发峰值。 */
 function makeRunModel(handlers: {
   draft?: (attempt: number, callIndex: number) => unknown;
@@ -83,20 +107,20 @@ function makeRunModel(handlers: {
               title: '沙发靠背从侧面看', coverTitleParts: { primary: '靠背有多高', secondary: '坐给你看' }, note: '保持由外形到实坐。',
               segments: [
                 { label: '侧面开场', text: '先绕到沙发侧边，这样一眼就能看清靠背的高度。', refs: [] },
-                { label: '坐下验证', text: '靠背高九十七厘米，坐下以后肩背能靠住，抬头时也能顺势靠一靠。', refs: [1] },
+                { label: '坐下验证', text: '靠背高 97 厘米，坐下以后肩背能靠住，抬头时也能顺势靠一靠。', refs: [1] },
                 { label: '结尾行动', text: '在详情里看看靠背尺寸。', refs: [] },
               ],
             };
           } else {
             reply = handlers.draft?.(counters.draft, counters.draft) ?? draftVariant(counters.draft);
           }
-          return handlers.adaptVoice ? withVoiceAssignment(reply, payload) : reply;
+          return withPlanReply(handlers.adaptVoice ? withVoiceAssignment(reply, payload) : reply, payload);
         }
         if (kind === 'repair') {
           counters.repair += 1;
           const fallback = (payload.currentDraft as { segments?: unknown })?.segments
             ? payload.currentDraft : draftVariant(1);
-          return handlers.repair?.(payload, counters.repair) ?? fallback;
+          return withPlanReply(handlers.repair?.(payload, counters.repair) ?? fallback, payload);
         }
         throw new Error(`测试没有为 ${kind} 准备回答`);
       } finally {
@@ -108,6 +132,10 @@ function makeRunModel(handlers: {
 }
 
 let pureHookSerial = 0;
+/** 测试夹具的中文序号，避开正文阿拉伯数字（新计划会把数字当参数核对原文出处）。 */
+function chineseNumber(value: number): string {
+  return String(value).split('').map(digit => '零一二三四五六七八九'[Number(digit)]).join('');
+}
 
 /**
  * 按提示词里的口播分配改写首稿：分到哪句就逐字写哪句，纯配音就换成不含口播的句子。
@@ -123,7 +151,8 @@ function withVoiceAssignment(value: unknown, payload: Record<string, unknown>): 
   if (!assignment && !pure) return value;
   pureHookSerial += 1;
   // 纯配音的开头句也要每条不同，否则整批判重会把不同脚本判成同一句（夹具手段）。
-  const hook = assignment?.line ?? `先看这张沙发的皮面纹理第${pureHookSerial}号样品的细节很清楚。`;
+  // 新计划下正文里的阿拉伯数字会被当成参数核对原文，这里用中文序号标记，不写无来源数字。
+  const hook = assignment?.line ?? `先看这张沙发的皮面纹理第${chineseNumber(pureHookSerial)}号样品的细节很清楚。`;
   return {
     ...draft,
     segments: draft.segments.map((segment, index) => index === 0 && segment && typeof segment === 'object'
@@ -134,10 +163,11 @@ function withVoiceAssignment(value: unknown, payload: Record<string, unknown>): 
 /** 每条文案一套写法：钩子逐字写口播台词，痛点/卖点/逼单都换，避免整批判重命中。 */
 function draftVariant(index: number) {
   const variants = [
-    { title: '真皮沙发放心养猫', coverPrimary: '养猫也能买真皮', pain: '怕猫抓、又怕不好打理，很多人卡在这一步。', selling: '这张沙发用半青皮，猫爪划一下也不心疼。', cta: '点下方链接看看。' },
-    { title: '养猫家庭选沙发', coverPrimary: '关键看皮面', pain: '担心猫抓，也担心难清理，这些顾虑我都懂。', selling: '半青皮这个材质，钥匙划一下也不留印子。', cta: '喜欢就点下方链接。' },
-    { title: '客厅里养猫也能用', coverPrimary: '打理不麻烦', pain: '家里有猫，选沙发怕抓花，我也纠结很久。', selling: '这张沙发的皮面用的是半青皮，摸着扎实。', cta: '想看细节点下方链接。' },
-    { title: '先摸摸扶手再挑沙发', coverPrimary: '扶手摸起来怎样', pain: '我挑沙发总要坐一会儿，胳膊搭在扶手上才知道合不合适。', selling: '手掌从这块半青皮上慢慢滑过去，皮面的纹理能摸得到。', cta: '想看纹理可以打开详情页。' },
+    // 新计划下每条假稿都要真的回答本题主卖点（sp1 半青皮或 sp2 高靠背）并引原文事实，数字只用原文出现过的。
+    { title: '真皮沙发放心养猫', coverPrimary: '养猫也能买真皮', pain: '怕猫抓，也怕日常打理麻烦，很多人卡在这一步。', selling: '这张沙发用半青皮，皮面厚 1.2 毫米，猫爪划一下也不心疼，靠背高 97 厘米。', cta: '点下方链接看看。' },
+    { title: '养猫家庭选沙发', coverPrimary: '关键看皮面', pain: '担心猫抓，也担心难清理，这些顾虑我都懂。', selling: '选用半青皮这个材质，皮面厚 1.2 毫米，钥匙划一下也不留印子，靠背足足高 97 厘米。', cta: '喜欢就点下方链接。' },
+    { title: '客厅里养猫也能用', coverPrimary: '打理不麻烦', pain: '家里有猫，选沙发怕抓花，我也纠结很久。', selling: '这张沙发的皮面采用半青皮，皮面厚 1.2 毫米，摸着扎实，高靠背有 97 厘米。', cta: '想看细节点下方链接。' },
+    { title: '先摸摸扶手再挑沙发', coverPrimary: '扶手摸起来怎样', pain: '我挑沙发总要坐一会儿，胳膊搭在扶手上才知道合不合适。', selling: '手掌从采用半青皮的皮面上慢慢滑过去，皮面厚 1.2 毫米，纹理能摸得到，坐下去靠背有 97 厘米高。', cta: '想看纹理就点下方链接。' },
   ];
   const variant = variants[(index - 1) % variants.length];
   return {
@@ -174,7 +204,7 @@ try {
   const { importViralTemplateLibrary } = await import('../lib/live-mixcut/viral/templates.ts');
   const {
     startViralWriteRun, cancelViralWriteRun, continueViralWriteRun, retryViralCopy,
-    deleteViralDraft, clearViralDrafts, readViralDraftReview,
+    deleteViralDraft, editViralDraft, clearViralDrafts, readViralDraftReview,
     readViralWriteProgress, readViralWriteOverview, estimateViralWriteSettings,
     currentViralWriteConcurrency,
   } = await import('../lib/live-mixcut/viral/copy-run.ts');
@@ -365,7 +395,7 @@ try {
     },
   };
   const firstRun = await startViralWriteRun(db, 'p', batch,
-    { platformCounts: { 淘宝信息流: 1 }, durations: { 淘宝信息流: 15 }, copies: 1, providerId: 'fake-run-text' },
+    { planVersion: 'copy-plan/1', platformCounts: { 淘宝信息流: 1 }, durations: { 淘宝信息流: 15 }, copies: 1, providerId: 'fake-run-text' },
     firstRunModel);
   assert.equal(firstRun.run?.state, 'completed');
   const frozenRow = db.prepare('SELECT frozenJson FROM live_mixcut_viral_write_runs WHERE id=?')
@@ -388,6 +418,36 @@ try {
   assert.equal(firstRun.run?.frozen?.promptVersion, VIRAL_COPY_PROMPT_VERSION,
     '写稿行为变了要升提示词版本，旧缓存随之失效');
   assert.equal(firstRun.scripts[0]!.template.name, '云朵真皮沙发', '同子类目优先：先挑真皮沙发模板');
+  // 05：写稿计划冻结/回读——问题、主卖点、结构化原文、候选动作与结尾都随运行落库。
+  const firstFrozen = JSON.parse(frozenRow.frozenJson);
+  assert.equal(firstFrozen.structureVersion, 'viral-write-frozen/3');
+  assert.equal(firstFrozen.planVersion, 'copy-plan/1');
+  const firstPlan = firstRun.run!.plan[0]!;
+  assert.equal(firstPlan.planVersion, 'copy-plan/1');
+  assert.equal(firstPlan.primaryPointId, firstPlan.buyerQuestion!.pointId);
+  assert.match(firstPlan.buyerQuestion?.text ?? '', /到底怎么样/);
+  assert.equal(firstPlan.evidenceRefs?.[0]?.evidenceQuote, '详情页原文一');
+  assert(firstPlan.evidenceRefs?.[0]?.limits.some(limit => limit.kind === 'model' && limit.text.includes('荔枝纹')),
+    '卖点限定保留 kind/text，不再压平成字符串');
+  assert.deepEqual(firstPlan.candidateActions, [], '素材分析没有 02 动作证据时不伪造候选动作');
+  assert.equal(firstPlan.coverage?.complete, false);
+  assert(firstPlan.coverage?.reasons.some(reason => reason.includes('候选动作为空')));
+  assert.equal(firstRun.run?.frozen?.structureVersion, 'viral-write-frozen/3');
+  assert.equal(firstRun.run?.frozen?.materialSnapshotVersion, 'viral-material-snapshot/2');
+  const firstNotes = JSON.parse((db.prepare('SELECT notesJson FROM live_mixcut_viral_scripts WHERE id=?')
+    .get(firstRun.scripts[0]!.id) as { notesJson: string }).notesJson);
+  assert.equal(firstNotes.planVersion, 'copy-plan/1');
+  assert.equal(firstNotes.buyerQuestion.id, firstPlan.buyerQuestion!.id);
+  assert.equal(firstNotes.primaryPointId, firstPlan.primaryPointId);
+  assert.equal(firstNotes.questionId, firstPlan.buyerQuestion!.id);
+  assert.equal(firstNotes.evidenceRefs.length, 2);
+  assert.equal(firstNotes.ending.questionId, firstPlan.buyerQuestion!.id);
+  assert(Array.isArray(firstNotes.planChecks));
+  const firstDraftPayload = capturedDrafts[0] as Record<string, any>;
+  assert.equal(firstDraftPayload.planVersion, 'copy-plan/1');
+  assert.equal(firstDraftPayload.buyerQuestion.id, firstPlan.buyerQuestion!.id);
+  assert.equal(firstDraftPayload.evidenceRefs[0].evidenceQuote, '详情页原文一');
+  assert.equal(firstDraftPayload.candidateActions.length, 0);
   // P5：每个平台只拿它能用的口播台词（只认文件名 voLine）。
   assert.deepEqual(firstRun.run?.frozen?.voLinesByPlatform?.['淘宝信息流'], [VO_LINE, '随便说一句']);
   assert.deepEqual(firstRun.run?.frozen?.voLinesByPlatform?.['小红书'],
@@ -412,11 +472,47 @@ try {
   }, '准备请求与脚本首稿分项统计，合计等于实际请求数');
   assert.equal(firstRun.run?.callCount, firstRun.run?.stats.total);
   assert.equal(firstRun.scripts[0].callCount, 1, '脚本自身调用数不含共享准备请求');
+  assert.equal(firstRun.run?.settings?.planVersion, 'copy-plan/1');
+  assert.equal(firstRun.run?.frozen?.planVersion, 'copy-plan/1');
+  await assert.rejects(startViralWriteRun(db, 'p', batch, {
+    platformCounts: { 淘宝信息流: 1 }, providerId: 'fake-run-text', planVersion: 'unknown' as never,
+  }, firstRunModel), /不支持的写稿计划版本/);
+  assert.equal(readViralWriteProgress(db, 'p', batch)?.id, firstRun.run!.id);
+
+  // 真实审脚本表走全文 edit_draft。允许人工保留错误参数，但必须及时刷新黄标。
+  function checkDraftEdit(runId: string) {
+    const before = readViralDraftReview(db, 'p', batch);
+    const row = before.scripts[0]!;
+    const wrong = row.bodyText.replace('97', '99');
+    assert.notEqual(wrong, row.bodyText);
+    const changed = editViralDraft(db, 'p', batch, { runId, scriptId: row.id, expectedUpdatedAt: row.updatedAt, text: wrong });
+    assert.equal(changed.scripts[0]!.bodyText, wrong);
+    assert(changed.scripts[0]!.warnings.some(w => w.code === 'evidence_mismatch' && w.message.includes('99')));
+    assert.deepEqual(changed.scripts.slice(1), before.scripts.slice(1));
+    const restored = editViralDraft(db, 'p', batch, {
+      runId, scriptId: row.id, expectedUpdatedAt: changed.scripts[0]!.updatedAt, text: row.bodyText,
+    });
+    assert(!restored.scripts[0]!.warnings.some(w => w.code === 'evidence_mismatch'), '改回后清除旧的证据错误');
+    assert(restored.scripts[0]!.warnings.some(w => w.code === 'coverage_insufficient'), '保留仍成立的覆盖提醒');
+    assert.equal(restored.run?.callCount, before.run?.callCount, '改稿不发模型请求');
+  }
+  checkDraftEdit(firstRun.run!.id);
+  {
+    const runId = firstRun.run!.id;
+    const original = readViralDraftReview(db, 'p', batch).scripts[0]!;
+    const save = (text: string) => editViralDraft(db, 'p', batch, {
+      runId, scriptId: original.id, text, expectedUpdatedAt: readViralDraftReview(db, 'p', batch).scripts[0]!.updatedAt,
+    }).scripts[0]!;
+    const withExtra = original.bodyText + '\n随便说一句。';
+    assert(save(withExtra).warnings.some(w => /未分配/.test(w.message)));
+    assert(save(withExtra.replace('怕猫抓', '担心猫抓')).warnings.some(w => /未分配/.test(w.message)));
+    assert(!save(original.bodyText).warnings.some(w => /未分配/.test(w.message)));
+  }
 
   // 4.0 默认追加模式 + 手动删除/清空：后续生成保留已有未删除脚本，只有手动删除才会移除。
   const appendModel = makeRunModel({ delayMs: 5, draft: () => draftVariant(2), adaptVoice: true });
   const appendedRun = await startViralWriteRun(db, 'p', batch,
-    { platformCounts: { 淘宝信息流: 1 }, durations: { 淘宝信息流: 15 }, copies: 1, providerId: 'fake-run-text' },
+    { planVersion: 'copy-plan/1', platformCounts: { 淘宝信息流: 1 }, durations: { 淘宝信息流: 15 }, copies: 1, providerId: 'fake-run-text' },
     appendModel.model);
   assert.equal(appendedRun.run?.state, 'completed');
   assert.deepEqual(appendedRun.run?.counts, { total: 2, ready: 2, failed: 0, queued: 0, writing: 0 });
@@ -426,6 +522,9 @@ try {
   assert.equal(appendedRun.scripts[1].copyIndex, 2, '新生成的脚本顺延编号');
   assert.equal(appendedRun.scripts[1].template.name, '云朵功能沙发', '追加时优先避开已用模板');
   assert.equal(appendModel.counters.draft, 1, '只为新追加的 1 条调用首稿，不重写已有脚本');
+  const appendedPlan = appendedRun.run!.plan[0]!;
+  assert.notEqual(appendedPlan.primaryPointId, firstPlan.primaryPointId, '追加沿用旧稿已用主卖点，优先补未用问题');
+  assert.notEqual(appendedPlan.buyerQuestion?.id, firstPlan.buyerQuestion?.id);
 
   // 新追加失败时，原有已写好脚本也必须保留，且可手动删除任意一条。
   const failedAppend = await startViralWriteRun(db, 'p', batch,
@@ -433,6 +532,9 @@ try {
     makeRunModel({ draft: () => badDraft() }).model);
   assert.equal(failedAppend.run?.counts.ready, 2, '新条失败时原有 2 条保留');
   assert.equal(failedAppend.run?.counts.failed, 1);
+  assert.equal(failedAppend.run?.frozen?.planVersion, undefined, '追加时默认不开启试验');
+  assert.equal(failedAppend.run?.plan[0]?.planVersion, undefined);
+  checkDraftEdit(failedAppend.run!.id);
   assert.equal(failedAppend.scripts.length, 3);
   const afterDeleteFailed = deleteViralDraft(db, 'p', batch,
     { runId: failedAppend.run!.id, scriptId: failedAppend.scripts[2].id });
@@ -446,11 +548,14 @@ try {
 
   // 删除后再追加：已手动删除的第 1 条不会复活，只保留剩下的第 2 条并追加新条。
   const afterDeleteAppend = await startViralWriteRun(db, 'p', batch,
-    { platformCounts: { 淘宝信息流: 1 }, copies: 1, providerId: 'fake-run-text' },
+    { planVersion: 'copy-plan/1', platformCounts: { 淘宝信息流: 1 }, copies: 1, providerId: 'fake-run-text' },
     makeRunModel({ draft: () => draftVariant(3), adaptVoice: true }).model);
   assert.equal(afterDeleteAppend.scripts.length, 2);
   assert.equal(afterDeleteAppend.scripts[0].title, appendedRun.scripts[1].title, '未删除的旧脚本继续保留');
   assert.equal(afterDeleteAppend.scripts[1].title, draftVariant(3).title, '新追加的脚本排在后面');
+  const afterDeletePlan = afterDeleteAppend.run!.plan[0]!;
+  assert.notEqual(afterDeletePlan.primaryPointId, appendedPlan.primaryPointId,
+    '删除旧稿后释放问题/卖点占用，追加优先补未用');
 
   // 手动清空全部后，列表归零。
   const cleared = clearViralDrafts(db, 'p', batch, { runId: afterDeleteAppend.run!.id });
@@ -460,11 +565,16 @@ try {
 
   const secondModel = makeRunModel({ delayMs: 5, adaptVoice: true });
   const secondRun = await startViralWriteRun(db, 'p', batch,
-    { platformCounts: { 淘宝信息流: 2 }, copies: 1, providerId: 'fake-run-text', mode: 'replace' }, secondModel.model);
+    { planVersion: 'copy-plan/1', platformCounts: { 淘宝信息流: 2 }, copies: 1, providerId: 'fake-run-text', mode: 'replace' }, secondModel.model);
   assert.equal(secondRun.run?.state, 'completed');
   assert.deepEqual(secondRun.run?.counts, { total: 2, ready: 2, failed: 0, queued: 0, writing: 0 });
   assert.equal(secondRun.scripts.length, 2, '两条文案两行');
   assert.equal(secondRun.scripts[0].bodyText === secondRun.scripts[1].bodyText, false, '整批两条文案不重复');
+  const secondPlans = secondRun.run!.plan;
+  assert.equal(secondPlans.length, 2);
+  assert.equal(new Set(secondPlans.map(item => item.buyerQuestion?.id)).size, 2, '同批两条分配不同买家问题');
+  assert.equal(new Set(secondPlans.map(item => item.primaryPointId)).size, 2, '同批两条分配不同主卖点');
+  assert.equal(new Set(secondPlans.map(item => item.ending?.textNeed)).size, 2, '结尾意图分别收束各自问题');
   // 现在模板库有 2 条可用模板，第二条会用另一条真皮沙发模板；第一条必须命中缓存。
   assert(secondModel.counters.template_analysis <= 1, '同一模板第二次写不再拆解结构（缓存命中）');
   assert(secondModel.stats().maxInFlight <= 4, '默认从 4 路并发起步');
@@ -578,18 +688,19 @@ try {
   const fiftyModel = makeRunModel({
     adaptVoice: true,
     draft: attempt => {
-      const tag = createHash('sha256').update(`fifty-${attempt}`).digest('hex').slice(0, 20);
+      const tag = createHash('sha256').update(`fifty-${attempt}`).digest('hex')
+        .replace(/[0-9]/g, digit => 'ghijklmnop'[Number(digit)]).slice(0, 20);
       const base = draftVariant(attempt);
       return {
         ...base,
-        title: `第${attempt}种客厅方案`,
-        coverTitleParts: { primary: `方案${attempt}`, secondary: '沙发怎么挑' },
-        note: `第 ${attempt} 条独立改稿说明。`,
+        title: `第${chineseNumber(attempt)}种客厅方案`,
+        coverTitleParts: { primary: `方案${chineseNumber(attempt)}`, secondary: '沙发怎么挑' },
+        note: `第 ${chineseNumber(attempt)} 条独立改稿说明。`,
         segments: [
           base.segments[0],
-          { ...base.segments[1], text: `${tag}${tag} 客厅预算和养猫顾虑都要照顾。` },
-          { ...base.segments[2], text: `${tag}${tag} 半青皮细节按卖点原文来讲。` },
-          { ...base.segments[3], text: `${tag} 想看第 ${attempt} 种细节就点下方链接。` },
+          { ...base.segments[1], text: `${tag}${tag} 客厅预算和养猫顾虑都要照顾，靠背高 97 厘米。` },
+          { ...base.segments[2], text: `${tag}${tag} 半青皮皮面厚 1.2 毫米，细节按卖点原文来讲。` },
+          { ...base.segments[3], text: `${tag} 想看第 ${chineseNumber(attempt)} 种细节就点下方链接。` },
         ],
       };
     },
@@ -641,7 +752,7 @@ try {
   // 6. 单条失败不影响其他条、可重试；失败原因写得清。
   const failing = makeRunModel({ draft: () => badDraft() });
   const failedRun = await startViralWriteRun(db, 'p', batch,
-    { platformCounts: { 详情页: 1 }, copies: 1, providerId: 'fake-run-text', mode: 'replace' }, failing.model);
+    { planVersion: 'copy-plan/1', platformCounts: { 详情页: 1 }, copies: 1, providerId: 'fake-run-text', mode: 'replace' }, failing.model);
   assert.equal(failedRun.run?.state, 'failed');
   assert.equal(failedRun.scripts[0].status, 'failed');
   assert.match(failedRun.scripts[0].errorMessage!, /首稿/);
@@ -652,6 +763,9 @@ try {
     { runId: failedRun.run!.id, copyIndex: 1 }, makeRunModel({ adaptVoice: true }).model);
   assert.equal(retried.scripts[0].status, 'ready');
   assert.equal(retried.run?.state, 'completed');
+  assert.equal(retried.run?.frozen?.planVersion, 'copy-plan/1', '单条重试沿用运行冻结的试验版本');
+  assert.deepEqual(retried.run?.plan, failedRun.run?.plan);
+  assert.equal(resumed.run?.frozen?.planVersion, undefined, '未勾选的运行续写时仍按旧格式');
 
   // 6b 仅推理 512 字是终态：真实本地类别落进脚本、运行错误和 API 视图。
   const reasoningRun = await startViralWriteRun(db, 'p', batch,

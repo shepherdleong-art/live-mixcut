@@ -163,6 +163,8 @@ export type FormulaMaterialAnalysisView = Pick<FormulaMaterialAnalysis, 'id' | '
   sellingPoints?: string[];
   /** 动作打点：只描述动作，不再决定有效片段。 */
   action: FormulaMaterialAnalysis['analysis']['action'] | null;
+  /** 02：版本化动作/状态事实列表；旧分析没有时为 null/缺省，不推定为已验证。 */
+  actionEvidence?: VideoContentAnalysis['actionEvidence'] | null;
   /** 正片边界依据；旧方法结果没有。incomplete 表示边界步骤未完成。 */
   boundary: VideoEffectiveBoundary | null;
   /** 全片观察实际抽出的图片时间、数量和端点覆盖；旧分析没有。 */
@@ -559,6 +561,8 @@ export function readFormulaMaterialNotes(db: Database.Database, projectId: strin
         description: storedAnalysis ? profileObservation?.description ?? '' : observation.description,
         sellingPoints: profileObservation?.analysis.sellingPoints,
         action: (storedAnalysis ? profileObservation?.analysis.action : observation.analysis.action) ?? null,
+        // 02：版本化证据按内容指纹共享，不因换绑定/人工字段失效，也不依赖旧 profile 的提示词身份。
+        actionEvidence: (storedAnalysis?.analysis.actionEvidence ?? observation?.analysis.actionEvidence) ?? null,
         boundary: automaticBoundary, boundaryVersion, boundaryIssues,
         frameCoverage: storedAnalysis?.analysis.frameCoverage ?? null,
         legacy: !storedAnalysis, coverFrameTimesUs: observation.analysis.coverFrameTimesUs ?? [] } : null,
@@ -710,6 +714,8 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
     analysisConcurrency?: Partial<AnalysisConcurrencyConfig>;
     visionTimeoutMs?: number; speechTimeoutMs?: number; boundaryTimeoutMs?: number;
     dynamicGrid?: boolean;
+    /** opt-in：向视觉分析额外请求版本化动作/状态事实列表。 */
+    actionEvidence?: boolean;
     reviewBoundaryOnly?: boolean;
     /** Route opts into the Luna two-stage decision inside this same explicit run. */
     lunaBoundary?: { stages: LunaBoundaryStages | null } },
@@ -1355,6 +1361,7 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
               sourceName: item.source.filename, logicalCode: item.source.logicalCode, materialFields: item.source.table?.fields ?? {},
               combinedBoundary: Boolean(input.lunaBoundary),
               dynamicGrid: input.dynamicGrid,
+              actionEvidence: input.actionEvidence,
             }));
           }, true);
           media.check();

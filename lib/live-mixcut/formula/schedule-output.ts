@@ -61,7 +61,7 @@ export function schedulePresentationTimeline(stageId: string, result: FormulaSch
         : [selectionSlotId(selection, sound.slotIndex)], contentFingerprint: sound.contentFingerprint,
       ...(sound.assetId ? { assetId: sound.assetId } : {}),
       ...(sound.kind === 'source' ? { linkGroupId: sound.slotIndex === null ? undefined : selectionSlotId(selection, sound.slotIndex) } : {
-        narrationId: `line-${sound.lineIndexes[0]}`,
+        narrationId: sound.narrationId ?? `line-${sound.lineIndexes[0]}`,
         ...(result.narrationStageId ? { narrationStageId: result.narrationStageId } : {}),
         ...(sound.relativePath ? { relativePath: sound.relativePath } : {}),
       }),

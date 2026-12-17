@@ -2,8 +2,8 @@
 import { randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import {
-  VIDEO_BOUNDARY_ANALYSIS_METHOD, videoEffectiveBoundaryIsComplete, videoEffectiveUsableRanges,
-  type VideoContentAnalysis, type VideoEffectiveBoundary,
+  VIDEO_BOUNDARY_ANALYSIS_METHOD, VIDEO_ACTION_EVIDENCE_VERSION, videoEffectiveBoundaryIsComplete, videoEffectiveUsableRanges,
+  readVideoActionEvidence, type VideoActionEvidence, type VideoContentAnalysis, type VideoEffectiveBoundary,
 } from '../../media-core/adapters/video-analysis.ts';
 import { getFormulaMaterialIndex } from './material-bindings.ts';
 import { readFormulaInputs } from './import-store.ts';
@@ -83,9 +83,20 @@ function toAnalysis(row: AnalysisRow): FormulaMaterialAnalysis {
   const boundaryVersion = parsed.boundary ? readStoredVideoBoundaryVersion(parsed.boundary) : null;
   const boundaryFacts = parsed.boundary ? readAutomaticVideoBoundaryFacts(parsed.boundary) : null;
   const boundary = parsed.boundary ? readStoredVideoEffectiveBoundary(parsed.boundary) : parsed.boundary;
+  // 02：未知/损坏的动作证据版本不能被当成已验证；读回时规范化，保留原始不确定原因。
+  let normalizedActionEvidence: VideoActionEvidence | undefined;
+  if (parsed.actionEvidence !== undefined) {
+    const checked = readVideoActionEvidence(parsed.actionEvidence, row.durationUs);
+    if (checked) normalizedActionEvidence = checked;
+  }
+  const baseAnalysis = { ...parsed } as VideoContentAnalysis;
+  if (parsed.actionEvidence !== undefined) {
+    if (normalizedActionEvidence) baseAnalysis.actionEvidence = normalizedActionEvidence;
+    else delete baseAnalysis.actionEvidence;
+  }
   const analysis = boundary
-    ? { ...parsed, boundary, usableRanges: videoEffectiveUsableRanges(boundary) }
-    : parsed;
+    ? { ...baseAnalysis, boundary, usableRanges: videoEffectiveUsableRanges(boundary) }
+    : baseAnalysis;
   const range = boundary ? videoEffectiveUsableRanges(boundary)[0] : null;
   const finalMethodIssue = boundaryFacts?.facts
     ? lunaFinalMethodIssue(boundaryFacts.facts.cacheIdentity.method) : null;
@@ -201,6 +212,32 @@ export function saveFormulaMaterialAnalysis(db: Database.Database, projectId: st
       projectId, input.contentFingerprint, input.profilePromptKey);
   }
   return readFormulaMaterialAnalysis(db, projectId, input.contentFingerprint)!;
+}
+
+/** 02：只读版本化动作/状态证据；旧分析没有或版本不认识返回 null（绝不从旧单 action 猜）。 */
+export function readFormulaActionEvidence(db: Database.Database, projectId: string, contentFingerprint: string): VideoActionEvidence | null {
+  return readFormulaMaterialAnalysis(db, projectId, contentFingerprint)?.analysis.actionEvidence ?? null;
+}
+
+/**
+ * 02：局部补证专用保存：只 patch analysisJson 里的 actionEvidence 字段，
+ * 不覆盖旧单 action、说明、边界或人工区间；同一行按内容指纹更新，供按需补证。
+ */
+export function saveFormulaActionEvidence(db: Database.Database, projectId: string, input: {
+  contentFingerprint: string; evidence: VideoActionEvidence;
+}): VideoActionEvidence {
+  const existing = readFormulaMaterialAnalysis(db, projectId, input.contentFingerprint);
+  if (!existing) throw new Error('动作证据保存失败：这段素材还没有画面分析');
+  if (input.evidence.version !== VIDEO_ACTION_EVIDENCE_VERSION || !Array.isArray(input.evidence.facts)) {
+    throw new Error('动作证据保存失败：版本或结构不正确');
+  }
+  const canonical = readVideoActionEvidence(input.evidence, existing.durationUs);
+  if (!canonical) throw new Error('动作证据保存失败：版本或结构不正确');
+  const result = db.prepare(`UPDATE live_mixcut_formula_material_analysis
+    SET analysisJson=json_set(analysisJson, '$.actionEvidence', json(?))
+    WHERE projectId=? AND contentFingerprint=?`).run(JSON.stringify(canonical), projectId, input.contentFingerprint);
+  if (result.changes < 1) throw new Error('动作证据保存失败：找不到对应分析行');
+  return readFormulaActionEvidence(db, projectId, input.contentFingerprint)!;
 }
 
 export function materialProfileObservation(shared: FormulaMaterialAnalysis | undefined, promptKey: string,

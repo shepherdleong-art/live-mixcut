@@ -142,7 +142,7 @@ function saveCache(directory: string, cached: CachedAudio): void {
 
 /** 只合成调用方已经分出的剩余文案；不修改脚本、原声或其他输出。 */
 export async function synthesizeFormulaNarration(db: Database.Database, projectId: string,
-  input: { text: string; service: FormulaTtsService | null }, signal: AbortSignal): Promise<FormulaNarrationResult> {
+  input: { text: string; service: FormulaTtsService | null; forceRealign?: boolean }, signal: AbortSignal): Promise<FormulaNarrationResult> {
   signal.throwIfAborted();
   if (!db.prepare('SELECT 1 FROM live_mixcut_projects WHERE id=? AND deletedAt IS NULL').get(projectId)) throw new BatchDomainError('not_found', '配音所属任务不存在');
   if (typeof input.text !== 'string' || !speechContent(input.text) || input.text.length > 20_000) throw new BatchDomainError('invalid_input', '配音文案为空或过长');
@@ -155,7 +155,7 @@ export async function synthesizeFormulaNarration(db: Database.Database, projectI
   const directory = `live-mixcut/narration/${createHash('sha256').update(projectId).digest('hex')}/${voiceKey}`;
   const cached = readCache(directory, input.text, voiceKey);
   signal.throwIfAborted();
-  if (cached && JSON.stringify(cached.alignment) === JSON.stringify(service.alignment)
+  if (cached && !input.forceRealign && JSON.stringify(cached.alignment) === JSON.stringify(service.alignment)
     && validWords(cached.audio.words, input.text, cached.audio.durationUs)) return { ...base, status: 'ready', audio: cached.audio };
   const relativePath = `${directory}/${randomUUID()}/narration.wav`;
   const absolutePath = assertNoStorageSymlink(path.join(dataRoot(), 'storage'), relativePath);

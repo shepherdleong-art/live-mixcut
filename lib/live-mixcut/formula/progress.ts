@@ -4,6 +4,7 @@ import { getBatchPlanningMode } from '../planning-mode.ts';
 import { formulaExecutionAvailable } from './execution-gate.ts';
 import { readFormulaInputEditing } from './input-editing.ts';
 import { isFormulaRulesV2 } from './rules-version.ts';
+import { isUnifiedNarrationVersion } from './unified-narration-align.ts';
 
 /**
  * 制作中被问到的四类数量，口径与规格「正在后台制作」一行一致：
@@ -22,6 +23,8 @@ export interface FormulaGenerationProgress {
     status: 'pending' | 'running' | 'needs_attention' | 'ready'; detail: string; retryTaskId: string | null;
     /** 这句匹配没拿到结果：可按条重试逐句匹配，而不是整批重来。 */
     retryMatching?: boolean;
+    /** 只有当前修订的内部整稿合成失败或取消时才允许逐行回退。 */
+    canFallbackNarration?: boolean;
     /** 句级缺口，「去补镜」据此定位到目标脚本和缺口句；没有成片版本的空档也能打开对应草稿。 */
     shotGaps?: Array<{ lineIndex: number; gapId: string; text: string; status: string }> }>;
 }
@@ -105,15 +108,18 @@ export function readFormulaGenerationProgress(db: Database.Database, projectId: 
     JOIN live_mixcut_output_plans p ON p.id=o.planId WHERE o.requestId=? ORDER BY p.seq`).all(request.id) as
     Array<{ planId: string; scriptNumber: string; copyIndex: number }>;
   const stages = db.prepare(`SELECT s.id,s.planId,s.kind,t.id AS taskId,t.status,a.errorMessage,
-      r.resultJson
+      r.resultJson, json_extract(n.inputJson,'$.unifiedNarrationVersion') AS narrationVersion
     FROM live_mixcut_formula_execution_stages s
     JOIN live_mixcut_formula_stages latest ON latest.id=s.selectionStageId
       AND latest.revision=(SELECT MAX(revision) FROM live_mixcut_formula_stages WHERE planId=s.planId AND kind='select')
     LEFT JOIN live_mixcut_tasks t ON t.id=(SELECT id FROM live_mixcut_tasks WHERE targetId=s.id AND workType='formula_stage' ORDER BY rowid DESC LIMIT 1)
     LEFT JOIN live_mixcut_task_attempts a ON a.taskId=t.id AND a.attemptNumber=t.attemptCount
     LEFT JOIN live_mixcut_stage_results r ON r.stageId=s.id
-    WHERE s.requestId=?`).all(request.id) as Array<{ id: string; planId: string; kind: StageKind; taskId: string | null;
-      status: string | null; errorMessage: string | null; resultJson: string | null }>;
+    LEFT JOIN live_mixcut_formula_voice_narration_stages n ON s.kind='voice_narration' AND n.id=s.id
+    WHERE s.requestId=? AND (s.kind NOT IN ('voice','voice_narration') OR s.revision=(
+      SELECT MAX(v.revision) FROM live_mixcut_formula_voice_stages v WHERE v.selectionStageId=s.selectionStageId
+    ))`).all(request.id) as Array<{ id: string; planId: string; kind: StageKind; taskId: string | null;
+      status: string | null; errorMessage: string | null; resultJson: string | null; narrationVersion: string | null }>;
   const byPlan = new Map<string, typeof stages>();
   for (const stage of stages) byPlan.set(stage.planId, [...(byPlan.get(stage.planId) ?? []), stage]);
   const cardMap = new Map(cards.map(card => [card.planId, card]));
@@ -139,6 +145,10 @@ export function readFormulaGenerationProgress(db: Database.Database, projectId: 
       .sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
     for (const stage of chain) {
       const result = stage.resultJson ? JSON.parse(stage.resultJson) as StageResult : null;
+      // 显式回退直接复用已完成的定声音结果，新修订没有单独的定声音任务。
+      if (stage.kind === 'voice' && !stage.taskId && result?.status === 'ready') continue;
+      const canFallbackNarration = stage.kind === 'voice_narration' && !result
+        && isUnifiedNarrationVersion(stage.narrationVersion) && (stage.status === 'failed' || stage.status === 'cancelled');
       // V2 缺画面仍会继续配音、排时间。只在时间轴落地后用上面的 card.shotGaps
       // 提示剪辑师，不能让选片的历史缺口盖过下游进度、真实失败或补齐后的复检。
       if (stage.status === 'succeeded' && result?.lineGaps?.length) {
@@ -147,13 +157,14 @@ export function readFormulaGenerationProgress(db: Database.Database, projectId: 
         if ((stage.kind === 'select' || stage.kind === 'schedule') && card?.versionId
           && (card.executionTask || card.productionReady)) continue;
       }
-      if (stage.status === 'failed' || result?.status === 'needs_attention' || result?.status === 'blocked') {
+      if (canFallbackNarration || stage.status === 'failed' || result?.status === 'needs_attention' || result?.status === 'blocked') {
         // 旧版排时间失败时只保存了笼统报错。重试会重新读取已选镜头与配音，不用修改制作输入。
         const legacySubtitleError = stage.kind === 'schedule' && stage.errorMessage === '公式声音字幕区间无效';
         return { ...base, phase: stageLabel(stage.kind), status: 'needs_attention',
           detail: legacySubtitleError ? '字幕时间与实际取用的声音不一致。点击「重新排时间」只处理这一条，保留已选镜头和配音。'
             : stage.errorMessage || resultMessage(result) || `${stageLabel(stage.kind)}需要处理，请查看这条成片的资料和提示。`,
           retryTaskId: stage.status === 'failed' ? stage.taskId : null,
+          ...(canFallbackNarration ? { canFallbackNarration: true } : {}),
           retryMatching: Boolean(result?.lineGaps?.some(gap => gap.status === 'match_failed')),
           ...(shotGapItemsOf(result?.lineGaps) ?? {}) };
       }

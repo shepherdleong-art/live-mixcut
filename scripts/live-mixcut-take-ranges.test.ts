@@ -286,7 +286,9 @@ function check(plan: VoicePlan, timeline: ReturnType<typeof arrangeFormulaTime>,
   const resolved = resolveFormulaLineMatches({
     lines: [
       line(0, '第一句。', [candidate('A1', 8, 'other', true)]),
-      line(1, '第二句。', [candidate('A1', 8, 'other', true), candidate('A2', 10, 'wide', false)]),
+      // 作为下一句的对照，上一镜必须带实际分组和动作类型。
+      line(1, '第二句。', [candidate('A1', 8, 'other', true, { group: '空间-客厅', actionKind: 'continuous' }),
+        candidate('A2', 10, 'wide', false)]),
       // 同分、同使用次数：动作类型和构图分组不同的候选靠前。
       line(2, '第三句。', [candidate('A1', 8, 'other', true, { group: '空间-客厅', actionKind: 'continuous' }),
         candidate('B1', 8, 'other', true, { group: '空间-客厅', actionKind: 'continuous' }),
@@ -334,7 +336,8 @@ function check(plan: VoicePlan, timeline: ReturnType<typeof arrangeFormulaTime>,
   db.exec(LIVE_MIXCUT_FORMULA_LINE_MATCHES_TABLE_SQL);
   insertFormulaLineMatch(db, { planId: 'plan-1', projectId: 'p', batchId: 'b', requestId: 'r', scriptKey: '1:2',
     inputFingerprint: 'fp', modelIdentityJson: null, document });
-  const request = { input: {} } as unknown as FormulaGenerationRequest;
+  const request = { input: { scripts: [] },
+    outputs: [{ planId: 'plan-1', scriptKey: document.scriptKey }] } as unknown as FormulaGenerationRequest;
   const lineTakes = buildFormulaSchedulingLineTakes(db, request, materials, 'plan-1');
   assert.equal(lineTakes.length, 2);
   assert.deepEqual(lineTakes[0].candidates.map(item => item.assetId), ['A1', 'S9'], '不合格候选不能带进补镜池');

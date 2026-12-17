@@ -15,7 +15,11 @@ import { ClipFramingControl } from '@/components/mixcut/ClipFramingControl';
 import BatchTextStyleEditor from '../BatchTextStyleEditor';
 import BatchCoverDraftPreview from '../BatchCoverDraftPreview';
 import BatchCoverEditorDrawer, { type BatchCoverEditorDraft } from '../BatchCoverEditorDrawer';
-import type { InspectorTab, SelectionTarget, UnifiedFilmState } from './types';
+import BatchCoverRecommendations from '../BatchCoverRecommendations';
+import BatchReviewMatchPanel from './BatchReviewMatchPanel';
+import type { InspectorTab, ReviewReturnInspectorTab, SelectionTarget, UnifiedFilmState } from './types';
+import type { MatchDraft, MatchSide } from './review-ui-state';
+import type { ReviewGuidanceCandidate } from '@/lib/live-mixcut/formula/review-guidance';
 import type { FormulaReviewMark } from '@/lib/live-mixcut/formula/selection-summary';
 import type { FormulaGenerationHistoryEntry, FormulaOutputVersionSummary } from '@/lib/live-mixcut/formula/output-versions';
 import { BGM_ACCEPT_EXTENSIONS, rescanBgmLibraryTracks, uploadBgmLibraryFiles } from '@/lib/live-mixcut/bgm-library-client';
@@ -39,6 +43,19 @@ export interface BatchReviewInspectorDockProps {
   coverEditorOpen: boolean;
   onOpenCoverEditor: () => void;
   onCloseCoverEditor: () => void;
+  /** 第六入口「配镜核对」：只读核对与 A/B 同声预演；草稿由工作台统一持有并在过期时停播。 */
+  matchLineIndex: number | null;
+  onMatchLineChange: (lineIndex: number) => void;
+  matchDraft: MatchDraft | null;
+  matchNotice: string | null;
+  matchBusy: boolean;
+  matchReturnTab: ReviewReturnInspectorTab;
+  onStartMatchAudition: (lineIndex: number, candidate: ReviewGuidanceCandidate) => void;
+  onSetMatchSide: (side: MatchSide) => void;
+  onReplayMatchAudition: () => void;
+  onCancelMatchAudition: () => void;
+  onAdoptMatchCandidate: (lineIndex: number, candidate: ReviewGuidanceCandidate) => void | Promise<unknown>;
+  onReturnFromMatch: () => void;
 }
 
 export default function BatchReviewInspectorDock({
@@ -59,6 +76,18 @@ export default function BatchReviewInspectorDock({
   coverEditorOpen,
   onOpenCoverEditor,
   onCloseCoverEditor,
+  matchLineIndex,
+  onMatchLineChange,
+  matchDraft,
+  matchNotice,
+  matchBusy,
+  matchReturnTab,
+  onStartMatchAudition,
+  onSetMatchSide,
+  onReplayMatchAudition,
+  onCancelMatchAudition,
+  onAdoptMatchCandidate,
+  onReturnFromMatch,
 }: BatchReviewInspectorDockProps) {
   const arrangement = film?.arrangement;
   const planId = film?.planId;
@@ -176,6 +205,13 @@ export default function BatchReviewInspectorDock({
   // Cover Drawer state
   const poolAssetsById = useMemo(() => new Map(poolAssets.map((a) => [a.assetId, a])), [poolAssets]);
   const coverAsset = arrangement?.coverAssetId ? (poolAssetsById.get(arrangement.coverAssetId) ?? null) : null;
+  // 推荐只把候选带入既有封面精调草稿；人工当前封面仍由 arrangement 决定，未应用前不改。
+  const [coverEditorSeed, setCoverEditorSeed] = useState<{ assetId: string; timeUs: number } | null>(null);
+  const [prevCoverSeedPlanId, setPrevCoverSeedPlanId] = useState<string | null>(null);
+  if ((planId ?? null) !== prevCoverSeedPlanId) {
+    setPrevCoverSeedPlanId(planId ?? null);
+    setCoverEditorSeed(null);
+  }
 
   // 实拍原声与配音分别调节，避免两类声音被迫使用同一增益。
   const sourceClips = arrangement?.audioPlan?.clips.filter(clip => clip.kind === 'source') ?? [];
@@ -382,7 +418,7 @@ export default function BatchReviewInspectorDock({
         <button
           type="button"
           className={`${styles.inspectorTabBtn} ${inspectorTab === 'cover' ? styles.inspectorTabActive : ''}`}
-          onClick={() => { onTabChange('cover'); onOpenCoverEditor(); }}
+          onClick={() => { setCoverEditorSeed(null); onTabChange('cover'); onOpenCoverEditor(); }}
         >
           封面
         </button>
@@ -392,6 +428,15 @@ export default function BatchReviewInspectorDock({
           onClick={() => onTabChange('audio')}
         >
           配音BGM
+        </button>
+        <button
+          type="button"
+          className={`${styles.inspectorTabBtn} ${inspectorTab === 'match' ? styles.inspectorTabActive : ''}`}
+          data-testid="inspector-tab-match"
+          title="配镜核对（仅主动打开或点击问题标记时进入；不丢其它页签草稿）"
+          onClick={() => onTabChange('match')}
+        >
+          配镜核对
         </button>
       </div>
 
@@ -477,6 +522,25 @@ export default function BatchReviewInspectorDock({
             </li>)}
           </ul>
         </details>}
+        {/* 第六入口：配镜核对（只读依据 + A/B 临时预演；手动编辑照常可用） */}
+        {inspectorTab === 'match' && (
+          <BatchReviewMatchPanel
+            film={film}
+            selection={selection}
+            explicitLineIndex={matchLineIndex}
+            onSelectLine={onMatchLineChange}
+            matchDraft={matchDraft}
+            notice={matchNotice}
+            busy={matchBusy}
+            returnTab={matchReturnTab}
+            onReturnTab={onReturnFromMatch}
+            onStartAudition={onStartMatchAudition}
+            onSetSide={onSetMatchSide}
+            onReplay={onReplayMatchAudition}
+            onCancelAudition={onCancelMatchAudition}
+            onAdopt={onAdoptMatchCandidate}
+          />
+        )}
         {(inspectorTab === 'packaging' || inspectorTab === 'cover') && <FormulaPresentationLocks
           key={`${film.planId}:${arrangement.outputVersionId}`} view={arrangement} onEdit={onMediaEdit} />}
         {inspectorTab === 'packaging' && <BatchPackagingEditor key={`${film.planId}:${arrangement.outputVersionId}`} view={arrangement} onJumpToCover={() => onJumpToCover(film.planId)}
@@ -643,7 +707,7 @@ export default function BatchReviewInspectorDock({
                 <button
                   type="button"
                   className="btn-secondary mt-1 inline-flex h-7 items-center gap-1 px-2.5 text-xs text-accent"
-                  onClick={onOpenCoverEditor}
+                  onClick={() => { setCoverEditorSeed(null); onOpenCoverEditor(); }}
                 >
                   <span>封面精调</span>
                   <Icon name="chevron-right" size={11} />
@@ -651,21 +715,33 @@ export default function BatchReviewInspectorDock({
               </div>
             </div>
 
+            <BatchCoverRecommendations
+              recommendations={arrangement.coverRecommendations}
+              currentAssetId={arrangement.coverAssetId}
+              currentTimeUs={arrangement.coverTimeUs}
+              disabled={!arrangement.editable}
+              onChoose={(choice) => {
+                setCoverEditorSeed(choice);
+                onOpenCoverEditor();
+              }}
+            />
+
             <BatchCoverEditorDrawer
               key={film.planId}
               active={coverEditorOpen}
               assets={poolAssets}
-              initialAssetId={arrangement.coverAssetId}
-              initialTimeUs={arrangement.coverTimeUs}
+              initialAssetId={coverEditorSeed?.assetId ?? arrangement.coverAssetId}
+              initialTimeUs={coverEditorSeed?.timeUs ?? arrangement.coverTimeUs}
               title={arrangement.coverTitle}
               scriptCoverTitle={arrangement.scriptCoverTitle}
               framing={arrangement.coverFraming}
               outputPreset={outputPreset}
+              recommendations={arrangement.coverRecommendations}
               packaging={arrangement.packaging}
               packagingPreviewUrl={`/api/live-mixcut/batches/${encodeURIComponent(batchId)}/outputs/${encodeURIComponent(film.planId)}/packaging-preview?projectId=${encodeURIComponent(projectId)}`}
               version={arrangement.outputVersionId ? { editRevision: arrangement.editRevision, outputVersionId: arrangement.outputVersionId } : undefined}
               busy={!arrangement.editable}
-              onClose={onCloseCoverEditor}
+              onClose={() => { setCoverEditorSeed(null); onCloseCoverEditor(); }}
               onApply={async (draft: BatchCoverEditorDraft) => {
                 const ok = await onMediaEdit(film.planId, {
                   type: 'set_cover',

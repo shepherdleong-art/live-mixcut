@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import Database from 'better-sqlite3';
 import ExcelJS from 'exceljs';
+import { COPY_PLAN_VERSION, evidenceRefsFromPoints } from '../lib/live-mixcut/viral/copy-plan.ts';
 
 /**
  * 09 审脚本表里修改：真 SQLite、假文本模型。
@@ -95,11 +96,26 @@ function makeCopywriterModel(draftText?: () => string) {
       if (kind === 'template_analysis') {
         return { 说话感觉: '像朋友聊天', 开头词: ['你家'], 句长: '短句', 钩子套路: '先问一句', 结尾方式: '给理由', 禁用词: ['绝了'] };
       }
+      const withPlan = (reply: unknown): unknown => {
+        if (payload.planVersion !== 'copy-plan/1' || !reply || typeof reply !== 'object') return reply;
+        const body = reply as { segments?: Array<Record<string, unknown>>; buyerQuestion?: unknown; ending?: unknown };
+        if (!Array.isArray(body.segments) || !body.segments.length) return reply;
+        const question = payload.buyerQuestion as { id?: string; text?: string } | undefined;
+        const evidenceCount = Array.isArray(payload.evidenceRefs) ? payload.evidenceRefs.length : 0;
+        const allEvidenceRefs = Array.from({ length: evidenceCount }, (_, index) => index + 1);
+        return {
+          ...body,
+          buyerQuestion: body.buyerQuestion ?? { id: question?.id ?? '', text: question?.text ?? '' },
+          ending: body.ending ?? { type: 'cta', text: String(body.segments.at(-1)?.text ?? '') },
+          segments: body.segments.map(segment => ({ ...segment,
+            evidenceRefs: segment.evidenceRefs ?? allEvidenceRefs, actionRefs: segment.actionRefs ?? [] })),
+        };
+      };
       if (kind === 'draft') {
         counter.draft += 1;
         const custom = draftText?.();
-        if (custom) return custom;
-        return {
+        if (custom) return withPlan(typeof custom === 'string' ? JSON.parse(custom) : custom);
+        return withPlan({
           title: `补写的文案 ${counter.draft}`,
           coverTitleParts: { primary: '补写主标题', secondary: '沙发怎么挑' },
           note: '',
@@ -109,9 +125,9 @@ function makeCopywriterModel(draftText?: () => string) {
             { label: '卖点', text: '这张沙发用半青皮，坐上去踏实，打理也省心。', refs: [2] },
             { label: '逼单', text: '想要就点下方链接。', refs: [] },
           ],
-        };
+        });
       }
-      if (kind === 'repair') return payload.currentDraft;
+      if (kind === 'repair') return withPlan(payload.currentDraft);
       throw new Error(`测试没有为 ${kind} 准备回答`);
     },
   };
@@ -488,6 +504,100 @@ try {
   await assert.rejects(() => supplementViralCopies(db, 'p', batchB, {
     platform: '抖音', count: 2, model: combined.model as never,
   }), /还有 1 个/);
+
+  // ---------- G. 05 新计划稿：改一句只重验受影响行/本条，不调模型、不重识别原片；名额释放随 notes 回读 ----------
+  const planPoints = [
+    { id: 'sp1', title: '半青皮', factText: '采用半青皮，皮面厚 1.2 毫米', evidenceQuote: '采用半青皮，皮面厚 1.2 毫米',
+      detail: '半青皮耐刮', limits: [{ kind: 'spec' as const, text: '皮面厚 1.2 毫米' }], checked: true },
+    { id: 'sp2', title: '高靠背', factText: '靠背高 97 厘米', evidenceQuote: '靠背高 97 厘米',
+      detail: '高靠背', limits: [], checked: true },
+  ];
+  const planEvidence = evidenceRefsFromPoints(planPoints);
+  const planItemFor = (copyIndex: number, pointId: 'sp1' | 'sp2') => {
+    const point = planPoints.find(item => item.id === pointId)!;
+    const ref = planEvidence.find(item => item.pointId === pointId)!;
+    const question = { id: `bq:${pointId}`, pointId, topic: point.title, text: `这款的${point.title}到底怎么样？`,
+      source: 'detail' as const, evidenceQuote: ref.evidenceQuote };
+    return {
+      copyIndex, platform: PLATFORM, templateEntryId: j1Id, templateName: '云朵真皮沙发', templateFingerprint: 'x',
+      planVersion: COPY_PLAN_VERSION, primaryPointId: pointId, buyerQuestion: question, evidenceRefs: planEvidence,
+      candidateActions: [], ending: { kind: 'action_cta' as const, questionId: question.id,
+        textNeed: `收束「${question.text}」并给行动引导`, source: 'derived' as const },
+      coverage: { complete: true, reasons: [] },
+    };
+  };
+  const planFrozen = { ...frozen, structureVersion: 'viral-write-frozen/3', planVersion: COPY_PLAN_VERSION, points: planPoints };
+  const batchPlan = createBatchProduction(db, 'p', '计划改稿重验', undefined, { planningMode: 'formula' });
+  await seedBatch(batchPlan);
+  addScripts(batchPlan, 'run-plan');
+  db.prepare('UPDATE live_mixcut_viral_write_runs SET frozenJson=?, templatePlanJson=? WHERE id=?')
+    .run(JSON.stringify(planFrozen), JSON.stringify([planItemFor(2, 'sp1')]), 'run-plan');
+  // 给第 1 条记上已采用的口播占用：改掉该行后应释放 notes.voiceOver。
+  db.prepare('UPDATE live_mixcut_viral_scripts SET notesJson=? WHERE id=?')
+    .run(JSON.stringify({ voiceOver: { code: 'VO1', line: VO_LINE } }), 'run-plan-s1');
+  await scheduleViralReview(db, 'p', batchPlan, { model: makeRankingModel().model as never });
+  const editedPlan = editViralCopyLine(db, 'p', batchPlan, {
+    copyIndex: 2, lineIndex: 2, text: '现场实测高靠背 97 厘米，坐下去很舒服。',
+  });
+  assert.equal(editedPlan.calls, 0, '改一句只做本地重验，不调模型重写，也不重识别整批原片');
+  assert.equal(editedPlan.view.edit?.rerankCopyIndexes.includes(2), true);
+  assert.equal(editedPlan.view.edit?.rerankCopyIndexes.includes(1), false, '没改的文案不用重新配镜');
+  const editedPlanFilm = editedPlan.view.films.find(film => film.copyIndex === 2 && film.status === 'planned')!;
+  const editedPlanFlags = editedPlanFilm.slots.find(slot => slot.text.includes('现场实测'))!.flags;
+  assert(editedPlanFlags.some(flag => flag.level === 'red' && flag.text.includes('写稿计划') && /现场实测/.test(flag.text)),
+    '把原文参数写成现场实测 → 审表标红');
+  assert(editedPlanFlags.some(flag => flag.level === 'red' && flag.text.includes('买家问题')),
+    '把回答本题主卖点的那句改走 → 标出未回答问题');
+  assert(editedPlanFlags.some(flag => flag.level === 'red' && flag.text.includes('原文')), '数字/原文依据不符也标出');
+  const editedVoiceNotes = editViralCopyLine(db, 'p', batchPlan, {
+    copyIndex: 1, lineIndex: 1, text: '今天先聊沙发的皮面。',
+  });
+  assert.equal(editedVoiceNotes.calls, 0);
+  const releasedNote = JSON.parse((db.prepare('SELECT notesJson FROM live_mixcut_viral_scripts WHERE id=?')
+    .get('run-plan-s1') as { notesJson: string }).notesJson);
+  assert.equal(Object.prototype.hasOwnProperty.call(releasedNote, 'voiceOver'), false,
+    '原已采用的口播被改掉后，notes 里的名额占用释放');
+
+  // 补写（新计划冻结）：删除释放已用问题；补写沿用未删除稿的占用，优先补未用问题，回读计划回执；模型 skip 时名额释放。
+  const batchPlanSup = createBatchProduction(db, 'p', '计划补写', undefined, { planningMode: 'formula' });
+  await seedBatch(batchPlanSup);
+  addScripts(batchPlanSup, 'run-plan-sup');
+  db.prepare('UPDATE live_mixcut_viral_write_runs SET frozenJson=?, templatePlanJson=? WHERE id=?')
+    .run(JSON.stringify(planFrozen), JSON.stringify([planItemFor(2, 'sp2')]), 'run-plan-sup');
+  db.prepare('UPDATE live_mixcut_viral_scripts SET notesJson=? WHERE id=?').run(JSON.stringify({
+    planVersion: COPY_PLAN_VERSION, primaryPointId: 'sp1', questionId: 'bq:sp1',
+    buyerQuestion: planItemFor(1, 'sp1').buyerQuestion,
+  }), 'run-plan-sup-s1');
+  db.prepare('UPDATE live_mixcut_viral_scripts SET notesJson=? WHERE id=?').run(JSON.stringify({
+    planVersion: COPY_PLAN_VERSION, primaryPointId: 'sp2', questionId: 'bq:sp2',
+    buyerQuestion: planItemFor(2, 'sp2').buyerQuestion,
+  }), 'run-plan-sup-s2');
+  await scheduleViralReview(db, 'p', batchPlanSup, { model: makeRankingModel().model as never });
+  deleteViralCopy(db, 'p', batchPlanSup, { copyIndex: 1 });
+  const planSuppModel = makeCombinedModel(() => ({
+    title: '补写按计划轮换', coverTitleParts: { primary: '皮面怎么选', secondary: '看原文' },
+    note: '按未用问题补写。', voiceOverDecision: 'skip', voiceOverReason: '这段原声接不上本稿',
+    segments: [
+      { label: '钩子', text: '挑沙发之前先看看家里的空间。', refs: [] },
+      { label: '痛点', text: '小客厅摆沙发，最怕买回来显得笨重又挡路。', refs: [] },
+      { label: '卖点', text: '这款用半青皮，皮面厚 1.2 毫米，纹理看得清楚。', refs: [1] },
+      { label: '逼单', text: '想看细节就点下方链接。', refs: [] },
+    ],
+  }));
+  const plannedSup = await supplementViralCopies(db, 'p', batchPlanSup, {
+    platform: PLATFORM, count: 1, model: planSuppModel.model as never,
+  });
+  assert.equal(plannedSup.written, 1);
+  const plannedSupNotes = JSON.parse((db.prepare(`SELECT notesJson FROM live_mixcut_viral_scripts
+    WHERE runId='run-plan-sup' AND copyIndex=3 AND ordinal=0`).get() as { notesJson: string }).notesJson);
+  assert.equal(plannedSupNotes.planVersion, COPY_PLAN_VERSION);
+  assert.equal(plannedSupNotes.primaryPointId, 'sp1', '删除 sp1 旧稿释放占用后，补写优先补未用问题');
+  assert.equal(plannedSupNotes.questionId, 'bq:sp1');
+  assert.equal(plannedSupNotes.buyerQuestion.text, planItemFor(1, 'sp1').buyerQuestion.text);
+  assert.equal(plannedSupNotes.ending.questionId, 'bq:sp1');
+  assert.equal(plannedSupNotes.voiceOver, null, '模型 skip 未采用预分配原声 → 名额释放不占用');
+  assert(Array.isArray(plannedSupNotes.planChecks));
+  assert.equal(plannedSup.view.edit?.rerankCopyIndexes.length, 0);
 
   console.log('viral-review-edit: 改文案只重配一行、几份一起改、换镜头、删除、补写、确认后开新修订通过');
 } finally {

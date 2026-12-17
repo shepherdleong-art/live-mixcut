@@ -5,8 +5,12 @@ import {
   ViralCopyError,
   type ViralCopyDeps,
   type ViralCopyInput,
+  type ViralCopySellingPoint,
   type ViralCopyStyleAnalysis,
 } from '../lib/live-mixcut/viral/copywriter.ts';
+import {
+  COPY_PLAN_VERSION, buyerQuestionForPoint, evidenceRefsFromPoints, type ViralCopyPlanFields,
+} from '../lib/live-mixcut/viral/copy-plan.ts';
 import type { ViralMaterialItem } from '../lib/live-mixcut/viral/planner-types.ts';
 import {
   createProviderEmptyOutputError,
@@ -488,6 +492,239 @@ function deps(model: ViralCopyDeps['model'], overrides: Partial<ViralCopyDeps> =
   }), deps(model2, { pointFilterCache: cache }));
   assert.equal(keys.length, 2);
   assert.notEqual(keys[0], keys[1]);
+}
+
+// ---------------------------------------------------------------------------
+// 05 计划写稿：新结构化字段、原文核对、一次局部修补与调用上限（假注入模型）
+// ---------------------------------------------------------------------------
+
+const PLAN_POINTS: ViralCopySellingPoint[] = [
+  { id: 'p1', title: '半青皮', factText: '采用半青皮，皮面厚 1.2 毫米', evidenceQuote: '采用半青皮，皮面厚 1.2 毫米',
+    detail: '半青皮', limits: [{ kind: 'spec', text: '皮面厚 1.2 毫米' }], hasFootage: true },
+  { id: 'p2', title: '高靠背', factText: '靠背高 97 厘米', evidenceQuote: '靠背高 97 厘米',
+    detail: '高靠背', limits: [{ kind: 'model', text: '仅适用云朵款' }], hasFootage: true },
+];
+const PLAN_EVIDENCE = evidenceRefsFromPoints(PLAN_POINTS);
+const PLAN_QUESTION = buyerQuestionForPoint(PLAN_POINTS[1]!, PLAN_EVIDENCE[1]);
+const PLAN_BASE: ViralCopyPlanFields = {
+  planVersion: COPY_PLAN_VERSION,
+  primaryPointId: 'p2',
+  buyerQuestion: PLAN_QUESTION,
+  evidenceRefs: PLAN_EVIDENCE,
+  candidateActions: [],
+  ending: { kind: 'action_cta', questionId: PLAN_QUESTION.id, textNeed: '最后一段末句收束问题并给行动引导', source: 'derived' },
+  coverage: { complete: true, reasons: [] },
+};
+
+function planInput(overrides: Partial<ViralCopyInput> = {}): ViralCopyInput {
+  return input({ sellingPoints: PLAN_POINTS, ...PLAN_BASE, ...overrides });
+}
+
+function newFormatDraft(modify: (copy: Record<string, any>) => void = () => undefined): Record<string, any> {
+  const copy: Record<string, any> = {
+    title: '高靠背沙发怎么选',
+    coverTitleParts: { primary: '高靠背怎么样', secondary: '看原文' },
+    note: '围绕本题买家问题写；数字和材质只引原文。',
+    buyerQuestion: { id: PLAN_BASE.buyerQuestion.id, text: PLAN_BASE.buyerQuestion.text },
+    ending: { type: 'cta', text: '想看细节就点下方链接。' },
+    segments: [
+      { label: '钩子', text: VO_LINE, refs: [], evidenceRefs: [], actionRefs: [] },
+      { label: '痛点', text: '云朵款靠背高 97 厘米，坐下去靠着很舒服，肩膀也能放松。', refs: [2], evidenceRefs: [2], actionRefs: [] },
+      { label: '卖点', text: '这张沙发用半青皮，皮面厚 1.2 毫米，纹理清楚。', refs: [1], evidenceRefs: [1], actionRefs: [] },
+      { label: '逼单', text: '想看细节就点下方链接。', refs: [], evidenceRefs: [], actionRefs: [] },
+    ],
+  };
+  modify(copy);
+  return copy;
+}
+
+// 合格新格式稿：首稿一次通过，输出可回读的买家问题/证据/结尾；口播真实原声照常豁免写稿事实核对。
+{
+  const { model, calls } = modelWith({ draft: () => newFormatDraft() });
+  const result = await writeViralCopy(planInput(), deps(model));
+  assert.deepEqual(calls.map(call => call.kind), ['draft']);
+  assert.equal(result.callCount, 1);
+  assert.equal(result.planVersion, COPY_PLAN_VERSION);
+  assert.equal(result.buyerQuestion?.id, PLAN_QUESTION.id);
+  assert.equal(result.buyerQuestion?.text, PLAN_QUESTION.text);
+  assert.equal(result.evidenceRefs?.length, 2);
+  assert.deepEqual(result.planChecks, []);
+  assert.deepEqual(result.warnings, []);
+  assert.equal(result.ending?.text, '想看细节就点下方链接。');
+  assert.equal(result.ending?.questionId, PLAN_QUESTION.id);
+  assert.deepEqual(result.actionRefs, []);
+  const payload = calls[0]!.payload as Record<string, any>;
+  assert.equal(payload.planVersion, COPY_PLAN_VERSION);
+  assert.equal(payload.buyerQuestion.id, PLAN_QUESTION.id);
+  assert.equal(payload.evidenceRefs[0].evidenceQuote, '采用半青皮，皮面厚 1.2 毫米');
+  assert.equal(payload.evidenceRefs[0].limits[0].kind, 'spec');
+  assert.equal(payload.evidenceRefs[1].applicableModels[0], '仅适用云朵款');
+  assert.match((payload.hardRules as string[]).join('\n'), /必须回答 buyerQuestion/);
+  assert.match((payload.hardRules as string[]).join('\n'), /不是现场实测/);
+  assert.match((payload.hardRules as string[]).join('\n'), /actionCandidates/);
+}
+
+// 把详情页参数说成现场实测：进同一次局部修补，只采用命中段的修补结果，其余段逐字不变。
+{
+  const bad = () => newFormatDraft(copy => {
+    copy.segments[1].text = '现场实测靠背高 97 厘米，坐下去靠着很舒服，肩膀也能放松。';
+  });
+  const { model, calls } = modelWith({
+    draft: () => bad(),
+    repair: (_payload, attempt) => attempt === 1 ? newFormatDraft(copy => {
+      // 即使修补稿乱改其他段，合并时也只允许改动命中的第 2 段。
+      copy.segments[0].text = '修补稿擅自改了开头。';
+      copy.segments[2].text = '修补稿擅自改了第三段。';
+      copy.segments[3].text = '修补稿擅自改了结尾，今天先这样。';
+    }) : bad(),
+  });
+  const original = bad();
+  const result = await writeViralCopy(planInput(), deps(model));
+  assert.deepEqual(calls.map(call => call.kind), ['draft', 'repair']);
+  assert.equal(result.callCount, 2);
+  assert((calls[1]!.payload.issues as Array<Record<string, any>>).some(issue => issue.code === 'measurement_claim'));
+  assert.deepEqual((calls[1]!.payload.issues as Array<Record<string, any>>)[0]!.segmentNumbers, [2]);
+  assert.equal(result.segments[1]!.text, newFormatDraft().segments[1]!.text, '命中段改成原文支持的写法');
+  assert.equal(result.segments[0]!.text, original.segments[0]!.text, '没命中的开头逐字不变');
+  assert.equal(result.segments[2]!.text, original.segments[2]!.text, '没命中的卖点段逐字不变');
+  assert.equal(result.segments[3]!.text, original.segments[3]!.text, '没命中的结尾段逐字不变');
+  assert.equal(result.warnings.some(warning => warning.code === 'measurement_claim'), false);
+  assert(result.callCount <= 2);
+}
+
+// 修补一次后仍把原文写成现场实测 → 按失败结束，不进入多轮全文重写。
+{
+  const bad = () => newFormatDraft(copy => {
+    copy.segments[1].text = '现场实测靠背高 97 厘米，坐下去靠着很舒服，肩膀也能放松。';
+  });
+  const { model, calls } = modelWith({ draft: () => bad(), repair: () => bad() });
+  await assert.rejects(writeViralCopy(planInput(), deps(model)), (error: unknown) => {
+    assert(error instanceof ViralCopyError);
+    assert.equal(error.code, 'measurement_claim');
+    assert.equal(error.callCount, 2, '首稿一次＋修补一次，不扩成多轮');
+    return true;
+  });
+  assert.deepEqual(calls.map(call => call.kind), ['draft', 'repair']);
+}
+
+// 没有回答买家问题：送入唯一一次局部修补，只改命中段；修补后回答原文事实即通过。
+{
+  const bad = () => newFormatDraft(copy => {
+    copy.segments[1].text = '客厅里摆上沙发，家里看着更整齐。';
+  });
+  const { model, calls } = modelWith({
+    draft: () => bad(),
+    repair: () => newFormatDraft(copy => {
+      copy.segments[0].text = '修补稿乱改开头。';
+      copy.segments[2].text = '修补稿乱改卖点。';
+    }),
+  });
+  const result = await writeViralCopy(planInput(), deps(model));
+  assert.deepEqual(calls.map(call => call.kind), ['draft', 'repair']);
+  assert((calls[1]!.payload.issues as Array<Record<string, any>>).some(issue => issue.code === 'question_unanswered'));
+  assert.equal(result.segments[1]!.text, newFormatDraft().segments[1]!.text);
+  assert.equal(result.segments[0]!.text, VO_LINE);
+  assert.equal(result.segments[2]!.text, bad().segments[2]!.text);
+  assert.equal(result.callCount, 2);
+}
+
+// 缺结尾只给一次修补机会；修补稿仍缺结尾只转黄标/灰标，不当硬失败。
+{
+  const bad = () => newFormatDraft(copy => {
+    copy.segments[3].text = '今天就介绍到这里。';
+  });
+  const { model, calls } = modelWith({ draft: () => bad(), repair: () => bad() });
+  const result = await writeViralCopy(planInput(), deps(model));
+  assert.deepEqual(calls.map(call => call.kind), ['draft', 'repair']);
+  assert((calls[1]!.payload.issues as Array<Record<string, any>>).some(issue => issue.code === 'ending_missing'));
+  assert.equal(result.callCount, 2);
+  assert(result.callCount <= 2);
+  assert(result.warnings.some(warning => warning.code === 'ending_missing' && warning.level === 'yellow'));
+  assert(result.planChecks?.some(warning => warning.code === 'ending_missing'));
+  assert.equal(result.segments[3]!.text, '今天就介绍到这里。');
+  // 修补稿补上结尾则不再黄标。
+  const fixed = modelWith({ draft: () => bad(), repair: () => newFormatDraft() });
+  const ok = await writeViralCopy(planInput(), deps(fixed.model));
+  assert.deepEqual(fixed.calls.map(call => call.kind), ['draft', 'repair']);
+  assert.equal(ok.warnings.some(warning => warning.code === 'ending_missing'), false);
+  assert.equal(ok.segments[3]!.text, '想看细节就点下方链接。');
+}
+
+// H. 新计划请求的模型漏约定字段：属模型不合规，重取一次仍缺 → 判失败，不能当旧稿降成全黄标放行。
+{
+  for (const field of ['buyerQuestion', 'ending'] as const) {
+    const { model, calls } = modelWith({ draft: () => newFormatDraft(copy => { delete copy[field]; }) });
+    await assert.rejects(writeViralCopy(planInput(), deps(model)), (error: unknown) => {
+      assert(error instanceof ViralCopyError);
+      assert.equal(error.code, 'draft_invalid', `新计划漏 ${field} 不得放行`);
+      return true;
+    });
+    assert.equal(calls.filter(call => call.kind === 'draft').length, 2, `漏 ${field} 先重取一次再失败`);
+  }
+  for (const field of ['evidenceRefs', 'actionRefs'] as const) {
+    for (const segmentIndex of [0, 1, 3]) {
+      const { model, calls } = modelWith({ draft: () => newFormatDraft(copy => { delete copy.segments[segmentIndex][field]; }) });
+      await assert.rejects(writeViralCopy(planInput(), deps(model)), (error: unknown) => {
+        assert(error instanceof ViralCopyError);
+        assert.equal(error.code, 'draft_invalid', `新计划第 ${segmentIndex + 1} 段漏 ${field} 不得放行`);
+        return true;
+      });
+      assert.equal(calls.filter(call => call.kind === 'draft').length, 2);
+    }
+  }
+  // 修补稿漏字段同样不能被当成合规稿：命中硬问题且修补稿不合规 → 仍判失败。
+  const bad = () => newFormatDraft(copy => {
+    copy.segments[1].text = '现场实测靠背高 97 厘米，坐下去靠着很舒服，肩膀也能放松。';
+  });
+  const repairLeak = modelWith({
+    draft: () => bad(),
+    repair: () => newFormatDraft(copy => { delete copy.buyerQuestion; }),
+  });
+  await assert.rejects(writeViralCopy(planInput(), deps(repairLeak.model)), (error: unknown) => {
+    assert(error instanceof ViralCopyError);
+    assert.equal(error.code, 'measurement_claim', '修补稿漏字段不能把硬问题洗成通过');
+    return true;
+  });
+  // 旧调用方没有 planVersion：旧格式回答（无新字段）仍按 legacy 跑通，不要求补字段。
+  const legacy = modelWith({ draft: () => draft() });
+  const legacyResult = await writeViralCopy(input(), deps(legacy.model));
+  assert.deepEqual(legacy.calls.map(call => call.kind), ['draft']);
+  assert.equal(legacyResult.planVersion, undefined);
+  assert.equal(legacyResult.warnings.some(warning => warning.code === 'question_unanswered'), false);
+}
+
+// I. 候选池口播未被真正采用、正文只是它的子串（含实测/无据数字）不豁免；已采用并逐字引用才豁免。
+{
+  const candidateLine = '我现场实测这款沙发靠背高 97 厘米，坐着特别舒服。';
+  const fragment = '现场实测这款沙发靠背高 97 厘米';
+  assert(candidateLine.includes(fragment) && fragment.length >= 4);
+  const badDraft = () => newFormatDraft(copy => {
+    copy.segments[1].text = `${fragment}，坐下去靠着很舒服，肩膀也能放松。`;
+    copy.segments[1].refs = [2];
+    copy.segments[1].evidenceRefs = [2];
+    copy.segments[1].actionRefs = [];
+  });
+  const { model, calls } = modelWith({
+    draft: () => badDraft(),
+    repair: (_payload, attempt) => attempt === 1 ? newFormatDraft() : badDraft(),
+  });
+  const result = await writeViralCopy(planInput({ voLines: [candidateLine] }), deps(model));
+  assert.deepEqual(calls.map(call => call.kind), ['draft', 'repair'], '候选口播的子串不豁免实测口吻，进局部修补');
+  const issues = calls[1]!.payload.issues as Array<Record<string, any>>;
+  assert(issues.some(issue => issue.code === 'measurement_claim' && JSON.stringify(issue.segmentNumbers) === '[2]'),
+    '第 2 段只是候选口播的子串，现场实测仍被标为硬问题');
+  assert.equal(result.segments[1]!.text, newFormatDraft().segments[1]!.text);
+  assert.equal(result.warnings.some(warning => warning.code === 'measurement_claim'), false);
+
+  // 本次真正采用、正文逐字引用完整口播句时，句里的亲测/数字属于固定原声，照常豁免。
+  const adoptedLine = '我亲测这款沙发靠背高 97 厘米，坐着特别舒服。';
+  const adopted = modelWith({ draft: () => newFormatDraft(copy => {
+    copy.segments[0] = { label: '钩子', text: adoptedLine, refs: [], evidenceRefs: [], actionRefs: [] };
+  }) });
+  const adoptedResult = await writeViralCopy(planInput({ voLines: [adoptedLine] }), deps(adopted.model));
+  assert.deepEqual(adopted.calls.map(call => call.kind), ['draft'], '逐字采用的口播原声不触发改写类修补');
+  assert.equal(adoptedResult.warnings.some(warning => warning.code === 'measurement_claim'), false);
+  assert.equal(adoptedResult.segments[0]!.text, adoptedLine);
 }
 
 console.log('viral-copy-single-pass: 单稿、重试、合并修补、软提示与并发去重通过');

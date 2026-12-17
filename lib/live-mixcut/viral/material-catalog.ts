@@ -20,6 +20,7 @@ import type {
   FormulaMaterialVoiceType,
 } from '../formula/material-speech-reference.ts';
 import { isViralPlatform, isViralPlatformUsable, type ViralPlatform } from './platforms.ts';
+import type { VideoActionEvidence } from '../../media-core/action-evidence.ts';
 
 export interface ViralMaterialSpeechReference {
   id: string;
@@ -68,6 +69,8 @@ export interface ViralMaterialItem {
   sourceCodes?: string[];
   /** 缺什么：没画面分析、没原声识别或没有有效片段时写明。 */
   missing: string[];
+  /** 02：版本化动作/状态证据（原片微秒）；旧快照没有时为 null，不推定为已验证。 */
+  actionEvidence?: VideoActionEvidence | null;
 }
 
 export interface ViralMaterialCatalogOptions {
@@ -83,7 +86,9 @@ export interface ViralMaterialCatalog {
   items: ViralMaterialItem[];
 }
 
-export const VIRAL_MATERIAL_SNAPSHOT_VERSION = 'viral-material-snapshot/1' as const;
+export const VIRAL_MATERIAL_SNAPSHOT_VERSION = 'viral-material-snapshot/2' as const;
+/** 旧运行冻结的素材快照版本；按旧结构读，不把缺动作证据当成空结论。 */
+export const LEGACY_VIRAL_MATERIAL_SNAPSHOT_VERSION = 'viral-material-snapshot/1' as const;
 
 export interface ViralFrozenSpeechReference extends ViralMaterialSpeechReference {
   assetId: string;
@@ -93,7 +98,7 @@ export interface ViralFrozenSpeechReference extends ViralMaterialSpeechReference
 
 /** 写脚本启动时冻结的完整资料；配镜和后续重试只读这份事实。 */
 export interface ViralMaterialSnapshot {
-  structureVersion: typeof VIRAL_MATERIAL_SNAPSHOT_VERSION;
+  structureVersion: typeof VIRAL_MATERIAL_SNAPSHOT_VERSION | typeof LEGACY_VIRAL_MATERIAL_SNAPSHOT_VERSION;
   revision: number;
   frozenAt: string;
   items: ViralMaterialItem[];
@@ -101,7 +106,7 @@ export interface ViralMaterialSnapshot {
 }
 
 export function createViralMaterialSnapshot(catalog: ViralMaterialCatalog,
-  now: Date = new Date()): ViralMaterialSnapshot {
+  now: Date = new Date(), structureVersion: ViralMaterialSnapshot['structureVersion'] = VIRAL_MATERIAL_SNAPSHOT_VERSION): ViralMaterialSnapshot {
   const items = catalog.items.map(item => ({
     ...item,
     platforms: [...item.platforms],
@@ -111,12 +116,25 @@ export function createViralMaterialSnapshot(catalog: ViralMaterialCatalog,
     folders: [...(item.folders ?? [])],
     sourceCodes: [...(item.sourceCodes ?? [])],
     voiceReference: item.voiceReference ? { ...item.voiceReference } : null,
+    ...(item.actionEvidence ? { actionEvidence: {
+      version: item.actionEvidence.version,
+      method: item.actionEvidence.method,
+      ...(item.actionEvidence.modelIdentity ? { modelIdentity: { ...item.actionEvidence.modelIdentity } } : {}),
+      facts: item.actionEvidence.facts.map(fact => ({
+        ...fact,
+        beforeStates: [...fact.beforeStates],
+        afterStates: [...fact.afterStates],
+        evidenceTimesUs: [...fact.evidenceTimesUs],
+        uncertainReasons: [...fact.uncertainReasons],
+      })),
+    } } : (item.actionEvidence === null ? { actionEvidence: null } : {})),
   }));
   return {
-    structureVersion: VIRAL_MATERIAL_SNAPSHOT_VERSION,
+    structureVersion,
     revision: catalog.revision,
     frozenAt: now.toISOString(),
-    items,
+    items: structureVersion === LEGACY_VIRAL_MATERIAL_SNAPSHOT_VERSION
+      ? items.map(({ actionEvidence: _unused, ...item }) => item) : items,
     speechReferences: items.flatMap(item => item.voiceReference ? [{
       ...item.voiceReference,
       assetId: item.assetId,
@@ -129,7 +147,8 @@ export function createViralMaterialSnapshot(catalog: ViralMaterialCatalog,
 export function isViralMaterialSnapshot(value: unknown): value is ViralMaterialSnapshot {
   if (!value || typeof value !== 'object') return false;
   const candidate = value as Partial<ViralMaterialSnapshot>;
-  return candidate.structureVersion === VIRAL_MATERIAL_SNAPSHOT_VERSION
+  return (candidate.structureVersion === VIRAL_MATERIAL_SNAPSHOT_VERSION
+    || candidate.structureVersion === LEGACY_VIRAL_MATERIAL_SNAPSHOT_VERSION)
     && Number.isSafeInteger(candidate.revision)
     && Array.isArray(candidate.items)
     && Array.isArray(candidate.speechReferences)
@@ -247,6 +266,7 @@ function toViralMaterialItem(item: FormulaMaterialViewItem, logicalCode: string,
     wide: item.wide,
     wideExperience: item.wideExperience,
     sourceCodes: item.codes.map(code => code.logicalCode).sort(compareCode),
+    actionEvidence: item.analysis?.actionEvidence ?? null,
     missing,
   };
 }

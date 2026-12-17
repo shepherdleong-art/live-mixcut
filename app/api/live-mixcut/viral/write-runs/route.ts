@@ -20,6 +20,7 @@ import { ProviderExecutionGateError } from '@/lib/provider-execution-gate';
 import { BatchDomainError } from '@/lib/live-mixcut/errors';
 import { BATCH_NO_STORE_HEADERS, batchRouteErrorResponse } from '../../batches/response';
 import { isViralPlatform, type ViralPlatform } from '@/lib/live-mixcut/viral/platforms';
+import { COPY_PLAN_VERSION } from '@/lib/live-mixcut/viral/writing-version';
 import { readViralBody, viralBatchId, viralProjectId } from '../http';
 
 export const runtime = 'nodejs';
@@ -110,11 +111,15 @@ export async function POST(request: NextRequest) {
     const batchId = viralBatchId(request);
     await assertBatchApiReady();
     const body = await readViralBody(request, 64 * 1024);
+    if (body.planVersion !== undefined && body.planVersion !== COPY_PLAN_VERSION) {
+      throw new BatchDomainError('invalid_input', '不支持的写稿计划版本');
+    }
     const model = await resolveModel(body.providerId, projectId, batchId);
     const mode = body.mode === undefined ? 'append' : body.mode === 'append' || body.mode === 'replace' ? body.mode : null;
     if (!mode) throw new BatchDomainError('invalid_input', '不支持的写作模式');
     const view = await startViralWriteRun(getDb(), projectId, batchId, {
       platformCounts: requirePlatformCounts(body),
+      planVersion: body.planVersion,
       durations: requireDurations(body),
       copies: body.copies === undefined ? undefined : Number(body.copies),
       providerId: String(body.providerId),
