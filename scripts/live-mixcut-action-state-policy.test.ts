@@ -148,6 +148,18 @@ function need(overrides: Partial<LineNeed>): LineNeed {
   // 旧候选字段不会污染独立需求：解析需要完整结构化 need。
   assert.equal(readLineNeed({ subject: '书', action: '拿书' }), null, '旧自由文本候选不能当独立需求');
   assert.equal(readLineNeed({ kind: 'transition', explicit: true, subject: '书', action: '放下' })?.kind, 'transition');
+  // explicit:true 的 transition/state/continuous 缺 action 且缺 afterStates：不完整需求必须拒绝解析，
+  // 不能回一个 explicit:true 的 need 让 judgeEvidence 对任意转换都判 eligible。
+  for (const kind of ['transition', 'state', 'continuous'] as const) {
+    assert.equal(readLineNeed({ kind, explicit: true, subject: '书', beforeStates: ['在床头'] }), null,
+      `${kind} 明说需要证明却无动作/目标状态，属不完整需求`);
+    assert.equal(readLineNeed({ kind, explicit: true, subject: '书', afterStates: ['   '] }), null,
+      `${kind} 空白 afterStates 不算目标状态`);
+    assert.equal(readLineNeed({ kind, explicit: false, subject: '书' })?.kind, kind,
+      `${kind} explicit:false 不要求画面证明，可省略动作核心`);
+    assert.equal(readLineNeed({ kind, explicit: true, subject: '书', afterStates: ['已立稳'] })?.kind, kind,
+      `${kind} 只给 afterStates 也构成可核验诉求`);
+  }
 }
 
 // 5. TakePolicy 与实际区间复验：主镜覆盖证据与完成锚点，补镜只允许安全窗，禁入反向事实。

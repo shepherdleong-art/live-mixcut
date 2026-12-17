@@ -62,6 +62,7 @@ export function readLineNeed(raw: unknown): LineNeed | null {
     && !(cleanText(body.action) || cleanStrings(body.afterStates).length)) {
     // 明确动作/状态需求缺少可核验的诉求核心，视为结构化需求不完整。
     // 但“床头还能放绘本”后半是引导，模型应给 discourse/display；这里不猜。
+    return null;
   }
   return {
     kind, explicit: body.explicit,
