@@ -278,11 +278,30 @@ interface WindowOptions {
   fixedStart?: number | null;
 }
 
-function discreteDoneFrame(file: SchedulingFile, usable: CutFitFrameRange): { doneUs: number | null; doneFrame: number | null; marginFrame: number | null } {
+/**
+ * 本句所选候选的离散动作完成点：优先用 02 policy 绑定的那条事实（同一原片有取/放多个动作时
+ * 不能拿 file.action 的旧单动作兜错），旧请求没有 policy 时才回退 file.action。
+ */
+function discreteDoneUsOf(file: SchedulingFile, policy: TakePolicy | null): number | null {
+  if (policy) {
+    const facts = file.actionEvidence?.facts ?? [];
+    const matched = policy.factIds.length
+      ? facts.find(fact => policy.factIds.includes(fact.id)) ?? null
+      : null;
+    if (matched) {
+      return matched.kind === 'transition' && matched.doneUs !== null && matched.doneUs > matched.startUs
+        ? matched.doneUs : null;
+    }
+    // 旧冻结没有保留 actionEvidence.facts 时，才回退 file.action（legacy 兼容）；不改写 policy 安全窗约束。
+  }
   const action = file.action;
-  const hasAction = Boolean(action && action.seen && action.doneUs !== null && action.doneUs > action.startUs);
-  if (!hasAction) return { doneUs: null, doneFrame: null, marginFrame: null };
-  const doneUs = action!.doneUs!;
+  return action && action.seen && action.doneUs !== null && action.doneUs > action.startUs ? action.doneUs : null;
+}
+
+function discreteDoneFrame(file: SchedulingFile, policy: TakePolicy | null,
+  usable: CutFitFrameRange): { doneUs: number | null; doneFrame: number | null; marginFrame: number | null } {
+  const doneUs = discreteDoneUsOf(file, policy);
+  if (doneUs === null) return { doneUs: null, doneFrame: null, marginFrame: null };
   if (doneUs < framesToMicroseconds(usable.inFrame) || doneUs > framesToMicroseconds(usable.outFrame)) {
     return { doneUs, doneFrame: null, marginFrame: null };
   }
@@ -305,7 +324,7 @@ function selectPrimaryWindow(file: SchedulingFile, policy: TakePolicy | null, op
   if (usable.outFrame <= usable.inFrame) return null;
   const base = baseTakeRange(usable, options.takeRange);
   if (!base) return null;
-  const { doneUs, doneFrame, marginFrame } = discreteDoneFrame(file, usable);
+  const { doneUs, doneFrame, marginFrame } = discreteDoneFrame(file, policy, usable);
   if (doneUs !== null && (doneFrame === null || marginFrame === null)) return null;
   if (doneFrame !== null && (doneFrame < base.inFrame || doneFrame > base.outFrame)) return null;
 
@@ -476,7 +495,7 @@ function planFillersFor(remainingFrames: number, candidates: readonly FillerCand
     if (requirePolicy && !policy) continue;
     const usable = cutFitUsableFrames(file);
     if (usable.outFrame <= usable.inFrame) continue;
-    const { doneUs, doneFrame, marginFrame } = discreteDoneFrame(file, usable);
+    const { doneUs, doneFrame, marginFrame } = discreteDoneFrame(file, policy, usable);
     const hasAction = doneUs !== null;
     if (hasAction && (doneFrame === null || marginFrame === null)) continue;
     if (hasAction) {

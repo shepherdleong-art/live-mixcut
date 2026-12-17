@@ -29,6 +29,7 @@ function file(assetId: string, options: {
   duration?: number; in?: number; out?: number; matchRange?: [number, number] | null;
   action?: { start: number; done: number | null; end: number; seen?: boolean } | null;
   policy?: TakePolicy | null; candidateId?: string;
+  actionEvidence?: SchedulingFile['actionEvidence'];
 } = {}): SchedulingFile {
   return {
     assetId, contentFingerprint: `fp-${assetId}`, fileName: `${assetId}.mp4`, logicalCode: assetId,
@@ -36,6 +37,7 @@ function file(assetId: string, options: {
     usableInUs: Math.round((options.in ?? 0) * US), usableOutUs: Math.round((options.out ?? options.duration ?? 10) * US),
     hardRange: { inUs: Math.round((options.in ?? 0) * US), outUs: Math.round((options.out ?? options.duration ?? 10) * US) },
     speech: null,
+    ...(options.actionEvidence ? { actionEvidence: options.actionEvidence } : {}),
     ...(options.action === undefined ? {} : { action: options.action === null ? null : {
       startUs: Math.round(options.action.start * US),
       doneUs: options.action.done === null ? null : Math.round(options.action.done * US),
@@ -296,6 +298,58 @@ function plan(lines: Record<number, NarrationTake>, takes: SchedulingLineTake[],
   const voiceLine = take(0, voiceText, [voiceFile], { takeRange: [0.5, 4], needAction: '放' });
   assert.equal(plan({ 0: { lineIndex: 0, text: voiceText, durationUs: 2_400_000, words: voiceWords } }, [voiceLine],
     [shot(0, voiceFile, [0])]).cuts.length, 0, '带原声保护的口播镜头保持旧取段');
+}
+
+// F. 同片多个动作事实：完成点/0.5 秒余量按所选候选 policy 绑定的事实走，旧单 action 只在无 policy 时兜底。
+{
+  const text = '把书放下，看看效果。';
+  const facts = [
+    { id: 'fact-take', kind: 'transition' as const, subject: '书', location: null, action: '取书',
+      beforeStates: [], afterStates: ['书在手里'], startUs: 1_000_000, doneUs: 2_000_000, observedFromUs: 0, endUs: 5_500_000,
+      evidenceTimesUs: [1_000_000, 2_000_000], uncertainReasons: [] },
+    { id: 'fact-put', kind: 'transition' as const, subject: '书', location: null, action: '放下',
+      beforeStates: ['书在手里'], afterStates: ['书放稳'], startUs: 4_000_000, doneUs: 5_000_000, observedFromUs: 3_500_000, endUs: 8_000_000,
+      evidenceTimesUs: [4_000_000, 5_000_000], uncertainReasons: [] },
+  ];
+  const actionEvidence = { version: 'video-action-evidence/1', method: 'fixture-vision/1', facts } as SchedulingFile['actionEvidence'];
+  // 选「放下」候选（policy 绑定 fact-put，完成点 5s），但旧单 action 仍是「取书」2s：不能被旧字段带偏。
+  const putPolicy = { ...policy('cand-put', [[4.0, 5.0]], [[0.5, 8.0]]), factIds: ['fact-put'] };
+  const putFile = file('S1', { in: 0, out: 10, action: { start: 1, done: 2, end: 5.5 }, actionEvidence,
+    policy: putPolicy, candidateId: 'cand-put' });
+  const putLine = take(0, text, [putFile], { takeRange: [3.5, 7.5], needAction: '放下', candidateId: 'cand-put', policy: putPolicy });
+  const putResult = plan({ 0: narration(0, text, 2.4) }, [putLine], [shot(0, putFile, [0])], { requirePolicy: true });
+  assert.equal(putResult.cuts.length, 1, '选放下候选时仍能排出切点（旧单 action 指向 2s 取书时不应被带偏/拒绝）');
+  const putCut = putResult.cuts[0]!;
+  assert.equal(putCut.doneUs, 5_000_000);
+  assert.equal(putCut.doneFrame, 125, '完成点取 policy 绑定事实的 5.0s（第 125 帧），不是旧单 action 的 2.0s（第 50 帧）');
+  assert.equal(putCut.range.inFrame <= putCut.doneFrame!, true);
+  assert.ok(putCut.range.outFrame - putCut.doneFrame! >= putCut.holdFrames, '完成后保留 0.5 秒余量（13 帧）');
+  assert.ok(putCut.range.outFrame >= 138, '余量必须落在完成点 +0.5s 之后');
+  assert.equal(verifyActualClip(putPolicy, {
+    inUs: Math.round(putCut.range.inFrame * 1_000_000 / FPS), outUs: Math.round(putCut.range.outFrame * 1_000_000 / FPS),
+  }, 'primary').ok, true);
+
+  // 反向：选「取书」候选（policy 绑定 fact-take，完成点 2s），旧单 action 故意写成「放下」5s。
+  const takePolicy = { ...policy('cand-take', [[1.0, 2.0]], [[0.5, 3.5]]), factIds: ['fact-take'] };
+  const takeFile = file('S1', { in: 0, out: 10, action: { start: 4, done: 5, end: 8 }, actionEvidence,
+    policy: takePolicy, candidateId: 'cand-take' });
+  const takeLine = take(0, text, [takeFile], { takeRange: [0.5, 3.5], needAction: '取书', candidateId: 'cand-take', policy: takePolicy });
+  const takeResult = plan({ 0: narration(0, text, 2.4) }, [takeLine], [shot(0, takeFile, [0])], { requirePolicy: true });
+  assert.equal(takeResult.cuts.length, 1);
+  const takeCut = takeResult.cuts[0]!;
+  assert.equal(takeCut.doneUs, 2_000_000);
+  assert.equal(takeCut.doneFrame, 50, '完成点取 policy 绑定事实的 2.0s（第 50 帧），不是旧单 action 的 5.0s（第 125 帧）');
+  assert.ok(takeCut.range.outFrame >= 63 && takeCut.range.outFrame - takeCut.doneFrame! >= takeCut.holdFrames);
+  assert.equal(verifyActualClip(takePolicy, {
+    inUs: Math.round(takeCut.range.inFrame * 1_000_000 / FPS), outUs: Math.round(takeCut.range.outFrame * 1_000_000 / FPS),
+  }, 'primary').ok, true);
+
+  // 旧请求没有 policy / facts：继续回退旧单 action（legacy 兼容）。
+  const legacyFile = file('S9', { in: 0, out: 10, action: { start: 2, done: 4, end: 6 } });
+  const legacyLine = take(0, text, [legacyFile], { takeRange: [0.5, 7], needAction: '放下' });
+  const legacyResult = plan({ 0: narration(0, text, 3.2) }, [legacyLine], [shot(0, legacyFile, [0])]);
+  assert.equal(legacyResult.cuts.length, 1);
+  assert.equal(legacyResult.cuts[0]!.doneFrame, 100, '无 policy 的旧路径继续用 file.action 完成点 4.0s');
 }
 
 console.log('cut-fit pure planning: anchor/alignment/hold/borrow/policy/adjacent/filler/fallback passed');

@@ -304,22 +304,30 @@ function baseInput(over: Partial<ReviewGuidanceInput> = {}): ReviewGuidanceInput
     mutate(input);
     return buildReviewGuidance(input).lines[0]!.candidates[0]!;
   };
-  // 长度不等
-  const short = mutateLine(input => {
-    const cand = input.match!.document.lines[0]!.candidates[0]!;
-    cand.takeOutUs = 1_520_000;
+  // raw suggested take 短于目标时长不再一刀切拒绝：policy 安全窗能帧对齐裁出等长且覆盖必要证据的段就可替换。
+  const rawShort = mutateLine(input => {
+    const inputLine = input.match!.document.lines[0]!;
+    const cand = inputLine.candidates[0]!;
     cand.policy = policyOf(cand.candidateId!, { allowedWindowsUs: [{ inUs: 0, outUs: 4_000_000 }],
       requiredEvidenceUs: [{ inUs: 0, outUs: 400_000 }] });
   });
+  assert.equal(rawShort.applyable, true, 'raw suggested take 不是唯一可用窗：安全窗可裁出等长且覆盖证据的帧对齐段');
+  // 候选安全窗本身短于目标片段时长 → 不能等长替换。
+  const short = mutateLine(input => {
+    const cand = input.match!.document.lines[0]!.candidates[0]!;
+    cand.takeOutUs = 1_520_000;
+    cand.policy = policyOf(cand.candidateId!, { allowedWindowsUs: [{ inUs: 0, outUs: 1_000_000 }],
+      requiredEvidenceUs: [{ inUs: 0, outUs: 400_000 }] });
+  });
   assert.equal(short.applyable, false);
-  assert.match(String(short.notApplyableReason), /不等长/);
-  // 帧边界：入出点不在 25fps 整帧
+  assert.match(String(short.notApplyableReason), /可用安全窗不足/);
+  // 帧边界：安全窗内没有任何 25fps 帧对齐的等长起点（不是只看 raw take 是否对齐）。
   const offFrame = mutateLine(input => {
     const inputLine = input.match!.document.lines[0]!;
     const cand = inputLine.candidates[0]!;
     cand.takeInUs = 10_000; cand.takeOutUs = 1_610_000;
     inputLine.takeInUs = 10_000; inputLine.takeOutUs = 1_610_000;
-    cand.policy = policyOf(cand.candidateId!, { allowedWindowsUs: [{ inUs: 0, outUs: 4_000_000 }],
+    cand.policy = policyOf(cand.candidateId!, { allowedWindowsUs: [{ inUs: 10_000, outUs: 1_610_000 }],
       requiredEvidenceUs: [{ inUs: 10_000, outUs: 410_000 }] });
   });
   assert.equal(offFrame.applyable, false);
@@ -831,7 +839,11 @@ try {
   assert.equal(guidance.lines[0]!.text, '床头还能放绘本');
   assert.equal(guidance.lines[0]!.candidates[0]!.decision, 'eligible');
   assert.equal(guidance.lines[0]!.candidates[0]!.assetId, assetIds[0]);
+  assert.equal(guidance.lines[0]!.candidates[0]!.applyable, true,
+    'G 跨模块回归：02 /2 给出的合格候选虽 raw suggested take 是整段可用窗，仍可在同长配音目标上按安全窗裁出等长帧对齐替换段');
+  assert.equal(guidance.lines[0]!.candidates[0]!.notApplyableReason, null);
   assert.equal(guidance.lines[1]!.candidates[0]!.assetId, assetIds[1]);
+  assert.equal(guidance.lines[1]!.candidates[0]!.applyable, true, '第二句合格候选同样 applyable=true');
   assert.deepEqual(guidance.poolAssetIds, view.poolAssets.map(asset => asset.assetId));
   assert.ok(guidance.lines[0]!.currentClips.length >= 1);
   assert.ok(guidance.revisionKey.timelineStageId);

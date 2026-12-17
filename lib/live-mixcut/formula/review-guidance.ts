@@ -14,7 +14,7 @@
 import { createHash } from 'node:crypto';
 import { FINAL_EDIT_FPS } from '../../media-core/render-contract.ts';
 import { canonicalJson } from '../cover-contract.ts';
-import { verifyActualClip } from '../editorial/action-state-policy.ts';
+import { verifyActualClip, type TakePolicy } from '../editorial/action-state-policy.ts';
 import { describeScheduleFormulaDeviations, scheduleClipSlotIds } from './deviations.ts';
 import type {
   FormulaLineMatchCandidate, FormulaLineMatchDocument, FormulaLineMatchNeed, FormulaLineMatchStatus,
@@ -720,8 +720,6 @@ function resolveApply(input: {
   if (document.structureVersion !== 'formula-line-matching/2') {
     return refuse('旧版配镜记录只有编号核验，未包含动作/状态证据结论，请人工核对后采用');
   }
-  if (!target.applyable) return refuse(target.reason ?? '当前目标片段不开放一键换片');
-  if (!targetClip) return refuse('本句没有唯一的目标片段，不开放等长一键换片');
   if (decision !== 'eligible' || candidate.eligible !== true) {
     return refuse(candidate.rejectedReason ?? (decision === 'uncertain' ? '本句候选证据不确定，需人工核对' : '候选未通过本句核验'));
   }
@@ -735,29 +733,79 @@ function resolveApply(input: {
   if (asset?.contentFingerprint && candidate.contentFingerprint && asset.contentFingerprint !== candidate.contentFingerprint) {
     return refuse('该素材内容已变化，与配镜时的原片不一致');
   }
-  const { takeInUs, takeOutUs } = candidate;
-  if (takeInUs === null || takeOutUs === null || takeOutUs <= takeInUs) return refuse('候选没有可用的建议取段');
-  if (!frameAligned(takeInUs) || !frameAligned(takeOutUs)) {
-    return refuse(`建议取段 ${seconds(takeInUs)}–${seconds(takeOutUs)} 秒不在 ${FINAL_EDIT_FPS}fps 帧边界上，不能直接替换`);
-  }
-  const targetLengthUs = targetClip.sourceEndUs - targetClip.sourceStartUs;
-  const candidateLengthUs = takeOutUs - takeInUs;
-  if (candidateLengthUs !== targetLengthUs) {
-    return refuse(`建议取段 ${seconds(takeInUs)}–${seconds(takeOutUs)} 秒（${seconds(candidateLengthUs)} 秒）与目标片段 ${seconds(targetLengthUs)} 秒不等长，不能等长替换`);
-  }
-  if (pool.usableInUs !== null && pool.usableOutUs !== null) {
-    if (takeInUs < pool.usableInUs || takeOutUs > pool.usableOutUs) {
-      return refuse(`建议取段已超出该素材当前有效片段 ${seconds(pool.usableInUs)}–${seconds(pool.usableOutUs)} 秒`);
-    }
-  } else {
+  if (!target.applyable) return refuse(target.reason ?? '当前目标片段不开放一键换片');
+  if (!targetClip) return refuse('本句没有唯一的目标片段，不开放等长一键换片');
+  if (pool.usableInUs === null || pool.usableOutUs === null) {
     return refuse('该素材当前没有可用的有效片段，不能替换');
   }
-  // 直接复用 02 的最终实际区间复验，不在这里另写语义规则。
-  const verification = verifyActualClip(candidate.policy, { inUs: takeInUs, outUs: takeOutUs }, 'primary');
-  if (!verification.ok) {
-    return refuse(`建议取段未通过最终区间复验：${verification.violations.map(item => item.message).join('；')}`);
-  }
+  const targetLengthUs = targetClip.sourceEndUs - targetClip.sourceStartUs;
+  const replacement = findReplacementWindow(candidate.policy, targetLengthUs, pool.usableInUs, pool.usableOutUs);
+  if (!replacement.ok) return refuse(replacement.reason);
+  // 直接复用 02 的最终区间复验（在 findReplacementWindow 内逐窗调用），不在这里另写语义规则。
   return { applyable: true, reason: null };
+}
+
+/**
+ * 06 真实可替换性：不把 02 给出的 raw suggested take 当唯一可用窗。
+ * 只要能在 25fps 帧对齐下，从 policy 的 allowed 安全窗 ∩ 素材当前有效片段里选出一段
+ * 与当前目标 clip 等长的窗口，并且该窗口覆盖 requiredEvidence、避开 forbidden（verifyActualClip 复验），
+ * 就代表 04/06 真能这样裁出替换段。
+ */
+function findReplacementWindow(policy: TakePolicy, targetLengthUs: number, usableInUs: number, usableOutUs: number):
+  { ok: true; window: { inUs: number; outUs: number } } | { ok: false; reason: string } {
+  if (!(targetLengthUs > 0)) return { ok: false, reason: '目标片段长度无效，不能等长替换' };
+  if (!frameAligned(targetLengthUs)) {
+    return { ok: false, reason: `目标片段长度 ${seconds(targetLengthUs)} 秒不在 ${FINAL_EDIT_FPS}fps 帧边界上，不能等长替换` };
+  }
+  if (!(usableOutUs > usableInUs)) return { ok: false, reason: '该素材当前没有可用的有效片段，不能替换' };
+  const required = policy.requiredEvidenceUs ?? [];
+  const minReqIn = required.length ? Math.min(...required.map(item => item.inUs)) : Number.POSITIVE_INFINITY;
+  const maxReqOut = required.length ? Math.max(...required.map(item => item.outUs)) : Number.NEGATIVE_INFINITY;
+  if (required.length && maxReqOut - minReqIn > targetLengthUs) {
+    return { ok: false, reason: `候选可用安全窗不足以等长替换：必须覆盖的证据窗 ${seconds(minReqIn)}–${seconds(maxReqOut)} 秒已长于目标片段 ${seconds(targetLengthUs)} 秒` };
+  }
+  let sawUnalignedInterval = false;
+  let poolBlocked = false;
+  let sawAlignedSlot = false;
+  let lastViolation = '';
+  for (const allowed of policy.allowedWindowsUs ?? []) {
+    // 非帧对齐候选窗口也约束可行起点：起点要在 allowed 内、终点也在 allowed 内，并覆盖全部必要证据。
+    const lowerAllowed = Math.max(allowed.inUs, required.length ? maxReqOut - targetLengthUs : Number.NEGATIVE_INFINITY);
+    const upperAllowed = Math.min(allowed.outUs - targetLengthUs, required.length ? minReqIn : Number.POSITIVE_INFINITY);
+    if (lowerAllowed > upperAllowed) continue;
+    const lower = Math.max(lowerAllowed, usableInUs);
+    const upper = Math.min(upperAllowed, usableOutUs - targetLengthUs);
+    if (lower > upper) { poolBlocked = true; continue; }
+    sawUnalignedInterval = true;
+    // 25fps 帧对齐起点：帧号必须是整数，终点随等长且帧对齐的目标长度自然对齐。
+    const firstFrame = Math.ceil(lower / FRAME_US - 1e-9);
+    const startUs = Math.round(firstFrame * FRAME_US);
+    if (startUs > upper + 1e-6) continue;
+    const window = { inUs: startUs, outUs: startUs + targetLengthUs };
+    if (window.inUs < usableInUs || window.outUs > usableOutUs) continue;
+    sawAlignedSlot = true;
+    const verification = verifyActualClip(policy, window, 'primary');
+    if (verification.ok) return { ok: true, window };
+    lastViolation = verification.violations.map(item => item.message).join('；');
+    // 同一起点被 forbidden 挡住时，允许窗内后移一个帧再试（直到上限）。
+    for (let frame = firstFrame + 1; ; frame += 1) {
+      const shifted = { inUs: Math.round(frame * FRAME_US), outUs: Math.round(frame * FRAME_US) + targetLengthUs };
+      if (shifted.outUs > usableOutUs || shifted.outUs - targetLengthUs > upper + 1e-6) break;
+      const retry = verifyActualClip(policy, shifted, 'primary');
+      if (retry.ok) return { ok: true, window: shifted };
+      lastViolation = retry.violations.map(item => item.message).join('；');
+    }
+  }
+  if (sawAlignedSlot && lastViolation) {
+    return { ok: false, reason: `建议取段未通过最终区间复验：${lastViolation}` };
+  }
+  if (sawUnalignedInterval) {
+    return { ok: false, reason: `候选可用安全窗内没有 ${FINAL_EDIT_FPS}fps 帧对齐的等长起点（帧边界不满足），无法替换` };
+  }
+  if (poolBlocked) {
+    return { ok: false, reason: `候选等长取段超出该素材当前有效片段 ${seconds(usableInUs)}–${seconds(usableOutUs)} 秒，无法替换` };
+  }
+  return { ok: false, reason: `候选可用安全窗不足，无法覆盖必要证据并等长替换当前目标片段（需 ${seconds(targetLengthUs)} 秒）` };
 }
 
 const ADVISORY_KINDS = new Set<ReviewGuidanceAdvisory['kind']>(['action_conflict', 'action_uncertain', 'continuity_risk', 'suggestion']);
