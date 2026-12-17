@@ -13,7 +13,8 @@ import {
   type BatchShotUsage, type NarrationTake, type SchedulingFile, type SchedulingJudgment, type SchedulingLineGap, type SchedulingLineTake,
   type SchedulingMark, type SchedulingSlotMaterial, type SchedulingSpeech, type TimelineClip, type TimelinePlan,
   type TimelineSound, type TimelineWord, type VoicePlan,
-  BORROW_MAX_US, MIN_FILLER_US, PREFERRED_MIN_SHOT_US, SCHEDULING_FPS, SCHEDULING_VERSION, SPEECH_MARGIN_US, TAIL_US,
+  BORROW_MAX_US, CUT_FIT_VERSION, MIN_FILLER_US, PREFERRED_MIN_SHOT_US, SCHEDULING_FPS, SCHEDULING_VERSION, SPEECH_MARGIN_US, TAIL_US,
+  type CutDecision, type CutFitVersion,
 } from './types.ts';
 import { timeUsToFrameCeil, timeUsToFrameFloor, timeUsToFrameNearest } from '../../media-core/render-contract.ts';
 import { hasFormulaPlacement } from '../formula/material-placement.ts';
@@ -22,6 +23,7 @@ import { isVoiceOver, stripEmoji } from './text.ts';
 import { visualDetailOf, showsSurfaceContact, showsVisualDetail } from '../visual-detail.ts';
 import { relatedAssetIds } from './voice.ts';
 import { EDITORIAL_RULES_VERSION, verifyActualClip, type EditorialRulesVersion, type TakePolicy } from '../editorial/action-state-policy.ts';
+import { planCutFit, type CutFitShotInput, type PlannedCut, type PlannedFiller } from './cut-fit.ts';
 
 const FRAME_US = 1_000_000 / SCHEDULING_FPS;
 /** 0.75 秒收尾，在 25fps 下就近取 19 帧。 */
@@ -79,6 +81,11 @@ export interface SchedulingArrangeInput {
   lineTakes?: ReadonlyArray<SchedulingLineTake>;
   /** 02：显式新规则；旧输入不传保持旧行为。 */
   editorialRulesVersion?: EditorialRulesVersion;
+  /**
+   * 04：显式启用按关键词/动作完成点规划切点的规则版本；不传、无可靠词、人工锁定、
+   * 外部整篇均分、原声保护或已有缺口时保持旧规则。
+   */
+  cutFitVersion?: CutFitVersion;
 }
 
 interface PictureRange { inFrame: number; outFrame: number }
@@ -848,6 +855,29 @@ export function arrangeFormulaTime(input: SchedulingArrangeInput): TimelinePlan 
     return excluded => files.find(file => !excluded.has(file.candidateId ?? file.assetId)) ?? null;
   }
 
+  // 04：显式切点规则版本先按真实词级时间与冻结动作/证据事实算完整句主镜窗；规划不出的句子落回旧规则。
+  const cutDecisions: CutDecision[] = [];
+  const plannedCuts = new Map<number, PlannedCut>();
+  const plannedFillers = new Map<number, PlannedFiller[]>();
+  if (input.cutFitVersion === CUT_FIT_VERSION && usesLineTakes) {
+    const shots: CutFitShotInput[] = [];
+    for (const [activeIndex, item] of activeItems.entries()) {
+      if (item.kind !== 'shot') continue;
+      let primary = item.file;
+      const lineProof = item.lineIndexes.map(i => lineTakes.get(i)).find(takeItem => takeItem?.policy);
+      if (!primary.policy && lineProof?.policy) {
+        primary = { ...primary, policy: lineProof.policy,
+          candidateId: lineProof.candidateId ?? lineProof.policy.candidateId,
+          bindingId: lineProof.bindingId ?? lineProof.policy.bindingId };
+      }
+      shots.push({ activeIndex, logicalCode: item.logicalCode, lineIndexes: item.lineIndexes, primary,
+        ...(item.substitution ? { substitution: true } : {}) });
+    }
+    const cutPlan = planCutFit({ shots, narrations: takes, lineTakes, requirePolicy: editorialRules });
+    for (const cut of cutPlan.cuts) plannedCuts.set(cut.activeIndex, cut);
+    for (const fill of cutPlan.fills) plannedFillers.set(fill.activeIndex, fill.fillers);
+  }
+
   let pictureLead = 0;
   for (const [index, item] of activeItems.entries()) {
     if (item.kind === 'shot') {
@@ -855,6 +885,71 @@ export function arrangeFormulaTime(input: SchedulingArrangeInput): TimelinePlan 
       const narrationStart = cursor + pictureLead;
       const need = pictureLead + lineDurationFrames(item.lineIndexes);
       pictureLead = 0;
+      const cut = plannedCuts.get(index);
+      if (cut) {
+        // 04：规划好的主镜/同句补镜按最终源窗帧直接落轨，声音仍从原配音起点读出。
+        const mainFile = cut.file;
+        const selected = cut.range;
+        const length = selected.outFrame - selected.inFrame;
+        const mainProof = mainFile.policy ? {
+          candidateId: mainFile.candidateId ?? mainFile.policy.candidateId, role: 'primary' as const, policy: mainFile.policy,
+        } : undefined;
+        if (mainProof) {
+          const check = verifyActualClip(mainFile.policy!, {
+            inUs: framesToMicroseconds(selected.inFrame), outUs: framesToMicroseconds(selected.outFrame),
+          }, 'primary');
+          if (!check.ok) throw new Error(`切点规划主镜头最终取段未通过证据复验：${check.violations.map(item => item.message).join('；')}`);
+        }
+        const decisionClipIndex = clips.length;
+        pushedClip({ id: `clip:${clips.length}`, kind: item.substitution ? 'substitute' : 'shot', logicalCode: item.logicalCode,
+          assetId: mainFile.assetId, contentFingerprint: mainFile.contentFingerprint, fileName: mainFile.fileName,
+          sourceInUs: framesToMicroseconds(selected.inFrame), sourceOutUs: framesToMicroseconds(selected.outFrame),
+          lineIndexes: [...item.lineIndexes], substitution: item.substitution }, length, mainFile, cut.takeRange, mainProof);
+        if (item.substitution) {
+          marks.push({ type: 'substitute', replacedCode: item.substitution.replacedCode,
+            from: item.substitution.from, assetId: item.substitution.file.assetId });
+        }
+        const decisionClip = clips[decisionClipIndex];
+        cutDecisions.push({
+          lineIndexes: [...item.lineIndexes], logicalCode: item.logicalCode, assetId: mainFile.assetId,
+          candidateId: mainFile.candidateId ?? mainFile.policy?.candidateId ?? null,
+          sourceInUs: decisionClip.sourceInUs, sourceOutUs: decisionClip.sourceOutUs,
+          timelineStartFrame: decisionClip.timelineStartFrame, timelineEndFrame: decisionClip.timelineEndFrame,
+          anchor: cut.anchor ? { text: cut.anchor.text, startUs: cut.anchor.startUs, endUs: cut.anchor.endUs } : null,
+          doneUs: cut.doneUs, holdFrames: cut.holdFrames, sharedFromLine: cut.sharedFromLine,
+          borrowedFrames: cut.borrowedFrames, reason: cut.reason,
+        });
+        const soundEnd = speakLines(item.lineIndexes, narrationStart);
+        let remaining = need - length;
+        for (const filler of plannedFillers.get(index) ?? []) {
+          if (remaining <= 0) break;
+          const fillerPolicy = filler.file.policy ?? null;
+          const fillerCheck = fillerPolicy ? verifyActualClip(fillerPolicy, {
+            inUs: framesToMicroseconds(filler.range.inFrame), outUs: framesToMicroseconds(filler.range.outFrame),
+          }, 'continuation') : null;
+          const occupied = usedRanges.get(filler.file.assetId) ?? [];
+          const overlaps = occupied.some(range => range.inFrame < filler.range.outFrame && range.outFrame > filler.range.inFrame);
+          if ((fillerCheck && !fillerCheck.ok) || overlaps) break;
+          const fillerLength = filler.range.outFrame - filler.range.inFrame;
+          pushedClip({ id: `clip:${clips.length}`, kind: 'filler', logicalCode: filler.file.logicalCode ?? filler.file.fileName,
+            assetId: filler.file.assetId, contentFingerprint: filler.file.contentFingerprint, fileName: filler.file.fileName,
+            sourceInUs: framesToMicroseconds(filler.range.inFrame), sourceOutUs: framesToMicroseconds(filler.range.outFrame),
+            lineIndexes: [...item.lineIndexes], fillerCause: 'overflow' }, fillerLength, filler.file, null,
+            fillerPolicy ? { candidateId: filler.file.candidateId ?? fillerPolicy.candidateId, role: 'continuation' as const, policy: fillerPolicy } : undefined);
+          marks.push({ type: 'filler', cause: 'overflow', lineIndexes: [...item.lineIndexes] });
+          remaining -= fillerLength;
+        }
+        if (remaining > 0) {
+          const next = activeItems[index + 1];
+          const uncovered = fillByMatchingRule(remaining, item.lineIndexes, 'overflow',
+            () => (!next && labelled && !detailOf(item.lineIndexes) ? endingChooser() : chooserFor(item.lineIndexes, true)), 'continuation');
+          if (uncovered > 0) {
+            recordLineGaps(item.lineIndexes, narrationStart, cursor, 'short_take', '本句合格候选也用尽了；');
+            cursor = Math.max(cursor, soundEnd);
+          }
+        }
+        continue;
+      }
       const take = takeOf(item.lineIndexes);
       const strict = strictLines(item.lineIndexes);
       // 02：主镜头按本句锁定候选的冻结策略取段（文件来自定声音，策略来自匹配结果）。
@@ -1122,5 +1217,6 @@ export function arrangeFormulaTime(input: SchedulingArrangeInput): TimelinePlan 
     speechEndUs: framesToMicroseconds(speechEndFrame),
     warnings: [...plan.warnings, ...warnings],
     ...(editorialRules ? { editorialRulesVersion: EDITORIAL_RULES_VERSION } : {}),
+    ...(cutDecisions.length ? { cutFitVersion: CUT_FIT_VERSION, cutDecisions } : {}),
   };
 }

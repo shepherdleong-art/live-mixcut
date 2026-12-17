@@ -7,3 +7,5 @@ export { normalizeSpeechText, stripEmoji, slotKind, isVoiceOver, rotationIndex, 
 export { assignFormulaVoice, linesToNarrate, missingNarrationLines, relatedAssetIds } from './voice.ts';
 export { arrangeFormulaTime, microsecondsToFrames, framesToMicroseconds, voiceUsableRange, voiceFrames } from './arrange-time.ts';
 export { validateFormulaShortFilm } from './validate.ts';
+export { planCutFit, cutAnchorOf, cutFitUsableFrames,
+  type CutFitPlan, type CutFitShotInput, type PlanCutFitInput, type PlannedCut, type PlannedFiller, type PlannedFill } from './cut-fit.ts';
