@@ -1,4 +1,5 @@
 Status: needs-triage
+Execution: claimed
 要先做完：02、03
 
 # 先分配买家问题和可拍画面，再写稿
@@ -16,3 +17,10 @@ Status: needs-triage
 - [ ] 覆盖模板变体、追加写稿、删除释放名额、跨平台限制和旧脚本。记录单稿调用、漏证据、重合及审稿修改次数。
 
 ## Comments
+
+2026-12-17 实现完成并合入集成分支；提交 `2710266`、`268b330`，合并 `c8ce75e`（lead 集成合并 `1e347fe`）。
+
+- 新增 `lib/live-mixcut/viral/copy-plan.ts`（`copy-plan/1`）：每条写稿计划含买家问题、主卖点、原文证据/结构化限定/适用款、候选动作（只在 02 有 actionEvidence 时给真实事实与时段，不伪造）、结尾意图与覆盖不足原因；跨平台/补写按未用问题与少用卖点轮换，旧稿占用/删除释放沿用。`copy-run` 冻结为 `viral-write-frozen/3`、素材快照 `/2`，旧 `/1` 继续可读。
+- `copywriter` 提示词/解析/检查新增 buyerQuestion、evidenceRefs、actionRefs、ending 与计划核对：未回答问题、数字/单位/材质/认证/功效/适用款不符、原文参数写成现场实测、动作方向/对象/前后状态不符、缺结尾；与既有首稿→最多一次局部修补→失败/黄标及 `COPY_MAX_CALLS` 上限共用，不扩轮次；口播真实引用与名额规则保留。`review-edit` 改稿只重验受影响行+邻句、计划与口播占用/释放，不重新识别整批原片；补写沿用新计划。
+- 验证：`npm run typecheck` 通过；lead 合并后实跑 `viral-copy-plan`、`viral-copy-single-pass`、`viral-copy-run`、`viral-copywriter`、`viral-review-edit`、`viral-voice-preallocation`、`viral-voice-quota`、`live-mixcut-script-handoff`、`live-mixcut-script-rewrite`、`viral-material-catalog`、`viral-recheck-batching`、`viral-selling-points` 共 12 项全部通过。
+- 明确未做/风险：未调用真实模型/真实素材做批次验收；新计划若真实模型完全不返回 05 新字段，目前为兼容旧稿仅降级黄标而非硬拦；买家问题/实测口吻/动作方向仍是保守规则；写稿计划证据尚未反向传入最终 formula line-matching 作为提示；切换页签设置保留仅由未改设置存储与既有回归保证，浏览器 UI 实测待 06。

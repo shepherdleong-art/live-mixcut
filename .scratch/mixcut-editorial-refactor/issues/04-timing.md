@@ -1,4 +1,5 @@
 Status: needs-triage
+Execution: claimed
 要先做完：02
 
 # 按关键词与动作完成点排时间
@@ -16,3 +17,10 @@ Status: needs-triage
 - [ ] 扩展 scripts/live-mixcut-scheduling.test.ts 与硬范围测试，校验输出帧对齐、声音不变、字幕不漂移、无新重叠和无静帧。
 
 ## Comments
+
+2026-12-17 实现完成并合入集成分支；提交 `1c3802c`、`9fe901f`、`bb19da5`，合并 `0ece21b`（由 lead 集成为 `0ece21b` 后进入主干）。
+
+- 新增 `lib/live-mixcut/scheduling/cut-fit.ts` 纯函数：用真实逐字时间与逐句 need/动作完成点规划可行切点，沿用 25fps 向内对齐、0.5s 动作后余量、12 帧借用上限；只对已合格候选排序，完整覆盖优先；相邻同原片完整主镜可连续共用，同句候选不足按同句其余合格候选补镜；无可靠词/关键词对不上/manual/带原声 VO/策略不允许/缺口时整句回退旧规则。
+- `arrange-time.ts` 新增显式 opt-in `cutFitVersion:'cut-fit/1'`，输出可选 `cutDecisions`（行、候选/原片、源窗、锚点、hold、borrow、sharedFromLine、理由）并把实际 clip 再交 `verifyActualClip`；声音、TimelineWord/字幕、音量/样式/LUT 未触碰。`SCHEDULING_VERSION` 升至 9，生成请求→pipeline→schedule stage/store→排时间全链透传并校验版本。
+- 验证：`npm run typecheck` 通过；`live-mixcut-cut-fit`、`live-mixcut-scheduling`、`live-mixcut-scheduling-hard-range`、`action-state-policy`、`line-matching`、`shot-gap-draft`、`mixcut-01-replay`、`viral-recheck-batch/batching` 共 9 项经 lead 在合并后重跑全部通过。
+- 明确未做/边界：自动只做同资产相邻连续共用，未新做“前句尾差<25 帧让下一镜提前”的 pictureLead；真实样片盲评、剪点位移统计和审片用时仍待真实数据实验，不用合成耗时替代；`live-mixcut-take-ranges.test.ts:300` 为改动前已有失败。
