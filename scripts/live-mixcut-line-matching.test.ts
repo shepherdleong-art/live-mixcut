@@ -599,6 +599,37 @@ try {
     startUs: 2_100_000, doneUs: 3_000_000, observedFromUs: 2_000_000, endUs: 3_900_000,
     evidenceTimesUs: [2_100_000, 3_000_000] });
 
+  // 工作台用后台选片任务发起首次配镜。漏答的句子必须能回读并按条重试。
+  const deferred = await createBatch('后台新规则配镜', [
+    { number: '56', platform: '抖音', formula: 'M84 M84', bodyText: '放下书\n床头还能放绘本吗？' },
+  ], 2);
+  await addMaterial(deferred.batchId, { code: 'M84', file: 'M84_近景_放书_抖快.mp4',
+    summary: '床头放下书', inUs: 0, outUs: 4_000_000, evidence: mkEvidence([putFact]) });
+  const deferredRequest = await createFormulaGenerationRequest(db, 'p', deferred.batchId, {
+    ...input, settingsId: deferred.settingsId, expectedInputRevision: readFormulaSettings(db, 'p', deferred.batchId).inputRevision,
+    editorialRulesVersion: EDITORIAL_RULES_VERSION,
+  });
+  const putLine = (body: Record<string, unknown>) => {
+    const [candidate] = body.candidates as Array<{ candidateId: string; factId: string }>;
+    return { lineIndex: 0, need: { kind: 'transition', explicit: true, subject: '书', action: '放下', location: '床头' },
+      candidates: [{ candidateId: candidate.candidateId, matchedFactIds: [candidate.factId], score: 7 }] };
+  };
+  const incomplete = createModel(body => ({ lines: [putLine(body)] }));
+  await runPendingOnce({ db, workerId: 'background-v2', concurrency: 2,
+    executors: [createFormulaStageExecutor(async () => null, async () => incomplete.model)], log: () => {} });
+  for (const output of deferredRequest.outputs) {
+    const match = readFormulaLineMatch(db, output.planId)!.document;
+    assert.equal(match.structureVersion, 'formula-line-matching/2');
+    assert.deepEqual(match.lines.map(line => line.status), ['matched', 'match_failed']);
+  }
+  const recovery = createModel(body => ({ lines: [putLine(body), {
+    lineIndex: 1, need: { kind: 'discourse', explicit: false }, candidates: [],
+  }] }));
+  const retry = await retryFormulaLineMatching(db, 'p', deferred.batchId, deferredRequest.outputs[0]!.planId,
+    { requestKey: 'retry-deferred', expectedRevision: 1, model: recovery.model });
+  assert.equal(retry.status, 'complete');
+  assert.equal(readFormulaLineMatch(db, deferredRequest.outputs[1]!.planId)!.document.status, 'incomplete');
+
   const multiBatch = await createBatch('02 同号多文件候选身份', [
     { number: '61', platform: '抖音', formula: 'M85 M85 M85', bodyText: '床头放下书\n把书拿走\n床头还能放绘本吗？有娃的赶紧冲' },
   ], 1);
@@ -692,8 +723,8 @@ try {
   assert.equal(chainDoc.lines[0]!.assetId, chainMaterial.assetId);
   assert.equal(chainDoc.lines[1]!.assetId, chainMaterial.assetId, '同一原片另一动作不被资产级去重吞掉');
   assert.notEqual(chainDoc.lines[0]!.candidateId, chainDoc.lines[1]!.candidateId);
-  assert.deepEqual(chainDoc.lines[0]!.policy!.requiredEvidenceUs, [{ inUs: 2_100_000, outUs: 3_000_000 }]);
-  assert.deepEqual(chainDoc.lines[1]!.policy!.requiredEvidenceUs, [{ inUs: 100_000, outUs: 900_000 }]);
+  assert.deepEqual(chainDoc.lines[0]!.policy!.requiredEvidenceUs, [{ inUs: 2_100_000, outUs: 3_500_000 }]);
+  assert.deepEqual(chainDoc.lines[1]!.policy!.requiredEvidenceUs, [{ inUs: 100_000, outUs: 1_400_000 }]);
   assert.equal(chainDoc.metrics?.issuedCandidates, 2, '同片两个动作是两个候选');
   const chainSelection = await selectFormulaOutputV2(db, 'p', chainRequest, chainRequest.outputs[0]!,
     new AbortController().signal, { verify: (assetId, fingerprint, sources, signal) => verifyFormulaCandidate(db, 'p', assetId, fingerprint, sources, signal) });

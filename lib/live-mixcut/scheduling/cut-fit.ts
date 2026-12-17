@@ -17,7 +17,7 @@
  * arrangeFormulaTime 对该句回到旧规则（旧规则该留缺口就留缺口）。
  */
 import {
-  BORROW_MAX_US, CUT_FIT_VERSION, MIN_FILLER_US, SCHEDULING_FPS,
+  BORROW_MAX_US, CUT_FIT_VERSION, MIN_FILLER_US, SCHEDULING_FPS, hasMatchingPolicy, matchedSchedulingCandidate,
   type CutAnchor, type NarrationTake, type SchedulingFile, type SchedulingLineTake, type SchedulingWord,
 } from './types.ts';
 import { timeUsToFrameCeil, timeUsToFrameFloor, timeUsToFrameNearest } from '../../media-core/render-contract.ts';
@@ -52,6 +52,8 @@ export interface PlanCutFitInput {
   lineTakes: ReadonlyMap<number, SchedulingLineTake>;
   /** 02：新规则时间轴要求每个补镜也带 policy。 */
   requirePolicy?: boolean;
+  /** 人工指定和原声镜头已占用的原片帧区间，包含排在本句以后的锁定镜头。 */
+  reservedRanges?: ReadonlyMap<string, readonly CutFitFrameRange[]>;
 }
 
 export interface PlannedFiller {
@@ -492,7 +494,7 @@ function planFillersFor(remainingFrames: number, candidates: readonly FillerCand
     if (remaining <= 0) break;
     const file = candidate.file;
     const policy = file.policy ?? null;
-    if (requirePolicy && !policy) continue;
+    if ((requirePolicy || policy) && !hasMatchingPolicy(file)) continue;
     const usable = cutFitUsableFrames(file);
     if (usable.outFrame <= usable.inFrame) continue;
     const { doneUs, doneFrame, marginFrame } = discreteDoneFrame(file, policy, usable);
@@ -589,7 +591,7 @@ function candidatesForShot(shot: CutFitShotInput, lineTakes: ReadonlyMap<number,
   const entries = new Map<string, CandidateEntry>();
   const add = (file: SchedulingFile, isPrimary: boolean): void => {
     // 口播/原声保护镜头不参与自动移切点：保留旧规则的原声取段与保护余量。
-    if (file.speech) return;
+    if (file.speech || ((requirePolicy || file.policy) && !hasMatchingPolicy(file))) return;
     const key = file.candidateId ?? file.assetId;
     const existing = entries.get(key);
     if (existing) {
@@ -601,13 +603,19 @@ function candidatesForShot(shot: CutFitShotInput, lineTakes: ReadonlyMap<number,
     const takeRange = isPrimary ? (primaryTake ?? file.matchRange ?? null) : (file.matchRange ?? null);
     entries.set(key, { file, takeRange, order: entries.size, primary: isPrimary });
   };
-  add(shot.primary, true);
+  if (requirePolicy || shot.primary.policy) {
+    for (const index of shot.lineIndexes) {
+      const take = lineTakes.get(index);
+      const primary = take && matchedSchedulingCandidate(take, shot.primary, shot.substitution);
+      if (primary) add(primary, !shot.substitution);
+    }
+  } else add(shot.primary, true);
   for (const lineIndex of shot.lineIndexes) {
     const take = lineTakes.get(lineIndex);
     if (!take) continue;
     for (const candidate of take.candidates) add(candidate, false);
   }
-  return [...entries.values()].filter(entry => !requirePolicy || Boolean(entry.file.policy));
+  return [...entries.values()];
 }
 
 function fillerCandidatesForShot(shot: CutFitShotInput, lineTakes: ReadonlyMap<number, SchedulingLineTake>,
@@ -647,6 +655,7 @@ export function planCutFit(input: PlanCutFitInput): CutFitPlan {
   const requirePolicy = Boolean(input.requirePolicy);
   const planned: Array<{ shot: CutFitShotInput; cut: PlannedCut; need: number; remaining: number }> = [];
   const usedRanges = new Map<string, CutFitFrameRange[]>();
+  for (const [assetId, ranges] of input.reservedRanges ?? []) usedRanges.set(assetId, [...ranges]);
   const addUsed = (assetId: string, range: CutFitFrameRange): void => {
     const ranges = usedRanges.get(assetId) ?? [];
     ranges.push({ ...range });

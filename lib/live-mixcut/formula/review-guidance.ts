@@ -474,11 +474,18 @@ export function buildReviewGuidance(input: ReviewGuidanceInput): ReviewGuidance 
       }));
     const baselineSounds: ReviewGuidanceBaselineSound[] = scheduleSounds
       .filter(sound => (sound.lineIndexes ?? []).includes(lineIndex))
-      .map(sound => ({
-        soundId: sound.id, kind: sound.kind, text: sound.text, logicalCode: sound.logicalCode, assetId: sound.assetId,
-        sourceInUs: sound.sourceInUs, sourceOutUs: sound.sourceOutUs,
-        timelineStartUs: sound.timelineStartUs, timelineEndUs: sound.timelineEndUs, lineIndexes: [...(sound.lineIndexes ?? [])],
-      }));
+      .map(sound => {
+        const window = sound.lineWindows?.find(item => item.lineIndex === lineIndex);
+        const timelineStartUs = window?.timelineStartUs ?? sound.timelineStartUs;
+        const timelineEndUs = window?.timelineEndUs ?? sound.timelineEndUs;
+        return {
+          soundId: sound.id, kind: sound.kind, text: window ? line.text : sound.text,
+          logicalCode: sound.logicalCode, assetId: sound.assetId,
+          sourceInUs: window ? sound.sourceInUs + timelineStartUs - sound.timelineStartUs : sound.sourceInUs,
+          sourceOutUs: window ? sound.sourceInUs + timelineEndUs - sound.timelineStartUs : sound.sourceOutUs,
+          timelineStartUs, timelineEndUs, lineIndexes: window ? [lineIndex] : [...(sound.lineIndexes ?? [])],
+        };
+      });
     const gaps = input.shotGaps.filter(gap => gap.lineIndex === lineIndex);
     const originalLineGaps = originalGaps.filter(gap => gap.lineIndex === lineIndex);
     const windows: Array<{ startUs: number; endUs: number }> = [];
@@ -618,13 +625,14 @@ export function buildReviewGuidance(input: ReviewGuidanceInput): ReviewGuidance 
       const verdict = resolveApply({
         document: match.document, line: matchLine, candidate, decision, pool, asset, target,
         targetClip: currentClips.length === 1 ? currentClips[0]! : null,
+        otherClips: clips,
       });
       return {
         candidateId: candidate.candidateId ?? null,
         bindingId: candidate.bindingId ?? null,
         code: candidate.code, assetId: candidate.assetId, displayName: displayNameOf(candidate.assetId) || candidate.sourceName || candidate.assetId,
         sourceName: candidate.sourceName, contentFingerprint: candidate.contentFingerprint, score: candidate.score,
-        takeInUs: candidate.takeInUs, takeOutUs: candidate.takeOutUs,
+        takeInUs: verdict.window?.inUs ?? candidate.takeInUs, takeOutUs: verdict.window?.outUs ?? candidate.takeOutUs,
         eligible: candidate.eligible === true, decision,
         rejectedReason: candidate.rejectedReason ?? null, reasonCode: candidate.reasonCode ?? null,
         matchedFactIds: [...(candidate.matchedFactIds ?? [])], factIds: [...(candidate.factIds ?? [])],
@@ -688,6 +696,7 @@ function resolveTarget(
     return { kind: 'multiple_clips', applyable: false, reason: '本句画面由多个片段承载（拆分/补镜叠加），不开放整句等长一键换片', clipId: null };
   }
   const clip = currentClips[0]!;
+  if (clip.locked) return { kind: 'unknown', applyable: false, clipId: clip.clipId, reason: '目标片段已锁定，请先解锁' };
   if (clip.protectedSource || audioClips.some(sound => sound.kind === 'source' && sound.linkedVideoClipId === clip.clipId)) {
     return { kind: 'protected_source', applyable: false, clipId: clip.clipId,
       reason: '目标片段保留受保护原声（原声/原声+配音口播），不开放一键自动采用，请人工试听核对后替换' };
@@ -713,7 +722,8 @@ function resolveApply(input: {
   asset: ReviewGuidanceAssetFact | undefined;
   target: ReviewGuidanceLineTarget;
   targetClip: ReviewGuidanceCurrentClip | null;
-}): { applyable: boolean; reason: string | null } {
+  otherClips: readonly ReviewGuidanceClipInput[];
+}): { applyable: boolean; reason: string | null; window?: { inUs: number; outUs: number } } {
   const refuse = (reason: string) => ({ applyable: false, reason });
   const { candidate, decision, pool, asset, target, targetClip, document } = input;
   // 旧版 /1 记录只有编号核验，没有动作/状态证据结论：不推定为已验证，不开放一键自动采用。
@@ -739,10 +749,20 @@ function resolveApply(input: {
     return refuse('该素材当前没有可用的有效片段，不能替换');
   }
   const targetLengthUs = targetClip.sourceEndUs - targetClip.sourceStartUs;
-  const replacement = findReplacementWindow(candidate.policy, targetLengthUs, pool.usableInUs, pool.usableOutUs);
+  const occupied = input.otherClips.filter(clip => clip.clipId !== targetClip.clipId && clip.assetId === candidate.assetId)
+    .map(clip => ({ inUs: clip.sourceStartUs, outUs: clip.sourceEndUs }));
+  const policy = occupied.length
+    ? { ...candidate.policy, forbiddenUs: [...candidate.policy.forbiddenUs, ...occupied] } : candidate.policy;
+  if (candidate.takeInUs !== null && candidate.takeOutUs !== null && candidate.takeOutUs - candidate.takeInUs === targetLengthUs
+    && frameAligned(candidate.takeInUs) && frameAligned(candidate.takeOutUs)
+    && candidate.takeInUs >= pool.usableInUs && candidate.takeOutUs <= pool.usableOutUs) {
+    const window = { inUs: candidate.takeInUs, outUs: candidate.takeOutUs };
+    if (verifyActualClip(policy, window, 'primary').ok) return { applyable: true, reason: null, window };
+  }
+  const replacement = findReplacementWindow(policy, targetLengthUs, pool.usableInUs, pool.usableOutUs);
   if (!replacement.ok) return refuse(replacement.reason);
   // 直接复用 02 的最终区间复验（在 findReplacementWindow 内逐窗调用），不在这里另写语义规则。
-  return { applyable: true, reason: null };
+  return { applyable: true, reason: null, window: replacement.window };
 }
 
 /**
@@ -778,7 +798,7 @@ function findReplacementWindow(policy: TakePolicy, targetLengthUs: number, usabl
     if (lower > upper) { poolBlocked = true; continue; }
     sawUnalignedInterval = true;
     // 25fps 帧对齐起点：帧号必须是整数，终点随等长且帧对齐的目标长度自然对齐。
-    const firstFrame = Math.ceil(lower / FRAME_US - 1e-9);
+    const firstFrame = Math.max(0, Math.ceil(lower / FRAME_US - 1e-9));
     const startUs = Math.round(firstFrame * FRAME_US);
     if (startUs > upper + 1e-6) continue;
     const window = { inUs: startUs, outUs: startUs + targetLengthUs };

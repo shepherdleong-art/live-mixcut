@@ -101,6 +101,12 @@ export interface SchedulingFile {
   actionEvidence?: VideoActionEvidence | null;
 }
 
+/** 取段策略只属于配镜核验过的那一个候选。 */
+export function hasMatchingPolicy(file: SchedulingFile): boolean {
+  return Boolean(file.candidateId && file.bindingId && file.policy?.candidateId === file.candidateId
+    && file.policy.bindingId === file.bindingId);
+}
+
 /**
  * 一句文案在排时间时能用的画面：主镜头建议时段 + 本句全部合格候选。
  *
@@ -137,6 +143,17 @@ export interface SchedulingLineTake {
   } | null;
 }
 
+/** 在本句已核验的候选里找回实际文件；不能单独复制策略到另一份同号原片。 */
+export function matchedSchedulingCandidate(take: SchedulingLineTake, file: SchedulingFile, substitute = false) {
+  return take.candidates.find(entry => hasMatchingPolicy(entry)
+    && entry.assetId === file.assetId && entry.contentFingerprint === file.contentFingerprint
+    && (!file.bindingId || entry.bindingId === file.bindingId)
+    && (!file.candidateId || entry.candidateId === file.candidateId)
+    && ((substitute && !take.manual) || (entry.candidateId === take.candidateId
+      && entry.bindingId === (take.bindingId ?? take.policy?.bindingId)
+      && take.policy?.candidateId === entry.candidateId && take.policy?.bindingId === entry.bindingId)));
+}
+
 /** 排时间阶段发现的句级缺口；和 05 选片的 `lineGaps` 同构，补上时段不足这一类。 */
 export type SchedulingLineGapStatus = 'no_candidate' | 'match_failed' | 'short_take';
 
@@ -160,6 +177,8 @@ export interface SchedulingLineGap {
 }
 
 export interface SchedulingSlotMaterial {
+  /** 公式中这一处选定的文件。旧输入和额外素材池无槽位。 */
+  slotIndex?: number;
   logicalCode: string;
   /** 编号去掉数字后的部分，如 S、P、VO。 */
   kind: string;
@@ -304,13 +323,16 @@ export interface TimelineClip {
   timelineEndUs: number;
   /** 这段画面承载的文案行（原声覆盖的文案行记在对应 vo 上）。 */
   lineIndexes: number[];
-  /** 只有 vo 有：公式里的镜头序号，用来把原声和画面配成一对。 */
+  /** 公式里的镜头序号。补镜无槽位，旧时间轴只有原声镜头记录。 */
   slotIndex?: number;
   /** 补镜原因；只有 filler 有。 */
   fillerCause?: 'overflow' | 'gap' | 'ending';
   substitution?: SchedulingSubstitution | null;
   /** 02：最终实际取段的证明（候选身份、主镜/延续角色与策略）；旧版本成片没有。 */
-  editorialProof?: { candidateId: string; role: 'primary' | 'continuation'; policy: TakePolicy };
+  editorialProof?: { candidateId: string; role: 'primary' | 'continuation'; policy: TakePolicy;
+    assetId?: string; contentFingerprint?: string };
+  /** 最终实际使用的原片绑定，和公式槽位分开保存。 */
+  bindingId?: string;
 }
 
 export interface TimelineSound {
@@ -337,6 +359,8 @@ export interface TimelineSound {
   /** 06：single-take 整稿配音的整段身份；旧逐行/外部整篇没有此字段。 */
   narrationId?: string;
   unifiedNarrationVersion?: 'single-take/1';
+  /** 整稿配音的逐句时间窗（含停顿，原始时间轴微秒，出点排他）。 */
+  lineWindows?: Array<{ lineIndex: number; timelineStartUs: number; timelineEndUs: number }>;
 }
 
 export interface TimelineWord {
@@ -359,6 +383,7 @@ export interface CutDecision {
   logicalCode: string;
   assetId: string;
   candidateId: string | null;
+  bindingId?: string;
   sourceInUs: number;
   sourceOutUs: number;
   timelineStartFrame: number;

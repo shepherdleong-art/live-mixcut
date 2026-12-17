@@ -22,6 +22,7 @@ import BatchStepReview, { type CardFilter } from './BatchStepReview';
 import BatchStepExport from './BatchStepExport';
 import FormulaImportPanel, { type FormulaInputSummary } from './formula/FormulaImportPanel';
 import FormulaGenerationProgressPanel from './formula/FormulaGenerationProgressPanel';
+import { NARRATION_FALLBACK_CONFIRM } from '@/lib/live-mixcut/formula/trial-rules';
 import FormulaManualSpeechPanel from './formula/FormulaManualSpeechPanel';
 import FormulaIssuePanel from './formula/FormulaIssuePanel';
 
@@ -841,7 +842,7 @@ export default function LiveMixcutTaskPanel({ projectId }: LiveMixcutTaskPanelPr
   }
   async function fallbackFormulaNarration(planId: string) {
     if (!selectedBatchId) return;
-    if (typeof window !== 'undefined' && !window.confirm('只回退这一条成片为逐行配音，不自动重试统一配音；确定继续吗？')) return;
+    if (typeof window !== 'undefined' && !window.confirm(NARRATION_FALLBACK_CONFIRM)) return;
     setPhaseEBusy(`narration-fallback:${planId}`);
     setFeedback(null);
     try {

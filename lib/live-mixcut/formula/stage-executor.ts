@@ -515,6 +515,7 @@ export function createFormulaStageExecutor(resolveModel: (request: FormulaGenera
       const source = shouldMatch ? {
         scripts: matchingScripts(db, projectId, batchId, request.input, [matchScript!]),
         settings: request.input.settings, selectionRules: request.input.selectionRules, materialSnapshot: snapshot!,
+        editorialRulesVersion: request.input.editorialRulesVersion,
       } : null;
       const documents = !source ? [] : source.scripts[0]!.codes !== undefined
         ? planFormulaFixedLineMatching(source, { usage: formulaLineMatchUsage(db, request.id, output.planId) })

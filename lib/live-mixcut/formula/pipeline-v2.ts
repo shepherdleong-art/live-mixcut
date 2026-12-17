@@ -37,11 +37,11 @@ import { formulaGenerationMaterialSnapshot, formulaGenerationMaterialForAsset,
   isVoiceOverForGeneration, materialKindForGeneration, manualRangeForGeneration,
   plannedLineForGeneration, formulaGenerationBoundaryForBinding,
   formulaGenerationSourceForAsset,
-  isVersionedFormulaMaterialSnapshot,
-  FORMULA_GENERATION_MATERIAL_SNAPSHOT_VERSION } from './generation-materials.ts';
+  isVersionedFormulaMaterialSnapshot } from './generation-materials.ts';
 import type { FormulaFrozenBoundary } from './generation-boundaries.ts';
 import type { FormulaMaterialViewItem, FormulaMaterialViewSource } from './material-view.ts';
 import { readFormulaLineMatch } from './line-match-store.ts';
+import type { FormulaLineMatchDocument } from './line-matching.ts';
 import { isViralPlatformUsable, type ViralPlatform } from '../viral/platforms.ts';
 import { effectiveFormulaPlatform } from './settings.ts';
 
@@ -352,24 +352,23 @@ function schedulingFile(binding: { assetId: string; contentFingerprint: string; 
 }
 
 /**
- * 定声音的素材清单：公式里的编号只留选中的那份文件（选片的轮换已经生效），
+ * 定声音的素材清单：按公式槽位保留选中的文件（同一编号可以选中不同原片或绑定），
  * 其余可用素材作为补镜和替代池；没有分析画面的非口播文件不参与。
  */
 export function buildFormulaSchedulingMaterials(db: Database.Database, projectId: string, request: FormulaGenerationRequest,
   selection: FormulaSelection, speech: Map<string, SpeechEntry>,
-  platform: ViralPlatform | null = null): SchedulingSlotMaterial[] {
+  platform: ViralPlatform | null = null, match?: FormulaLineMatchDocument | null): SchedulingSlotMaterial[] {
   const durations = assetDurations(db, projectId);
   const snapshot = formulaGenerationMaterialSnapshot(request);
   if (snapshot) {
-    const formulaCodes = [...new Set(selection.slots.map(slot => slot.logicalCode))];
-    const formulaSet = new Set(formulaCodes);
-    const selectedByCode = new Map<string, string>();
-    for (const slot of selection.slots) if (slot.assetId) selectedByCode.set(slot.logicalCode, slot.assetId);
+    const formulaSet = new Set(selection.slots.map(slot => slot.logicalCode));
+    const matches = new Map(match?.lines.map(line => [line.lineIndex, line]));
     const materials: SchedulingSlotMaterial[] = [];
 
     const sourceForItem = (item: NonNullable<ReturnType<typeof formulaGenerationMaterialForAsset>>,
-      logicalCode: string) => {
-      const matching = item.sources.filter(source => source.logicalCode === logicalCode);
+      logicalCode: string, bindingId?: string | null) => {
+      const matching = item.sources.filter(source => source.logicalCode === logicalCode
+        && (!bindingId || source.bindingId === bindingId));
       const available = matching.filter(source => source.available && !source.excluded);
       // 平台限制属于来源绑定：选了某份来源，就不能拿同素材另一份来源的
       // 平台标注替它过关。没有可用来源时留空，让这个编号走缺镜，
@@ -377,9 +376,14 @@ export function buildFormulaSchedulingMaterials(db: Database.Database, projectId
       if (platform) return available.find(source => isViralPlatformUsable(source.platforms, platform)) ?? null;
       return available[0] ?? null;
     };
-    const frozenBoundaryOf = (_item: NonNullable<ReturnType<typeof formulaGenerationMaterialForAsset>>,
-      bindingId: string | null | undefined): FormulaFrozenBoundary | null =>
-      formulaGenerationBoundaryForBinding(request, bindingId);
+    const frozenBoundaryOf = (item: NonNullable<ReturnType<typeof formulaGenerationMaterialForAsset>>,
+      bindingId: string | null | undefined): FormulaFrozenBoundary | null => {
+      const frozen = formulaGenerationBoundaryForBinding(request, bindingId);
+      if (frozen && request.input.editorialRulesVersion && (frozen.bindingId !== bindingId
+        || frozen.assetId !== item.assetId || frozen.contentFingerprint !== item.contentFingerprint
+        || !item.sources.some(source => source.bindingId === bindingId && source.logicalCode === frozen.logicalCode))) return null;
+      return frozen;
+    };
     const usableOf = (item: NonNullable<ReturnType<typeof formulaGenerationMaterialForAsset>>,
       bindingId: string | null | undefined, durationUs: number) => {
       if (isVersionedFormulaMaterialSnapshot(snapshot.structureVersion)) {
@@ -408,14 +412,15 @@ export function buildFormulaSchedulingMaterials(db: Database.Database, projectId
         hardRange: null, durationUs, frozen: null };
     };
 
-    for (const logicalCode of formulaCodes) {
-      const selectedAssetId = selectedByCode.get(logicalCode) ?? null;
+    for (const [slotIndex, slot] of selection.slots.entries()) {
+      const { logicalCode, assetId: selectedAssetId } = slot;
+      const line = matches.get(slot.clipId);
       const item = (selectedAssetId ? snapshot.view.items.find(candidate => candidate.assetId === selectedAssetId) : null)
         ?? snapshot.view.items.find(candidate => candidate.codes.some(code => code.logicalCode === logicalCode)
           || candidate.sources.some(source => source.logicalCode === logicalCode)) ?? null;
-      const source = item ? sourceForItem(item, logicalCode) : null;
+      const source = item ? sourceForItem(item, logicalCode, line?.bindingId) : null;
       if (!item || !source || !selectedAssetId) {
-        materials.push({ logicalCode, kind: materialKindForGeneration(request, logicalCode),
+        materials.push({ slotIndex, logicalCode, kind: materialKindForGeneration(request, logicalCode),
           files: [], isVo: isVoiceOverForGeneration(request, logicalCode),
           voLine: plannedLineOf(request, selectedAssetId ?? ''), wide: item?.wide ?? false,
           wideExperience: item?.wideExperience ?? false,
@@ -452,9 +457,10 @@ export function buildFormulaSchedulingMaterials(db: Database.Database, projectId
             sourceName: source.sourceName }, logicalCode, durationUs, usable.inUs, usable.outUs, null,
             item.analysis?.action ?? null, item.analysis?.actionEvidence ?? null);
       }
+      if (file) file.bindingId = source.bindingId;
       if (file && usable?.hardRange) file.hardRange = usable.hardRange;
       else if (file && currentBoundary?.policy) file.hardRange = { inUs: usable!.inUs, outUs: usable!.outUs };
-      materials.push({ logicalCode, kind: materialKindForGeneration(request, logicalCode, selectedAssetId),
+      materials.push({ slotIndex, logicalCode, kind: materialKindForGeneration(request, logicalCode, selectedAssetId),
         files: file ? [file] : [], isVo, voLine: item.plannedLine, wide: item.wide,
         wideExperience: item.wideExperience, platforms: [...source.platforms], folders: [...(item.folders ?? [])] });
     }
@@ -475,6 +481,7 @@ export function buildFormulaSchedulingMaterials(db: Database.Database, projectId
         sourceName: source.sourceName }, source.logicalCode, durationUs, usable.inUs, usable.outUs, null,
         item.analysis?.action ?? null, item.analysis?.actionEvidence ?? null);
       if (!file) continue;
+      file.bindingId = source.bindingId;
       if (usable.hardRange) {
         file.hardRange = usable.hardRange;
       } else if ((item.automaticBoundary ?? item.analysis?.boundary)?.policy) {
@@ -488,21 +495,19 @@ export function buildFormulaSchedulingMaterials(db: Database.Database, projectId
     return materials;
   }
   const notes = new Map(request.input.materialNotes.map(note => [note.bindingId, note]));
-  const formulaCodes = [...new Set(selection.slots.map(slot => slot.logicalCode))];
-  const formulaSet = new Set(formulaCodes);
-  const selected = new Map<string, string>();
-  for (const slot of selection.slots) if (slot.candidate) selected.set(slot.logicalCode, slot.candidate.assetId);
+  const formulaSet = new Set(selection.slots.map(slot => slot.logicalCode));
   const bindings = request.input.materialIndex.bindings.filter(binding =>
     binding.logicalCode && binding.available && !binding.excludedReason);
   const byCode = new Map<string, typeof bindings>();
   for (const binding of bindings) byCode.set(binding.logicalCode!, [...(byCode.get(binding.logicalCode!) ?? []), binding]);
   const materials: SchedulingSlotMaterial[] = [];
-  for (const logicalCode of formulaCodes) {
+  for (const [slotIndex, slot] of selection.slots.entries()) {
+    const { logicalCode } = slot;
     const isVo = isVoiceOver(logicalCode);
     const first = bindings.find(binding => binding.logicalCode === logicalCode);
     const files: SchedulingFile[] = [];
     for (const binding of [...(byCode.get(logicalCode) ?? [])].sort((left, right) => left.assetId.localeCompare(right.assetId))) {
-      if (selected.get(logicalCode) !== binding.assetId) continue;
+      if (slot.candidate?.assetId !== binding.assetId) continue;
       const analysis = notes.get(binding.id)?.analysis ?? null;
       const entry = speech.get(binding.assetId);
       const cleaned = entry ? cleanedFormulaSpeech(request, binding.assetId, entry.result) : null;
@@ -521,7 +526,7 @@ export function buildFormulaSchedulingMaterials(db: Database.Database, projectId
             : null;
       if (file) files.push(file);
     }
-    materials.push({ logicalCode, kind: first?.detectedCode?.replace(/\d+$/, '') ?? logicalCode.replace(/\d+$/, ''),
+    materials.push({ slotIndex, logicalCode, kind: first?.detectedCode?.replace(/\d+$/, '') ?? logicalCode.replace(/\d+$/, ''),
       files, isVo, voLine: first?.voLine ?? null, wide: first?.wide ?? false, wideExperience: first?.wideExperience ?? false,
       platforms: [] });
   }
@@ -559,12 +564,13 @@ function lineMissingText(need: { subject: string | null; detail: string | null; 
  * 但它们仍是这一句的合格候选，补镜要用。取段按冻结的有效片段和动作打点重建。
  */
 function frozenCandidateFile(request: FormulaGenerationRequest, assetId: string, code: string,
-  platform: ViralPlatform | null): SchedulingFile | null {
+  platform: ViralPlatform | null, bindingId?: string): SchedulingFile | null {
   const snapshot = formulaGenerationMaterialSnapshot(request);
   if (!snapshot) return null;
   const item = snapshot.view.items.find(candidateItem => candidateItem.assetId === assetId);
-  if (!item) return null;
+  if (!item || item.disabled || !item.available) return null;
   const source = item.sources.find(candidateSource => candidateSource.logicalCode === code
+    && (!bindingId || candidateSource.bindingId === bindingId)
     && candidateSource.available && !candidateSource.excluded
     && (!platform || isViralPlatformUsable(candidateSource.platforms, platform)));
   if (!source) return null;
@@ -576,6 +582,8 @@ function frozenCandidateFile(request: FormulaGenerationRequest, assetId: string,
   if (isVersionedFormulaMaterialSnapshot(snapshot.structureVersion)) {
     const frozen = formulaGenerationBoundaryForBinding(request, source.bindingId);
     if (!frozen || frozen.status !== 'complete' || !frozen.renderRangeUs || !(frozen.durationUs > 0)) return null;
+    if (bindingId && (frozen.bindingId !== bindingId || frozen.assetId !== assetId
+      || frozen.contentFingerprint !== item.contentFingerprint || frozen.logicalCode !== code)) return null;
     durationUs = frozen.durationUs;
     usableInUs = frozen.renderRangeUs.startUs;
     usableOutUs = frozen.renderRangeUs.endUs;
@@ -586,7 +594,7 @@ function frozenCandidateFile(request: FormulaGenerationRequest, assetId: string,
   }
   if (!(durationUs > 0) || usableOutUs <= usableInUs) return null;
   return {
-    assetId, contentFingerprint: item.contentFingerprint, fileName: source.sourceName, logicalCode: code,
+    assetId, contentFingerprint: item.contentFingerprint, fileName: source.sourceName, logicalCode: code, bindingId: source.bindingId,
     durationUs, usableInUs, usableOutUs, speech: null,
     action: item.analysis?.action
       ? { startUs: item.analysis.action.startUs, doneUs: item.analysis.action.doneUs,
@@ -604,29 +612,29 @@ function frozenCandidateFile(request: FormulaGenerationRequest, assetId: string,
  * 核验未通过的候选不在这里复活（工单 05 的结论照用）。
  */
 export function buildFormulaSchedulingLineTakes(db: Database.Database, request: FormulaGenerationRequest,
-  materials: readonly SchedulingSlotMaterial[], planId: string): SchedulingLineTake[] {
-  const stored = readFormulaLineMatch(db, planId);
-  if (!stored) return [];
-  const output = request.outputs.find(item => item.planId === planId);
+  materials: readonly SchedulingSlotMaterial[], planId: string,
+  document: FormulaLineMatchDocument | null = readFormulaLineMatch(db, planId)?.document ?? null): SchedulingLineTake[] {
+  if (!document) return [];
+  const output = request.outputs?.find(item => item.planId === planId);
   const script = output ? request.input.scripts.find(item => item.key === output.scriptKey) : null;
   const platform = script ? effectiveFormulaPlatform(script, request.input.settings.settings.platform) : null;
-  const byAsset = new Map<string, SchedulingFile>();
-  for (const material of materials) {
-    for (const file of material.files) if (!byAsset.has(file.assetId)) byAsset.set(file.assetId, file);
-  }
-  return stored.document.lines.map(line => {
+  const files = materials.flatMap(material => material.files);
+  return document.lines.map(line => {
     const candidates: SchedulingFile[] = [];
     const added = new Set<string>();
     for (const candidate of line.candidates) {
       if (line.source === 'manual' && line.assetId !== candidate.assetId) continue;
       if (!candidate.eligible) continue;
       if (candidate.decision !== undefined && candidate.decision !== 'eligible') continue;
-      const editorialCandidate = Boolean(candidate.candidateId || candidate.policy);
-      if (editorialCandidate && !candidate.candidateId) continue;
+      const editorialCandidate = document.structureVersion === 'formula-line-matching/2';
+      if (editorialCandidate && (!candidate.candidateId || !candidate.bindingId || candidate.decision !== 'eligible'
+        || candidate.policy?.candidateId !== candidate.candidateId || candidate.policy.bindingId !== candidate.bindingId)) continue;
       const candidateKey = editorialCandidate ? candidate.candidateId! : candidate.assetId;
       if (added.has(candidateKey)) continue;
-      const base = byAsset.get(candidate.assetId) ?? frozenCandidateFile(request, candidate.assetId, candidate.code, platform);
-      if (!base) continue;
+      const base = files.find(file => file.assetId === candidate.assetId && (!editorialCandidate
+        || (file.bindingId === candidate.bindingId && file.logicalCode === candidate.code)))
+        ?? frozenCandidateFile(request, candidate.assetId, candidate.code, platform, candidate.bindingId);
+      if (!base || (editorialCandidate && base.contentFingerprint !== candidate.contentFingerprint)) continue;
       added.add(candidateKey);
       const hasTake = candidate.takeInUs !== null && candidate.takeOutUs !== null
         && (candidate.takeOutUs as number) > (candidate.takeInUs as number);
@@ -729,7 +737,8 @@ export function queueFormulaV2Plan(db: Database.Database, projectId: string, bat
     // 否则按条重试匹配后这里仍会按旧的导入公式排画面。
     const scriptInput: SchedulingScript = { scriptNumber: output.scriptNumber, copyIndex: output.copyIndex, lines,
       codes: selection.slots.map(slot => slot.logicalCode), estimatedDurationSec: script.targetDurationSec ?? null };
-    const materials = buildFormulaSchedulingMaterials(db, projectId, request, selection, speech, platform);
+    const match = readFormulaLineMatch(db, output.planId)?.document ?? null;
+    const materials = buildFormulaSchedulingMaterials(db, projectId, request, selection, speech, platform, match);
     // 整篇外部配音是一段连续录音，按行均分只是给画面一个时长预算，不是「这一句说了这么久」：
     // 不能按逐句取段判缺口，仍按公式镜头 + 动态补镜铺满（既有行为）。
     const wholeTakeAudio = Boolean(request.input.externalNarrations?.some(item =>
@@ -737,7 +746,7 @@ export function queueFormulaV2Plan(db: Database.Database, projectId: string, bat
     const input: FormulaVoiceStageInput = { formatVersion: 1, script: scriptInput, voiceMode: mode,
       materials,
       // 逐句匹配的取段和合格候选：定声音的缺号替代与排时间的取段/补镜共用这一份。
-      lineTakes: wholeTakeAudio ? [] : buildFormulaSchedulingLineTakes(db, request, materials, output.planId),
+      lineTakes: wholeTakeAudio ? [] : buildFormulaSchedulingLineTakes(db, request, materials, output.planId, match),
       judgment: judgment.judgment,
       ...(mode === 'narration' && !wholeTakeAudio && request.input.unifiedNarrationVersion
         ? { unifiedNarrationVersion: request.input.unifiedNarrationVersion } : {}) };

@@ -743,6 +743,9 @@ export default function BatchUnifiedReviewWorkspace({
         expectedOutputVersionId: resolved.arrangement.outputVersionId,
         formulaMedia: {
           contentFingerprint: resolvedCandidate.contentFingerprint,
+          recommendation: { lineIndex, candidateId: resolvedCandidate.candidateId,
+            matchRevision: arrangementDraft.revisionKey.matchRevision,
+            matchFingerprint: arrangementDraft.revisionKey.matchFingerprint },
           inUs: resolvedCandidate.takeInUs,
           outUs: resolvedCandidate.takeOutUs,
           fromPool: true,

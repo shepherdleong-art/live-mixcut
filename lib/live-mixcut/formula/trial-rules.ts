@@ -9,6 +9,7 @@ import {
   EDITORIAL_RULES_VERSION, isEditorialRulesVersion, type EditorialRulesVersion,
 } from '../editorial/action-state-policy.ts';
 import { CUT_FIT_VERSION, isCutFitVersion, type CutFitVersion } from '../scheduling/types.ts';
+import type { FormulaProductionSettings } from './production-settings.ts';
 import {
   UNIFIED_NARRATION_VERSION, isUnifiedNarrationVersion, type UnifiedNarrationVersion,
 } from './unified-narration-align.ts';
@@ -19,14 +20,14 @@ export interface GenerationTrialVersions {
   unifiedNarrationVersion?: UnifiedNarrationVersion;
 }
 
-/** 前端显式试验开关打开时随新生成请求体发送的三个版本（缺省不发）。 */
+/** 三项试验可独立启用。 */
 export const FORMULA_TRIAL_VERSIONS: Readonly<Required<GenerationTrialVersions>> = {
   editorialRulesVersion: EDITORIAL_RULES_VERSION,
   cutFitVersion: CUT_FIT_VERSION,
   unifiedNarrationVersion: UNIFIED_NARRATION_VERSION,
 };
 
-export const FORMULA_TRIAL_RULES_LABEL = '启用新规则试验（动作/状态证据 · 统一配音 · 切点对齐；仅对之后的新请求生效）';
+export const FORMULA_TRIAL_RULES_LABEL = '新规则试验（默认关闭，仅对之后的新请求生效）';
 export const MATERIAL_ACTION_EVIDENCE_LABEL = '动作/状态证据试验（仅本次新分析，默认关闭）';
 export const NARRATION_FALLBACK_LABEL = '回退逐行配音';
 export const NARRATION_FALLBACK_CONFIRM = '只回退这一条成片为逐行配音，不自动重试统一配音；确定继续吗？';
@@ -64,12 +65,26 @@ export function parseMaterialActionEvidence(value: unknown): { ok: true; actionE
   return value ? { ok: true, actionEvidence: true } : { ok: true };
 }
 
-/** 打开试验开关的新请求用不同的 requestKey，旧请求沿用旧键；仅新请求生效，不覆盖旧冻结。 */
-export function generationRequestKey(baseKey: string, trialEnabled: boolean): string {
-  return trialEnabled ? `${baseKey}:trial-rule` : baseKey;
+export function generationTrialVersions(options: {
+  editorial: boolean; cutFit: boolean; unified: boolean; mode: FormulaProductionSettings['audio']['mode']; external: boolean;
+}): GenerationTrialVersions {
+  return {
+    ...(options.editorial ? { editorialRulesVersion: EDITORIAL_RULES_VERSION } : {}),
+    ...(options.cutFit ? { cutFitVersion: CUT_FIT_VERSION } : {}),
+    ...(options.unified && options.mode === 'narration' && !options.external
+      ? { unifiedNarrationVersion: UNIFIED_NARRATION_VERSION } : {}),
+  };
+}
+
+/** 各试验组合独立幂等，保留旧请求和原三项全开请求的键。 */
+export function generationRequestKey(baseKey: string, versions: GenerationTrialVersions): string {
+  const flags = [versions.editorialRulesVersion, versions.cutFitVersion, versions.unifiedNarrationVersion]
+    .map(value => value ? '1' : '0').join('');
+  if (flags === '000') return baseKey;
+  return flags === '111' ? `${baseKey}:trial-rule` : `${baseKey}:trial-rule:${flags}`;
 }
 
 /** 统一配音阶段失败/取消时，进度面板才出现显式回退按钮；不做任何自动回退。 */
-export function showsNarrationFallbackAction(item: { phase: string; status: string }): boolean {
-  return item.phase === '生成配音' && item.status === 'needs_attention';
+export function showsNarrationFallbackAction(item: { phase: string; status: string; canFallbackNarration?: boolean }): boolean {
+  return item.canFallbackNarration === true && item.phase === '生成配音' && item.status === 'needs_attention';
 }

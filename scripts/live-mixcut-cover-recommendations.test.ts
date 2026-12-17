@@ -87,6 +87,13 @@ const originalPool = structuredClone(pool);
 const ranked = recommendCoverCandidates({ pool, clips });
 const ids = ranked.candidates.map(candidate => candidate.assetId);
 assert.deepEqual(ids, ['wide-overall', 'wide-experience', 'normal-used', 'experience-single', 'overall-voiceover', 'normal-voiceover']);
+const withModel = recommendCoverCandidates({ pool: [
+  { assetId: 'model', sourceName: 'S1_全景_单人出镜.mp4', wide: false, wideExperience: false,
+    analysis: { coverFrameTimesUs: [800_000] } },
+  { assetId: 'clean', sourceName: 'S2_全景_无人出镜.mp4', wide: true, analysis: { coverFrameTimesUs: [400_000] } },
+] });
+assert.deepEqual(withModel.candidates.map(c => [c.assetId, c.timeUs]), [['clean', 400_000], ['model', 800_000]]);
+assert.match(withModel.candidates[1]!.reason, /降权/);
 
 const [overall, experience, usage, single, overallVoice, voiceClip] = ranked.candidates;
 assert.equal(overall?.timeUs, 400_000, '使用已有分析的封面建议帧，不拿零帧或 40% 当建议');

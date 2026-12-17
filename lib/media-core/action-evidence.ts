@@ -142,10 +142,15 @@ export function factTimeProblems(fact: VideoActionFact, durationUs: number): str
     problems.push('完成时间不晚于开始时间');
   }
   if (fact.startUs !== null && fact.startUs < fact.observedFromUs) problems.push('开始时间早于观察区间');
+  if (fact.startUs !== null && fact.startUs >= fact.endUs) problems.push('开始时间不在观察区间内');
+  if (fact.doneUs !== null && (fact.doneUs < fact.observedFromUs || fact.doneUs >= fact.endUs)) {
+    problems.push('完成时间不在观察区间内');
+  }
   if (fact.endUs > 0 && fact.endUs <= fact.observedFromUs) problems.push('结束时间不晚于开始观察');
   for (let index = 0; index < fact.evidenceTimesUs.length; index += 1) {
     const time = fact.evidenceTimesUs[index];
     if (!within(time)) problems.push('证据时间点超出原片');
+    if (time < fact.observedFromUs || time > fact.endUs) problems.push('证据时间点超出观察区间');
     if (index > 0 && time <= fact.evidenceTimesUs[index - 1]) problems.push('证据时间点未递增');
   }
   if (fact.kind === 'transition' && fact.uncertainReasons.length === 0) {

@@ -4,6 +4,8 @@
  * 「产品边缘/标题安全」不在名称推断范围内，必须人工看目标画幅预览。
  */
 
+import { filenameShotScale } from './parse.ts';
+
 export interface CoverRecommendationAnalysis {
   description?: string | null;
   durationUs?: number | null;
@@ -97,7 +99,7 @@ export interface PickedDefaultCover {
 const NAME_OVERALL_APPEARANCE = /整体外观/u;
 const NAME_PANORAMA = /全景/u;
 const NAME_ANY_WIDE = /整体外观|全景/u;
-const NAME_PERSON_PRIORITY = /单人出镜|人物使用|两人/u;
+const NAME_PERSON_PRIORITY = /单人出镜|人物使用|有人出镜|两人|模特/u;
 const NAME_DESCRIPTION_WIDE = /全景|整体/u;
 const NAME_VOICEOVER_CODE = /^VO/;
 
@@ -208,8 +210,9 @@ export function recommendCoverCandidates(input: CoverRecommendationInput): Cover
     const personFocus = NAME_PERSON_PRIORITY.test(name);
     const wide = source.wide === true
       || (!explicitFlags && !personFocus && NAME_OVERALL_APPEARANCE.test(name));
+    // 成片补镜用的全景标记会排除带模特的 S 类镜头，独立封面仍可按景别推荐。
     const wideExperience = source.wideExperience === true
-      || (!explicitFlags && !personFocus && !wide && NAME_PANORAMA.test(name));
+      || (!wide && (filenameShotScale(name) === 'wide' || (!explicitFlags && NAME_PANORAMA.test(name))));
     if (!wide && !wideExperience && !used) continue;
 
     const voiceOver = source.voiceOver === true || NAME_VOICEOVER_CODE.test(code)

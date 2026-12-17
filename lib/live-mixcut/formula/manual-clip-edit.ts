@@ -98,6 +98,7 @@ export type FormulaManualClipEdit = ({ type: 'replace'; clipId: string } | { typ
   | { type: 'apply_shot_gap'; gapId: string }) & {
   assetId: string; expectedOutputVersionId: string; expectedEditRevision: number; requestKey: string;
   media: { contentFingerprint: string; inUs: number; outUs: number; protected: FormulaRangeBounds | null; fromPool?: boolean;
+    recommendation?: { lineIndex: number; candidateId: string; matchRevision: number; matchFingerprint: string };
     sound: 'mute' | 'source'; segments: unknown[]; confirmed: boolean; speechConfirmed?: boolean; replaceNarrationClipIds?: string[] };
 };
 
@@ -113,6 +114,13 @@ export async function applyFormulaManualClipEdit(db: Database.Database, projectI
     || !Number.isSafeInteger(input.expectedEditRevision) || input.expectedEditRevision < 0) {
     throw new BatchDomainError('invalid_input', '请明确原声处理方式；保留原声须试听确认实际台词、区间及替换前的话语');
   }
+  const recommendation = input.media.recommendation;
+  if (recommendation !== undefined && (!recommendation || input.type !== 'replace' || !input.media.fromPool
+    || input.media.sound !== 'mute' || !Number.isSafeInteger(recommendation.lineIndex)
+    || !Number.isSafeInteger(recommendation.matchRevision) || typeof recommendation.matchFingerprint !== 'string'
+    || typeof recommendation.candidateId !== 'string' || !recommendation.candidateId)) {
+    throw new BatchDomainError('invalid_input', '换镜推荐缺少有效的配镜版本或候选，请重新试听');
+  }
   const narrationIds = input.media.replaceNarrationClipIds ?? [];
   if (!Array.isArray(narrationIds) || narrationIds.length > 1000 || narrationIds.some(id => typeof id !== 'string' || !id.trim())
     || new Set(narrationIds).size !== narrationIds.length || (narrationIds.length && input.media.sound !== 'source')) {
@@ -125,6 +133,7 @@ export async function applyFormulaManualClipEdit(db: Database.Database, projectI
     expectedOutputVersionId: input.expectedOutputVersionId, expectedEditRevision: input.expectedEditRevision,
     media: { contentFingerprint: input.media.contentFingerprint, inUs: input.media.inUs, outUs: input.media.outUs,
       ...(input.media.fromPool === true ? { fromPool: true } : {}),
+      ...(recommendation ? { recommendation } : {}),
       protected: input.media.protected ? { inUs: input.media.protected.inUs, outUs: input.media.protected.outUs } : null, sound: input.media.sound,
       ...(input.media.sound === 'source' ? { segments: input.media.segments, speechConfirmed: true,
         ...(narrationIds.length ? { replaceNarrationClipIds: [...narrationIds].sort() } : {}) } : {}) } });
@@ -141,6 +150,18 @@ export async function applyFormulaManualClipEdit(db: Database.Database, projectI
       return { view, replay: true, gap: undefined as FormulaShotGap | undefined };
     }
     if (view.editRevision !== input.expectedEditRevision) throw new BatchDomainError('conflict', '成片已被修改，请刷新后重试');
+    // 按条重试配镜可能先换掉推荐，成片编辑版本尚未变化。探测前后及提交事务均核对同一段。
+    if (recommendation && input.type === 'replace') {
+      const guidance = view.guidance;
+      const line = guidance?.lines.find(item => item.lineIndex === recommendation.lineIndex);
+      const candidate = line?.candidates.find(item => item.candidateId === recommendation.candidateId);
+      if (guidance?.status !== 'available' || guidance.revisionKey.matchRevision !== recommendation.matchRevision
+        || guidance.revisionKey.matchFingerprint !== recommendation.matchFingerprint || line?.target.clipId !== input.clipId
+        || !candidate?.applyable || candidate.assetId !== input.assetId || candidate.contentFingerprint !== input.media.contentFingerprint
+        || candidate.takeInUs !== input.media.inUs || candidate.takeOutUs !== input.media.outUs) {
+        throw new BatchDomainError('conflict', '配镜推荐已变化，请刷新后重新试听');
+      }
+    }
     if (input.media.fromPool === true) {
       const asset = view.poolAssets.find(item => item.assetId === input.assetId);
       if (!asset || asset.contentFingerprint !== input.media.contentFingerprint || asset.excluded) {

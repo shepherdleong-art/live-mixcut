@@ -12,6 +12,11 @@
 import {
   factTimeProblems, type VideoActionFact,
 } from '../../media-core/action-evidence.ts';
+import { FINAL_EDIT_FPS } from '../../media-core/render-contract.ts';
+
+export const ACTION_DONE_MARGIN_US = 500_000;
+export const FORMULA_LINE_ACTION_MIN_US = 1_000_000;
+const FRAME_US = 1_000_000 / FINAL_EDIT_FPS;
 
 export const EDITORIAL_RULES_VERSION = 'action-state-evidence/1' as const;
 export type EditorialRulesVersion = typeof EDITORIAL_RULES_VERSION;
@@ -73,10 +78,22 @@ export function readLineNeed(raw: unknown): LineNeed | null {
   };
 }
 
-/** 旧固定公式稿没有模型抽需求时的保守兜底：疑问/否定/引导/普通陈述不强行要求动作。 */
+/** 固定公式不重新调模型。只对明确陈述的动作短句取证，疑问、假设和否定不反推正向动作。 */
 export function inferLineNeed(text: string): LineNeed {
   const quote = text.trim();
-  const discourse = /[？?]$|吗[。！!]?$|不用|不必|别|不要|还能|可以放|赶紧|试试|下单|点链接|收到货|放心冲/.test(quote);
+  const discourse = /[？?]|吗[。！!]?$|不用|不必|别|不要|还能|可以放|赶紧|试试|下单|点链接|收到货|放心冲/.test(quote);
+  for (const clause of quote.split(/[，,。！!；;]/u)) {
+    if (/[？?吗呢]|如果|要是|假如|能否|是否|可不可以|能不能|不|没|未|别|无需|可以|还能|试试/.test(clause)) continue;
+    const phrase = clause.trim().replace(/^(?:先|再|然后|接着|最后)/, '');
+    const afterObject = /^(?:把|将)(.{1,10}?)(放下|放入|放进去|拿起|拿走|取出|打开|合上|关上|拉开|推回|抬起)$/u.exec(phrase);
+    const beforeObject = /^(放下|放入|拿起|拿走|取出|打开|合上|关上|拉开|推回|抬起)(.{1,10})$/u.exec(phrase);
+    const action = afterObject?.[2] ?? beforeObject?.[1];
+    const subject = afterObject?.[1] ?? beforeObject?.[2];
+    if (action && subject) {
+      return { kind: 'transition', explicit: true, subject, action, detail: null, location: null,
+        beforeStates: [], afterStates: [], quote };
+    }
+  }
   const kind: LineNeedKind = discourse ? 'discourse' : 'display';
   return { kind, explicit: false, subject: null, detail: null, action: null, location: null, beforeStates: [], afterStates: [], quote };
 }
@@ -121,9 +138,10 @@ export interface ActualClipVerification {
 }
 
 const norm = (value: string | null | undefined): string => (value ?? '').trim().toLowerCase();
+const negated = (text: string): boolean => /未|没有|没能|没被|没|并非|不曾|尚未|无法|不能|不可|不|无/.test(text);
 const overlapText = (left: string, right: string): boolean => {
   const a = norm(left), b = norm(right);
-  return Boolean(a && b && (a.includes(b) || b.includes(a)));
+  return Boolean(a && b && negated(a) === negated(b) && (a.includes(b) || b.includes(a)));
 };
 function overlapList(left: string[], right: string[]): boolean {
   return left.some(item => right.some(other => overlapText(item, other)));
@@ -163,15 +181,16 @@ function stateRelation(need: LineNeed, fact: VideoActionFact): 'match' | 'confli
   for (const check of checks) {
     if (!check.wanted.length) continue;
     if (!check.same.length && !check.opposite.length) { unknown = true; continue; }
-    if (overlapList(check.wanted, check.same)) continue;
-    if (overlapList(check.wanted, check.opposite) && !check.same.length) return 'conflict';
-    if (overlapList(check.wanted, check.opposite)) return 'conflict';
-    unknown = true;
+    for (const wanted of check.wanted) {
+      if (check.same.some(state => overlapText(wanted, state))) continue;
+      if (check.opposite.some(state => overlapText(wanted, state))) return 'conflict';
+      unknown = true;
+    }
   }
   return unknown ? 'unknown' : 'match';
 }
 function actionRelation(need: LineNeed, fact: VideoActionFact): 'match' | 'conflict' | 'missing' {
-  if (!need.action) return fact.action || fact.kind === 'transition' || fact.kind === 'continuous' ? 'match' : 'match';
+  if (!need.action) return 'match';
   if (!fact.action) return 'missing';
   return overlapText(need.action, fact.action) ? 'match' : 'conflict';
 }
@@ -204,13 +223,8 @@ export function judgeEvidence(need: LineNeed, facts: VideoActionFact | readonly 
   const eligible: EvidenceJudgment[] = [];
   for (const fact of list) {
     const withWindow = (matched: string): EvidenceJudgment => {
-      if (window) {
-        const built = policyWindows(fact, need, [fact], window);
-        if (!built || !built.requiredEvidenceUs.every(req => req.inUs >= window.inUs && req.outUs <= window.outUs
-          && req.inUs >= built.allowedWindowsUs[0]?.inUs! && req.outUs <= built.allowedWindowsUs[0]?.outUs!)
-          || !built.allowedWindowsUs.length) {
-          return reason('rejected', 'window_insufficient', '动作/状态证据不在当前有效片段内', [matched]);
-        }
+      if (!policyWindows(fact, need, [fact], window ?? factInterval(fact))) {
+        return reason('rejected', 'window_insufficient', '有效片段内无法完整展示动作或状态证据', [matched]);
       }
       return reason('eligible', 'eligible', null, [matched]);
     };
@@ -222,9 +236,13 @@ export function judgeEvidence(need: LineNeed, facts: VideoActionFact | readonly 
       firstRejected ??= reason('rejected', 'location_conflict', `动作/状态位置与要求相反（画面位置：${fact.location}）`);
       continue;
     }
-    const reasons = fact.uncertainReasons;
-    if (reasons.length) {
-      firstUncertain ??= reason('uncertain', 'uncertain_evidence', `证据不确定：${reasons.join('、')}`);
+    if (need.location && !fact.location) {
+      firstUncertain ??= reason('uncertain', 'missing_evidence', '画面缺少本句要求的位置证据');
+      continue;
+    }
+    if (!factTimeUsable(fact)) {
+      firstUncertain ??= reason('uncertain', 'uncertain_evidence',
+        `证据不确定：${fact.uncertainReasons.join('、') || '观察区间或证据时间点无效'}`);
       continue;
     }
     if (need.kind === 'transition') {
@@ -263,6 +281,10 @@ export function judgeEvidence(need: LineNeed, facts: VideoActionFact | readonly 
       continue;
     }
     if (need.kind === 'state') {
+      if (need.action && !need.afterStates.length && actionRelation(need, fact) !== 'match') {
+        firstUncertain ??= reason('uncertain', 'missing_evidence', '无法确认画面达到本句所需的状态');
+        continue;
+      }
       if (fact.kind === 'transition') {
         if (fact.doneUs === null || fact.startUs === null || !fact.evidenceTimesUs.length) {
           firstUncertain ??= reason('uncertain', 'missing_evidence', '转换缺少完成证据，不能承担稳定状态');
@@ -311,6 +333,10 @@ export function judgeEvidence(need: LineNeed, facts: VideoActionFact | readonly 
     // continuous 持续展示
     if (fact.kind === 'continuous' || fact.kind === 'state') {
       const action = actionRelation(need, fact);
+      if (need.action && (fact.kind !== 'continuous' || action === 'missing')) {
+        firstUncertain ??= reason('uncertain', 'missing_evidence', '静止状态或缺少动作名称不能证明持续动作');
+        continue;
+      }
       if (action === 'conflict') {
         firstRejected ??= reason('rejected', 'direction_conflict', `持续动作与要求相反（画面是「${fact.action}」）`);
         continue;
@@ -365,7 +391,7 @@ function policyWindows(matched: VideoActionFact, need: LineNeed, allFacts: reado
     safe = { inUs: matched.observedFromUs, outUs: matched.endUs };
     required = {
       inUs: minUs([matched.startUs, done, ...evidence], matched.observedFromUs),
-      outUs: maxUs([done, ...evidence], done),
+      outUs: Math.max(done + ACTION_DONE_MARGIN_US, ...evidence),
     };
   } else if (need.kind === 'state' && matched.kind === 'transition') {
     const done = matched.doneUs!;
@@ -374,15 +400,21 @@ function policyWindows(matched: VideoActionFact, need: LineNeed, allFacts: reado
     required = { inUs: done, outUs: maxUs([done, ...after], done) };
   } else {
     // state / continuous 自身稳定窗
-    const support = evidence.filter(time => time >= matched.observedFromUs && time <= matched.endUs);
+    if (!evidence.length || evidence.some(time => time < matched.observedFromUs || time > matched.endUs)) return null;
     safe = { inUs: matched.observedFromUs, outUs: matched.endUs };
     required = {
-      inUs: minUs([...support], safe.inUs),
-      outUs: maxUs([...support], safe.inUs),
+      inUs: Math.min(...evidence),
+      outUs: Math.max(...evidence),
     };
   }
   const allowed = intersectWindow(safe, usable);
   if (!allowed || required.inUs < allowed.inUs || required.outUs > allowed.outUs) return null;
+  // 连续观察的两端可落在帧间，按输出帧向内取整。动作开始和完成点不允许这样截短。
+  if (need.kind !== 'transition' && required.outUs > required.inUs) {
+    if (required.inUs === safe.inUs) required.inUs = Math.ceil(required.inUs / FRAME_US) * FRAME_US;
+    if (required.outUs === safe.outUs) required.outUs = Math.floor(required.outUs / FRAME_US) * FRAME_US;
+    if (required.outUs <= required.inUs) return null;
+  }
   const forbidden: EvidenceWindow[] = [];
   for (const fact of allFacts) {
     if (fact.id === matched.id) continue;
@@ -392,6 +424,18 @@ function policyWindows(matched: VideoActionFact, need: LineNeed, allFacts: reado
     if (!conflict) continue;
     const window = intersectWindow(factInterval(fact), usable);
     if (window) forbidden.push(window);
+  }
+  // 禁入区可能把整窗截成几段。只有包含必要证据的那一段能用作主镜。
+  if (need.kind === 'transition' || need.kind === 'continuous') {
+    let start = allowed.inUs, end = allowed.outUs;
+    for (const blocked of forbidden) {
+      if (blocked.outUs <= required.inUs) start = Math.max(start, blocked.outUs);
+      else if (blocked.inUs >= required.outUs) end = Math.min(end, blocked.inUs);
+      else return null;
+    }
+    start = Math.ceil(start / FRAME_US) * FRAME_US;
+    end = Math.floor(end / FRAME_US) * FRAME_US;
+    if (end - start < FORMULA_LINE_ACTION_MIN_US || start > required.inUs || end < required.outUs) return null;
   }
   return {
     version: 'take-policy/1', candidateId: '', bindingId: '', factIds: [matched.id], needKind: need.kind,
@@ -468,22 +512,14 @@ export function verifyActualClip(policy: TakePolicy, actualRangeUs: EvidenceWind
         rangeUs: forbidden });
     }
   }
-  if (role === 'primary' && !violations.some(item => item.code === 'outside_allowed_window')) {
+  // 越窗与动作未演完分别报告，便于准确提示缺镜原因。
+  if (role === 'primary') {
+    if ((policy.needKind === 'transition' || policy.needKind === 'continuous')
+      && policy.requiredEvidenceUs.length && actual.outUs - actual.inUs < FORMULA_LINE_ACTION_MIN_US) {
+      violations.push({ code: 'missing_required_evidence', message: '实际取段不足一秒，无法看清动作', rangeUs: actual });
+    }
     for (const required of policy.requiredEvidenceUs) {
       if (actual.inUs > required.inUs || actual.outUs < required.outUs) {
-        violations.push({ code: 'missing_required_evidence',
-          message: `主镜没有覆盖本句所需的动作/状态证据（需 ${(required.inUs / 1e6).toFixed(2)}–${(required.outUs / 1e6).toFixed(2)}s）`,
-          rangeUs: required });
-      }
-    }
-  }
-  // 主镜即使被 allowed 裁掉，也仍要明确报出未覆盖证据（上面只在 insideOne 时查，这里补漏，
-  // 避免一个越窗错误掩盖“动作没演完”的独立原因）。
-  if (role === 'primary') {
-    for (const required of policy.requiredEvidenceUs) {
-      if ((actual.inUs > required.inUs || actual.outUs < required.outUs)
-        && !violations.some(item => item.code === 'missing_required_evidence' && item.rangeUs?.inUs === required.inUs
-          && item.rangeUs?.outUs === required.outUs)) {
         violations.push({ code: 'missing_required_evidence',
           message: `主镜没有覆盖本句所需的动作/状态证据（需 ${(required.inUs / 1e6).toFixed(2)}–${(required.outUs / 1e6).toFixed(2)}s）`,
           rangeUs: required });

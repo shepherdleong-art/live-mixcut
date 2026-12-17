@@ -7,7 +7,7 @@
 import {
   type NarrationTake, type SchedulingFile, type SchedulingInput, type SchedulingJudgment,
   type SchedulingSlotMaterial, type SchedulingSubstitution, type VoicePlan, type VoicePlanItem, type VoicePlanLine,
-  SCHEDULING_VERSION,
+  SCHEDULING_VERSION, matchedSchedulingCandidate, hasMatchingPolicy,
 } from './types.ts';
 import { isVoiceOver, normalizeSpeechText, rotationIndex, slotKind } from './text.ts';
 
@@ -44,7 +44,8 @@ function hasSpeech(file: SchedulingFile | null): boolean {
 function buildSlots(input: SchedulingInput): SlotState[] {
   const { script } = input;
   return script.codes.map((code, index) => {
-    const direct = input.materials.find(material => material.logicalCode === code) ?? null;
+    const direct = input.materials.find(material => material.slotIndex === index && material.logicalCode === code)
+      ?? input.materials.find(material => material.slotIndex === undefined && material.logicalCode === code) ?? null;
     // 新自动编号没有旧前缀语义；有材料事实时只认材料里的类型。
     const isVo = direct?.isVo ?? isVoiceOver(code);
     let material = direct;
@@ -52,6 +53,8 @@ function buildSlots(input: SchedulingInput): SlotState[] {
     let file: SchedulingFile | null = null;
     if (direct?.files.length) {
       file = direct.files[rotationIndex(script.scriptNumber, script.copyIndex - 1, direct.files.length)];
+      const take = input.lineTakes?.find(line => line.lineIndex === index);
+      if (take?.candidateId) file = matchedSchedulingCandidate(take, file) ?? file;
     } else {
       // 有替换表就按表；表里的编号没有文件时仍算缺号。
       const target = input.replacements?.[code];
@@ -170,6 +173,8 @@ function lineCandidateFiles(input: SchedulingInput, lineIndexes: readonly number
     if (!take) continue;
     seen = true;
     for (const file of take.candidates) {
+      if (file.speech || (file.policy && !hasMatchingPolicy(file))
+        || (take.manual && take.candidateId && file.candidateId !== take.candidateId)) continue;
       const key = file.candidateId ?? file.assetId;
       if (added.has(key)) continue;
       added.add(key);

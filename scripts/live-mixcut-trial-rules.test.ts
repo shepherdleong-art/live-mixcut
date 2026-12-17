@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   FORMULA_TRIAL_RULES_LABEL, FORMULA_TRIAL_VERSIONS, MATERIAL_ACTION_EVIDENCE_LABEL, NARRATION_FALLBACK_LABEL,
-  generationRequestKey, parseGenerationTrialVersions, parseMaterialActionEvidence, showsNarrationFallbackAction,
+  generationRequestKey, generationTrialVersions, parseGenerationTrialVersions, parseMaterialActionEvidence, showsNarrationFallbackAction,
 } from '../lib/live-mixcut/formula/trial-rules.ts';
 import { EDITORIAL_RULES_VERSION } from '../lib/live-mixcut/editorial/action-state-policy.ts';
 import { CUT_FIT_VERSION } from '../lib/live-mixcut/scheduling/types.ts';
@@ -48,13 +48,22 @@ for (const bad of ['true', 1, {}, []]) {
 }
 
 // 3) 开关只影响新请求：打开的请求 key 与旧 key 不同（不会撞旧冻结请求），关闭时完全沿用旧 key。
-assert.equal(generationRequestKey('generate:s1:3', false), 'generate:s1:3');
-const trialKey = generationRequestKey('generate:s1:3', true);
-assert.notEqual(trialKey, 'generate:s1:3');
-assert.match(trialKey, /trial-rule/);
+const allTrials = { editorial: true, cutFit: true, unified: true, mode: 'narration' as const, external: false };
+assert.deepEqual(generationTrialVersions(allTrials), FORMULA_TRIAL_VERSIONS);
+for (const change of [{ mode: 'mixed' as const }, { mode: 'original' as const }, { external: true }, { unified: false }]) {
+  assert.deepEqual(generationTrialVersions({ ...allTrials, ...change }), {
+    editorialRulesVersion: EDITORIAL_RULES_VERSION, cutFitVersion: CUT_FIT_VERSION,
+  });
+}
+const keys = Array.from({ length: 8 }, (_, mask) => generationRequestKey('generate:s1:3',
+  generationTrialVersions({ ...allTrials, editorial: !!(mask & 1), cutFit: !!(mask & 2), unified: !!(mask & 4) })));
+assert.equal(keys[0], 'generate:s1:3');
+assert.equal(keys[7], 'generate:s1:3:trial-rule');
+assert.equal(new Set(keys).size, 8);
 
 // 4) 回退入口：只在统一配音「生成配音」阶段 needs_attention 时出现，不自动回退；成功/其它阶段不出现。
-assert.equal(showsNarrationFallbackAction({ phase: '生成配音', status: 'needs_attention' }), true);
+assert.equal(showsNarrationFallbackAction({ phase: '生成配音', status: 'needs_attention', canFallbackNarration: true }), true);
+assert.equal(showsNarrationFallbackAction({ phase: '生成配音', status: 'needs_attention' }), false);
 assert.equal(showsNarrationFallbackAction({ phase: '生成配音', status: 'ready' }), false);
 assert.equal(showsNarrationFallbackAction({ phase: '生成配音', status: 'running' }), false);
 assert.equal(showsNarrationFallbackAction({ phase: '排时间', status: 'needs_attention' }), false);
@@ -74,7 +83,10 @@ assert.match(materialRoute, /actionEvidence: true/);
 const settings = read('components/live-mixcut/formula/FormulaGenerationSettings.tsx');
 assert.match(settings, /FORMULA_TRIAL_RULES_LABEL/);
 assert.match(settings, /data-testid="trial-new-rules-toggle"/);
-assert.match(settings, /\.\.\.\(trialNewRules \? FORMULA_TRIAL_VERSIONS : \{\}\)/);
+assert.match(settings, /data-testid="trial-cut-fit-toggle"/);
+assert.match(settings, /data-testid="trial-unified-narration-toggle"/);
+assert.match(settings, /generationTrialVersions\(/);
+assert.match(settings, /\.\.\.versions/);
 assert.match(settings, /generationRequestKey\(/);
 // 开关不写进已保存设置：persistSettings / PUT body 不含试验版本字段。
 const putBody = settings.slice(settings.indexOf('async function persistSettings'), settings.indexOf('async function save()'));

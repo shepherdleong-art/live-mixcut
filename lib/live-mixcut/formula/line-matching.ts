@@ -29,7 +29,7 @@ import { formulaLineMissingText } from './shot-gaps.ts';
 import { effectiveFormulaPlatform, formulaScriptPlatformReady } from './settings.ts';
 import { VIDEO_ACTION_EVIDENCE_VERSION, type VideoActionEvidence, type VideoActionFact } from '../../media-core/action-evidence.ts';
 import {
-  EDITORIAL_RULES_VERSION, isEditorialRulesVersion, readLineNeed, inferLineNeed, judgeEvidence, buildTakePolicy,
+  ACTION_DONE_MARGIN_US, FORMULA_LINE_ACTION_MIN_US, EDITORIAL_RULES_VERSION, readLineNeed, inferLineNeed, judgeEvidence, buildTakePolicy,
   type LineNeed, type TakePolicy, type EditorialRulesVersion,
 } from '../editorial/action-state-policy.ts';
 
@@ -42,9 +42,7 @@ const MAX_MATCH_ATTEMPTS = 2;
 /** 低于这个分数表示模型认为这段画面表达不了本句，不能越过合格线。 */
 export const FORMULA_LINE_MIN_SCORE = 3;
 /** 动作句要留出约一秒能看清楚的画面。 */
-export const FORMULA_LINE_ACTION_MIN_US = 1_000_000;
-/** 动作做完后再留半秒，观众才看得见「靠上去」那一下。 */
-const ACTION_DONE_MARGIN_US = 500_000;
+export { FORMULA_LINE_ACTION_MIN_US };
 /** 每句最多看这么多候选，避免一次返回过长。 */
 const MAX_CANDIDATES_PER_LINE = 8;
 

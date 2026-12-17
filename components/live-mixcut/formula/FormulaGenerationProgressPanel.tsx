@@ -58,8 +58,8 @@ export default function FormulaGenerationProgressPanel({ progress, controlState,
           {item.retryMatching && onRetryMatching && <button type="button" className="btn-secondary text-xs"
             disabled={busy || controlState !== 'running'} data-testid={`retry-matching-${item.planId}`}
             onClick={() => onRetryMatching(item.planId)}>重试匹配</button>}
-          {showsNarrationFallbackAction(item) && onFallbackNarration && <button type="button" className="btn-secondary text-xs"
-            disabled={busy} data-testid={`fallback-narration-${item.planId}`}
+          {controlState !== 'stopped' && showsNarrationFallbackAction(item) && onFallbackNarration && <button type="button" className="btn-secondary text-xs"
+            disabled={busy || controlState !== 'running'} data-testid={`fallback-narration-${item.planId}`}
             title="只把这一条成片从统一配音显式回退为逐行配音；不会自动回退，也不改其他成片"
             onClick={() => onFallbackNarration(item.planId)}>{NARRATION_FALLBACK_LABEL}</button>}
           {item.phase === '核对原声' && onManualSpeech

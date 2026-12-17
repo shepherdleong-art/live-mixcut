@@ -25,6 +25,8 @@ import type {
 import type { FormulaSelection } from '../lib/live-mixcut/formula/selection.ts';
 import type { FormulaShotGap } from '../lib/live-mixcut/formula/shot-gaps.ts';
 import type { BatchReviewIssue } from '../lib/live-mixcut/review-context.ts';
+import { buildMatchDraft, resolveMatchAdoption } from '../components/live-mixcut/review/review-ui-state.ts';
+import type { BatchOutputClipEditView } from '../lib/live-mixcut/output-arrangement.ts';
 
 // ---------------------------------------------------------------------------
 // 合成夹具
@@ -308,10 +310,40 @@ function baseInput(over: Partial<ReviewGuidanceInput> = {}): ReviewGuidanceInput
   const rawShort = mutateLine(input => {
     const inputLine = input.match!.document.lines[0]!;
     const cand = inputLine.candidates[0]!;
+    cand.takeOutUs = 1_000_000;
     cand.policy = policyOf(cand.candidateId!, { allowedWindowsUs: [{ inUs: 0, outUs: 4_000_000 }],
       requiredEvidenceUs: [{ inUs: 0, outUs: 400_000 }] });
   });
   assert.equal(rawShort.applyable, true, 'raw suggested take 不是唯一可用窗：安全窗可裁出等长且覆盖证据的帧对齐段');
+  assert.deepEqual([rawShort.takeInUs, rawShort.takeOutUs], [0, 1_600_000]);
+  const unified = baseInput();
+  unified.schedule!.timeline.sounds = [schedSound({ id: 'unified', unifiedNarrationVersion: 'single-take/1',
+    lineIndexes: [0, 1], timelineEndUs: 3_200_000, sourceOutUs: 3_200_000, lineWindows: [
+      { lineIndex: 0, timelineStartUs: 0, timelineEndUs: 1_600_000 },
+      { lineIndex: 1, timelineStartUs: 1_600_000, timelineEndUs: 3_200_000 },
+    ] })];
+  const alternative = candidateOf({ candidateId: 'different', assetId: 'a-other', code: 'M3', score: 8,
+    takeInUs: 0, takeOutUs: 4_000_000, policy: policyOf('different', {
+      requiredEvidenceUs: [{ inUs: 2_000_000, outUs: 3_000_000 }], forbiddenUs: [{ inUs: 0, outUs: 1_500_000 }],
+    }) });
+  unified.match!.document.lines[0]!.candidates.push(alternative);
+  const guidance = buildReviewGuidance(unified);
+  assert.deepEqual(guidance.lines.map(line => line.baseline.sounds.map(s => [s.timelineStartUs, s.timelineEndUs])),
+    [[[0, 1_600_000]], [[1_600_000, 3_200_000]]]);
+  const candidate = guidance.lines[0]!.candidates.find(c => c.candidateId === 'different')!;
+  assert.deepEqual([candidate.takeInUs, candidate.takeOutUs], [1_520_000, 3_120_000]);
+  const view = { planId: guidance.planId, outputVersionId: guidance.outputVersionId, editRevision: guidance.editRevision,
+    guidance } as BatchOutputClipEditView;
+  const draft = buildMatchDraft(view, { lineIndex: 0, candidate, savedPlayheadSec: 0, savedSelection: null, returnTab: 'picture' });
+  assert.ok(draft.ok);
+  assert.equal(resolveMatchAdoption(draft.draft, view).ok, true, '后端求出的等长取段可直接试听并采用');
+  const overlap = mutateLine(input => {
+    input.match!.document.lines[0]!.candidates[0] = candidateOf({ assetId: 'a-take', code: 'M2', score: 9,
+      candidateId: 'already-used', takeInUs: 2_400_000, takeOutUs: 4_000_000,
+      policy: policyOf('already-used', { allowedWindowsUs: [{ inUs: 2_400_000, outUs: 4_000_000 }],
+        requiredEvidenceUs: [{ inUs: 2_400_000, outUs: 3_200_000 }] }) });
+  });
+  assert.equal(overlap.applyable, false, '不能把后一句已使用的画面重复用于前一句');
   // 候选安全窗本身短于目标片段时长 → 不能等长替换。
   const short = mutateLine(input => {
     const cand = input.match!.document.lines[0]!.candidates[0]!;
@@ -741,7 +773,7 @@ try {
   const voice = path.join(root, 'voice.wav');
   await runFfmpeg(['-f', 'lavfi', '-i', 'sine=frequency=440:duration=1', '-ar', '48000', '-ac', '1', '-c:a', 'pcm_s16le', '-y', voice]);
   const assetIds: string[] = [];
-  for (const [index, color] of (['red', 'blue'] as const).entries()) {
+  for (const [index, color] of (['red', 'blue', 'green'] as const).entries()) {
     const file = path.join(root, `material-${index}.mp4`);
     await runFfmpeg(['-f', 'lavfi', '-i', `color=${color}:s=64x64:r=25:d=4`, '-c:v', 'libx264',
       '-pix_fmt', 'yuv420p', '-y', file]);
@@ -753,7 +785,7 @@ try {
     [12, '抖音', 2, 6, 'G1 G2', '床头还能放绘本\n明天再拿下来'],
   ]);
   const batchId = createBatchProduction(db, 'p', '配镜只读指导集成', undefined, { planningMode: 'formula' });
-  for (const [index, sourcePath] of ['G1_近景_材质.mp4', 'G2_中景_使用.mp4'].entries()) {
+  for (const [index, sourcePath] of ['G1_近景_材质.mp4', 'G2_中景_使用.mp4', 'G3_近景_备选.mp4'].entries()) {
     registerFormulaAssetBinding(db, 'p', batchId, { assetId: assetIds[index]!, sourcePath });
   }
   await seedFormulaMaterialAnalysis({ db }, 'p', batchId);
@@ -786,7 +818,8 @@ try {
         return { lineIndex: line.lineIndex,
           need: { kind: 'display', explicit: false, subject: null, detail: null, action: null, location: null,
             beforeStates: [], afterStates: [] },
-          candidates: [{ candidateId: pick.candidateId, score: 9, matchedFactIds: [] }] };
+          candidates: [{ candidateId: pick.candidateId, score: 9, matchedFactIds: [] },
+            { candidateId: byCode.get('G3')!.candidateId, score: 5, matchedFactIds: [] }] };
       }) };
     },
   });
@@ -895,6 +928,19 @@ try {
   assert.deepEqual(staleView.guidance!.poolAssetIds, staleView.poolAssets.map(asset => asset.assetId), '不可用时仍保留全部素材');
   assert.equal(staleView.guidance!.revisionKey.matchRevision, null, '未绑定不暴露新 retry 的 revision');
   assert.equal(staleView.guidance!.revisionKey.matchFingerprint, null);
+  const { applyFormulaManualClipEdit } = await import('../lib/live-mixcut/formula/manual-clip-edit.ts');
+  const oldCandidate = editedLine.candidates[0]!;
+  const oldEdit = {
+    type: 'replace' as const, clipId: firstClip.clipId, assetId: oldCandidate.assetId,
+    requestKey: 'review-guidance:stale', expectedEditRevision: afterEdit.editRevision,
+    expectedOutputVersionId: afterEdit.outputVersionId!,
+    media: { contentFingerprint: oldCandidate.contentFingerprint, inUs: oldCandidate.takeInUs!, outUs: oldCandidate.takeOutUs!,
+      fromPool: true, sound: 'mute' as const, segments: [], protected: null, confirmed: true,
+      recommendation: { lineIndex: editedLine.lineIndex, candidateId: oldCandidate.candidateId!,
+        matchRevision: stored.revision, matchFingerprint: stored.inputFingerprint } },
+  };
+  await assert.rejects(applyFormulaManualClipEdit(db, 'p', batchId, planId, oldEdit), /配镜推荐已变化/);
+  assert.equal(getBatchOutputArrangementView(db, 'p', batchId, planId).editRevision, afterEdit.editRevision);
   assert.ok(staleView.guidance!.markers.some(marker => marker.kind === 'self_check') || staleView.shotGaps.length === 0);
   // 重试任务完成后当前版本升级，新版本 guidance 重新可用并绑定新 revision。
   await drain('review-guidance-retry');
@@ -919,6 +965,19 @@ try {
   }
   const restored = getBatchOutputArrangementView(db, 'p', batchId, planId);
   assert.equal(restored.guidance?.status, 'available', '素材资料恢复后 guidance 重新可用');
+  const swapLine = restored.guidance!.lines[0]!;
+  const swap = swapLine.candidates.find(item => item.assetId === assetIds[2])!;
+  assert.equal(swap.applyable, true);
+  const saveSwap = { ...oldEdit, clipId: swapLine.target.clipId!, assetId: swap.assetId, requestKey: 'review-guidance:fresh',
+    expectedEditRevision: restored.editRevision, expectedOutputVersionId: restored.outputVersionId!,
+    media: { ...oldEdit.media, inUs: swap.takeInUs!, outUs: swap.takeOutUs!, contentFingerprint: swap.contentFingerprint,
+      recommendation: { lineIndex: 0, candidateId: swap.candidateId!, matchRevision: freshStored.revision,
+        matchFingerprint: freshStored.inputFingerprint } } };
+  await applyFormulaManualClipEdit(db, 'p', batchId, planId, saveSwap);
+  const replaced = getBatchOutputArrangementView(db, 'p', batchId, planId);
+  assert.equal(replaced.clips[0]!.assetId, assetIds[2]);
+  assert.deepEqual(replaced.clips.slice(1), restored.clips.slice(1));
+  assert.deepEqual(replaced.audioPlan, restored.audioPlan);
   console.log('隔离数据库集成：GET guidance/只读/编辑推进 revisionKey/retry 历史版本 unavailable 全部通过');
 } finally {
   globalThis.fetch = originalFetch;

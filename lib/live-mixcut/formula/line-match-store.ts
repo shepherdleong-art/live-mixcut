@@ -33,6 +33,11 @@ export function validateFormulaLineMatchDocument(value: unknown): FormulaLineMat
     throw new Error('逐句配镜结果损坏：新规则文档缺少版本化需求/候选清单/策略依据');
   }
   for (const raw of body.lines as Array<Record<string, unknown>>) {
+    // 模型漏答时没有独立需求。只允许完全空的失败句位回读，供按条重试。
+    if (body.status === 'incomplete' && raw?.status === 'match_failed' && raw.assetId === null
+      && raw.code === null && raw.policy === null && raw.candidateId === null && raw.bindingId === null
+      && raw.takeInUs === null && raw.takeOutUs === null && Array.isArray(raw.candidates) && !raw.candidates.length
+      && raw.need && typeof raw.need === 'object' && !Array.isArray(raw.need)) continue;
     const need = raw?.need as Record<string, unknown> | undefined;
     if (!need || typeof need.kind !== 'string' || typeof need.explicit !== 'boolean'
       || !Array.isArray(raw?.candidates)) throw new Error('逐句配镜结果损坏：缺少整句独立需求或候选核验列表');

@@ -44,6 +44,9 @@ try {
   const { saveFormulaSettings } = await import('../lib/live-mixcut/formula/settings-store.ts');
   const { defaultFormulaProductionSettings } = await import('../lib/live-mixcut/formula/production-settings.ts');
   const { createFormulaGenerationRequest } = await import('../lib/live-mixcut/formula/generation.ts');
+  const { readFormulaGenerationProgress } = await import('../lib/live-mixcut/formula/progress.ts');
+  const { showsNarrationFallbackAction } = await import('../lib/live-mixcut/formula/trial-rules.ts');
+  const progressItem = (batchId: string) => readFormulaGenerationProgress(db, 'p', batchId, [])!.items[0]!;
   const { createFormulaStageExecutor } = await import('../lib/live-mixcut/formula/stage-executor.ts');
   const { createBatchRenderExecutor } = await import('../lib/live-mixcut/batch-render-executor.ts');
   const { runPendingOnce } = await import('../lib/live-mixcut/runner.ts');
@@ -209,6 +212,11 @@ try {
     assert.equal(sound.narrationId, 'unified');
     assert.equal(sound.unifiedNarrationVersion, 'single-take/1');
     assert.deepEqual(sound.lineIndexes, [0, 1, 2]);
+    assert.deepEqual(sound.lineWindows, [
+      { lineIndex: 0, timelineStartUs: 0, timelineEndUs: 1_850_000 },
+      { lineIndex: 1, timelineStartUs: 1_850_000, timelineEndUs: 3_600_000 },
+      { lineIndex: 2, timelineStartUs: 3_600_000, timelineEndUs: 5_000_000 },
+    ], '审片使用原始行窗口，不用画面帧边界反推声音时间');
     assert.equal(sound.timelineStartUs, 0);
     assert.equal(sound.timelineEndUs, 5_000_000);
     assert.equal(sound.timelineEndFrame, 125);
@@ -231,6 +239,8 @@ try {
     assert.equal(clipsByCode.get('G2')!.timelineStartFrame, 47);
     assert.equal(clipsByCode.get('G2')!.timelineEndFrame, 90, '第二镜预算 = 第二行真实窗口 3.6s→90 帧，不重复加停顿');
     assert.equal(clipsByCode.get('G3')!.timelineStartFrame, 90);
+    assert.deepEqual(['G1', 'G2', 'G3'].map(code => clipsByCode.get(code)!.lineIndexes), [[0], [1], [2]],
+      '两句文字相同且分界不在整帧时，画面仍按各自行窗口归属，不能套用整段声音的全部行号');
     assert.equal(schedule.audioLoudness?.length, 1, '自动调平只测整段实际人声一次');
     assert.equal(schedule.audioLoudness![0].soundId, 'narration:unified');
     assert.equal(schedule.audioLoudness![0].status, 'measured');
@@ -378,6 +388,7 @@ try {
     assert.ok(failedTask.errorMessage.includes('整稿配音未可靠对齐'), failedTask.errorMessage);
     assert.ok(failedTask.errorMessage.includes('重试对齐'), failedTask.errorMessage);
     assert.equal(scheduleRow(fallbackBatch.planId), undefined);
+    assert.equal(showsNarrationFallbackAction(progressItem(fallbackBatch.batchId)), true);
     alignmentMode = 'good';
     const fallback = fallbackFormulaVoiceNarrationPerLine(db, 'p', fallbackBatch.batchId, fallbackBatch.planId,
       { reason: '整稿数字对齐失败，显式回退逐行配音' });
@@ -387,6 +398,14 @@ try {
     assert.equal(fallback.fallback.reason, '整稿数字对齐失败，显式回退逐行配音');
     assert.equal(fallback.fallback.failedStageId, failedStage.id);
     assert.notEqual(fallback.narrationStageId, failedStage.id, '创建同片新 narration stage');
+    const queued = progressItem(fallbackBatch.batchId);
+    assert.equal(queued.phase, '生成配音', '回退复用的定声音结果不能卡住进度');
+    assert.equal(queued.status, 'pending');
+    assert.equal(queued.retryTaskId, null);
+    assert.equal(showsNarrationFallbackAction(queued), false);
+    const { formulaTaskPermission } = await import('../lib/live-mixcut/formula/execution-gate.ts');
+    assert.equal(formulaTaskPermission(db, { batchId: fallbackBatch.batchId, workType: 'formula_stage',
+      targetId: failedStage.id }), 'superseded');
     const synthBeforeFallbackRun = syntheses;
     await runAll('fallback-per-line');
     const perLineResult = readFormulaVoiceNarrationResultOfStage(db, fallback.narrationStageId)!;

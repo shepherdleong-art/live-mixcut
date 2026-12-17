@@ -46,7 +46,7 @@ function file(assetId: string, options: {
     ...(options.matchRange === undefined ? {} : { matchRange: options.matchRange
       ? { inUs: Math.round(options.matchRange[0] * US), outUs: Math.round(options.matchRange[1] * US) } : null }),
     ...(options.policy ? { policy: options.policy, candidateId: options.candidateId ?? `cand-${assetId}`,
-      bindingId: `bind-${assetId}` } : {}),
+      bindingId: options.policy.bindingId } : {}),
   };
 }
 
@@ -163,6 +163,21 @@ function plan(lines: Record<number, NarrationTake>, takes: SchedulingLineTake[],
   const bare = file('B1', { action: { start: 2, done: 4, end: 6 } });
   const bareLine = take(0, text, [bare], { takeRange: [0.5, 7], needAction: '放' });
   assert.equal(plan({ 0: narration(0, text, 3.2) }, [bareLine], [shot(0, bare, [0])], { requirePolicy: true }).cuts.length, 0);
+}
+
+// 旧定声音文件即使挂上同号的策略，也不能抢走本句真实候选的身份。
+{
+  const text = '看皮面';
+  const proof = policy('cand-show', [], [[0, 5]]);
+  const good = file('A', { in: 0, out: 5, candidateId: proof.candidateId, policy: proof });
+  const wrong = { ...good, assetId: 'B', contentFingerprint: 'fp-B' };
+  const line = take(0, text, [good], { policy: proof, candidateId: proof.candidateId });
+  const result = plan({ 0: narration(0, text, 2) }, [line], [shot(0, wrong, [0])], { requirePolicy: true });
+  assert.deepEqual(result.cuts.map(cut => cut.file.assetId), ['A'], '只能使用本句实际核验过的候选文件');
+  const stale = { ...good, bindingId: 'wrong-binding' };
+  const invalid = plan({ 0: narration(0, text, 2) }, [{ ...line, candidates: [stale] }], [shot(0, stale, [0])],
+    { requirePolicy: true });
+  assert.equal(invalid.cuts.length, 0);
 }
 
 // ④ 连续三句共用同一原片：后句从前句出点接入，首尾相接不重叠，标明共用来源。

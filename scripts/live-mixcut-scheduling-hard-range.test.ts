@@ -274,6 +274,52 @@ function assertWithin(timeline: ReturnType<typeof arrangeFormulaTime>, hard: Map
     return timeline;
   };
 
+  // 人工指定占用同一原片的前 40 帧。无论它在自动句之前或之后，自动句只能接用后面的画面。
+  for (const manualIndex of [0, 1]) {
+    const texts = ['看看皮面', '看这纹理'];
+    const source = proofFile('P1', 'cand-look', { allowed: [[0, 4 * US]], required: [] });
+    const materials = [material('P1', [source])];
+    const scriptPlan = plan(texts.map((_, slotIndex) => ({ kind: 'shot', logicalCode: 'P1', slotIndex, file: source,
+      lineIndexes: [slotIndex], dropped: false, substitution: null })), texts);
+    const takes = texts.map((text, lineIndex) => ({
+      lineIndex, text, manual: lineIndex === manualIndex, missing: null, takeInUs: 0, takeOutUs: 4 * US,
+      candidateId: source.candidateId, bindingId: source.bindingId, policy: source.policy, candidates: [source],
+    }));
+    const voices = texts.map((text, lineIndex) => ({ text, lineIndex, durationUs: 1_600_000,
+      words: [{ text, startUs: 0, endUs: 1_500_000 }] }));
+    for (const cutFitVersion of [CUT_FIT_VERSION, undefined]) {
+      const timeline = arrangeFormulaTime({ plan: scriptPlan, materials, narrations: voices, lineTakes: takes,
+        scriptNumber: '1', copyIndex: 1, judgment: null, editorialRulesVersion: EDITORIAL_RULES_VERSION, cutFitVersion });
+      assert.deepEqual(timeline.lineGaps, []);
+      const locked = timeline.clips[manualIndex], automatic = timeline.clips[1 - manualIndex];
+      assert.deepEqual([locked.sourceInUs, locked.sourceOutUs], [0, 1_600_000], '自动镜头及尾延不能挤占人工画面');
+      assert.equal(automatic.sourceInUs, 1_600_000, '只让自动镜头移动到相邻空闲范围');
+      assert.deepEqual(validateFormulaShortFilm({ plan: scriptPlan, timeline, materials }), []);
+      const duplicate = structuredClone(timeline);
+      duplicate.clips[1 - manualIndex].sourceInUs -= 40_000;
+      duplicate.clips[1 - manualIndex].sourceOutUs -= 40_000;
+      assert.ok(validateFormulaShortFilm({ plan: scriptPlan, timeline: duplicate, materials })
+        .some(problem => problem.includes('重复')), '最终校验拦截重复一帧的原片区间');
+    }
+  }
+
+  // 人工选择安全窗中间的一截，前句只能取它之前的余量，连 0.5 秒借用也不能伸进人工范围。
+  {
+    const texts = ['看皮面', '看背面'];
+    const source = proofFile('P1', 'cand-lock', { allowed: [[0, 3 * US]], required: [] });
+    const materials = [material('P1', [source])];
+    const scriptPlan = plan(texts.map((_, slotIndex) => ({ kind: 'shot', logicalCode: 'P1', slotIndex, file: source,
+      lineIndexes: [slotIndex], dropped: false, substitution: null })), texts);
+    const takes = texts.map((text, lineIndex) => ({
+      lineIndex, text, manual: lineIndex === 1, missing: null, takeInUs: lineIndex ? 1_400_000 : 0, takeOutUs: 3 * US,
+      candidateId: source.candidateId, bindingId: source.bindingId, policy: source.policy, candidates: [source],
+    }));
+    const timeline = renderEditorial(scriptPlan, materials, narrations(texts, [1.6, 1.6]), takes);
+    assert.deepEqual(timeline.clips.map(clip => [clip.sourceInUs, clip.sourceOutUs]), [[0, 1_400_000], [1_400_000, 3_000_000]]);
+    assert.deepEqual(timeline.lineGaps.map(gap => [gap.lineIndex, gap.timelineStartUs, gap.timelineEndUs]),
+      [[0, 1_400_000, 1_600_000]], '余量不足时只给自动句留缺口');
+  }
+
   // 一、借用 0.5 秒不能延入反向动作禁入区：只延到安全上限，不够且候选用尽留 short_take 缺口。
   {
     const p1 = proofFile('P1', 'cand-put', { allowed: [[800_000, 3_000_000]], required: [[1_000_000, 2_000_000]],
@@ -397,6 +443,7 @@ function assertWithin(timeline: ReturnType<typeof arrangeFormulaTime>, hard: Map
   assert.ok(filler.sourceInUs >= 600_000 && filler.sourceOutUs <= 2_000_000, '补镜只在自己的硬边界/候选窗内');
   assert.equal(filler.sourceOutUs, 2_000_000, '收尾延长也停在补镜的硬边界上');
   assert.equal(filler.timelineEndFrame - filler.timelineStartFrame, 35, '33 帧补镜 + 2 帧合法收尾');
+  assert.equal(timeline.clips.length, 2, '尾延用尽后不从头再播放本句补镜');
   assert.ok(filler.timelineEndFrame - filler.timelineStartFrame >= 25, '补镜至少一秒');
   assert.equal(main.timelineEndFrame - main.timelineStartFrame + 33, 80, '主镜 + 补镜刚好读完本句');
   assert.deepEqual(timeline.sounds, legacy.sounds, '只改画面切点，声音起止不变');
@@ -427,12 +474,12 @@ function assertWithin(timeline: ReturnType<typeof arrangeFormulaTime>, hard: Map
   }));
   const build = (policyValue: TakePolicy) => {
     const p1: SchedulingFile = { ...file('P1', { duration: 6, in: 0, out: 6, hardIn: 0, hardOut: 6,
-      action: { start: 1, done: 2, end: 4 } }), candidateId: 'cand-P1', bindingId: 'bind-P1', policy: policyValue };
+      action: { start: 1, done: 2, end: 4 } }), candidateId: 'cand-P1', bindingId: policyValue.bindingId, policy: policyValue };
     const materials = [material('P1', [p1])];
     const scriptPlan = plan([{ kind: 'shot', slotIndex: 0, logicalCode: 'P1', file: p1,
       lineIndexes: [0], dropped: false, substitution: null }], [text]);
     const lineTakes: SchedulingLineTake[] = [{ lineIndex: 0, text, missing: null, takeInUs: 1_000_000, takeOutUs: 3_800_000,
-      candidates: [p1], candidateId: 'cand-P1', bindingId: 'bind-P1', policy: policyValue,
+      candidates: [p1], candidateId: 'cand-P1', bindingId: policyValue.bindingId, policy: policyValue,
       need: { subject: '书', detail: null, action: '放' } }];
     const narrations: NarrationTake[] = [{ lineIndex: 0, text, durationUs: 3_200_000, words: narrationWords }];
     return { p1, materials, scriptPlan, lineTakes, narrations };

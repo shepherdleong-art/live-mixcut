@@ -38,6 +38,9 @@ export function fallbackFormulaVoiceNarrationPerLine(db: Database.Database, proj
     throw new BatchDomainError('invalid_input', '回退原因必须是一段不超过 500 字的说明');
   }
   return db.transaction((): FormulaUnifiedNarrationFallbackResult => {
+    const batch = db.prepare('SELECT controlState FROM live_mixcut_productions WHERE id=? AND projectId=?')
+      .get(batchId, projectId) as { controlState: string };
+    if (batch.controlState === 'stopped') throw new BatchDomainError('conflict', '批次已停止，不能回退逐行配音');
     const selection = db.prepare(`SELECT s.id,s.requestId FROM live_mixcut_formula_stages s
       JOIN live_mixcut_formula_generation_requests r ON r.id=s.requestId
       WHERE s.planId=? AND r.projectId=? AND r.batchId=? AND s.kind='select'

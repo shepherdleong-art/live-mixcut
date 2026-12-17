@@ -10,7 +10,7 @@ import {
   type VideoActionEvidence, type VideoActionFact,
 } from '../lib/media-core/action-evidence.ts';
 import {
-  EDITORIAL_RULES_VERSION, judgeEvidence, buildTakePolicy, verifyActualClip, readLineNeed,
+  EDITORIAL_RULES_VERSION, judgeEvidence, buildTakePolicy, verifyActualClip, readLineNeed, inferLineNeed,
   type LineNeed, type TakePolicy,
 } from '../lib/live-mixcut/editorial/action-state-policy.ts';
 
@@ -92,6 +92,16 @@ function need(overrides: Partial<LineNeed>): LineNeed {
   // 明确动作缺证据 -> uncertain，不是 eligible。
   assert.equal(judgeEvidence(putNeed, null).decision, 'uncertain');
   assert.equal(judgeEvidence(putNeed, []).decision, 'uncertain');
+  assert.equal(judgeEvidence(putNeed, { ...put, location: null }).decision, 'uncertain');
+  assert.equal(judgeEvidence(putNeed, { ...put, action: '未放下' }).decision, 'rejected');
+  assert.equal(judgeEvidence(putNeed, { ...put, endUs: 4_200_000 }).decision, 'rejected');
+  assert.equal(judgeEvidence(putNeed, { ...put, observedFromUs: 3_000_000, startUs: 3_010_000,
+    doneUs: 3_020_000, evidenceTimesUs: [3_010_000, 3_020_000], endUs: 3_520_000 }).decision, 'rejected');
+  assert.equal(judgeEvidence(inferLineNeed('放下书'), take).decision, 'rejected');
+  assert.equal(judgeEvidence(inferLineNeed('先把书放下，有娃的赶紧冲'), put).decision, 'eligible');
+  for (const text of ['不用放下书', '放下书吗？', '如果把书放下', '床头还能放绘本']) {
+    assert.equal(inferLineNeed(text).explicit, false);
+  }
   const continuous = fact({ id: 'f-cont', kind: 'continuous', subject: '模特', action: '倚靠',
     afterStates: ['靠着'], observedFromUs: 0, endUs: 2 * US, evidenceTimesUs: [0, 2 * US] });
   assert.equal(judgeEvidence(need({ kind: 'transition', explicit: true, subject: '模特', action: '坐下' }), continuous).decision, 'uncertain');
@@ -110,6 +120,8 @@ function need(overrides: Partial<LineNeed>): LineNeed {
     afterStates: ['收进床箱'], observedFromUs: 500_000, endUs: 5_000_000, evidenceTimesUs: [500_000, 5_000_000] });
   const cornerNeed = need({ kind: 'state', explicit: true, subject: '被子', location: '角落', afterStates: ['堆在角落'] });
   assert.equal(judgeEvidence(cornerNeed, corner).decision, 'eligible');
+  assert.equal(judgeEvidence(cornerNeed, { ...corner, evidenceTimesUs: [100_000] }).decision, 'uncertain');
+  assert.notEqual(judgeEvidence(cornerNeed, { ...corner, afterStates: ['没有堆在角落'] }).decision, 'eligible');
   assert.equal(judgeEvidence(cornerNeed, inChest).decision, 'rejected');
   const packedNeed = need({ kind: 'state', explicit: true, subject: '被子', location: '床箱内', afterStates: ['收进床箱'] });
   assert.equal(judgeEvidence(packedNeed, corner).decision, 'rejected');
@@ -134,6 +146,8 @@ function need(overrides: Partial<LineNeed>): LineNeed {
     afterStates: ['靠着看书'], observedFromUs: 200_000, endUs: 2_500_000, evidenceTimesUs: [200_000, 2_500_000] });
   const readNeed = need({ kind: 'continuous', explicit: true, subject: '模特', action: '靠着看书' });
   assert.equal(judgeEvidence(readNeed, reading).decision, 'eligible');
+  assert.equal(judgeEvidence(readNeed, { ...reading, kind: 'state', action: null }).decision, 'uncertain');
+  assert.equal(judgeEvidence(readNeed, { ...reading, action: null }).decision, 'uncertain');
   assert.equal(judgeEvidence(need({ kind: 'transition', explicit: true, subject: '模特', action: '躺下' }), reading).decision, 'uncertain');
   for (const text of ['床边还能放东西吗？', '不用真的放上去', '有娃的赶紧冲', '收到货自己试试']) {
     const inferred = readLineNeed({ kind: 'discourse', explicit: false, quote: text })!;
@@ -176,7 +190,9 @@ function need(overrides: Partial<LineNeed>): LineNeed {
   const built = buildTakePolicy({ candidateId: 'cand-put', bindingId: 'bind-1', fact: put, facts: [take, put],
     need: putNeed, usableInUs: 1_000_000, usableOutUs: 6_000_000 })!;
   assert.equal(built.version, 'take-policy/1');
-  assert.deepEqual(built.requiredEvidenceUs, [{ inUs: 3_000_000, outUs: 4_500_000 }]);
+  assert.deepEqual(built.requiredEvidenceUs, [{ inUs: 3_000_000, outUs: 5_000_000 }]);
+  assert.equal(verifyActualClip(built, { inUs: 3_000_000, outUs: 4_500_000 }, 'primary').ok, false,
+    '出点排他，不能在做完那一帧切走');
   assert.deepEqual(built.allowedWindowsUs, [{ inUs: 2_900_000, outUs: 5_900_000 }]);
   assert.deepEqual(built.forbiddenUs, [{ inUs: 1_000_000, outUs: 2_900_000 }]);
   assert.equal(verifyActualClip(built, { inUs: 3_000_000, outUs: 5_000_000 }, 'primary').ok, true);
