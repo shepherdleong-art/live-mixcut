@@ -41,6 +41,8 @@ assert.deepEqual(first.failures, [], `重放断言失败：${JSON.stringify(firs
 assert.equal(first.totals.cases, MIXCUT_SYNTHETIC_CASES.length);
 assert.equal(first.totals.unrecoverable, ps838.length);
 assert.equal(first.totals.replayable, first.totals.cases - first.totals.unrecoverable);
+assert.ok(first.totals.assertions > 0, '重放必须实际评估夹具断言');
+assert.equal(first.totals.assertionsPassed, first.totals.assertions, '通过数应与总断言数一致');
 assert.equal(first.unrecoverable.map(item => item.family).every(family => family === 'PS838'), true);
 assert.ok(first.totals.gaps >= 2, '应包含无候选与部分失败两类缺口');
 assert.ok(first.totals.retries >= 1, '部分模型失败应产生一次重试');
