@@ -1,4 +1,5 @@
 Status: ready-for-agent
+Execution: claimed
 要先做完：无
 
 # 建立能重放的质量与耗时基线
