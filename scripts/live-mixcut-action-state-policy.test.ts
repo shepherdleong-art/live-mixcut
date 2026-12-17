@@ -186,4 +186,80 @@ function need(overrides: Partial<LineNeed>): LineNeed {
   assert.equal(reused.candidateId, 'cand-put');
 }
 
+// 6. 视觉返回解析与代理时间映回原片：旧 action 不受影响；多事实时间转成原片微秒。
+{
+  const { readVideoActionFactsFromResponse } = await import('../lib/media-core/adapters/video-analysis.ts');
+  const { originalObservation } = await import('../lib/live-mixcut/formula/analysis-clock.ts');
+  const frames = [{ index: 1, timeUs: 0 }, { index: 2, timeUs: 500_000 }, { index: 3, timeUs: 1_000_000 },
+    { index: 4, timeUs: 1_500_000 }];
+  const rawActions = [
+    { kind: 'discrete', subject: '书', location: '床头', action: '放下', beforeStates: ['书在手里'],
+      afterStates: ['书已放稳'], startFrame: 2, doneFrame: 3, observedFromFrame: 1, endFrame: 4,
+      evidenceFrames: [2, 3], uncertainReasons: [] },
+    { kind: 'state', subject: '被子', location: '角落', action: null, beforeStates: [], afterStates: ['堆在角落'],
+      startFrame: 1, doneFrame: null, observedFromFrame: 1, endFrame: 4,
+      evidenceFrames: [1, 4], uncertainReasons: ['边缘被遮挡'] },
+  ];
+  const evidence = readVideoActionFactsFromResponse(rawActions, frames, 2_000_000,
+    { providerId: 'fixture', model: 'fixture-vision' })!;
+  assert.equal(evidence.version, 'video-action-evidence/1');
+  assert.equal(evidence.facts.length, 2);
+  assert.deepEqual([evidence.facts[0].startUs, evidence.facts[0].doneUs, evidence.facts[0].endUs], [500_000, 1_000_000, 2_000_000]);
+  assert.deepEqual(evidence.facts[0].evidenceTimesUs, [500_000, 1_000_000]);
+  assert.equal(evidence.facts[1].doneUs, null, '稳定状态无完成点');
+  assert.deepEqual(evidence.facts[1].uncertainReasons, ['边缘被遮挡']);
+  assert.equal(readVideoActionFactsFromResponse(undefined, frames, 2_000_000), null, '旧分析没有 actions 不生成已验证事实');
+
+  // 代理观察（1 秒对应原片 2 秒）映回原片微秒，不把代理时间写进事实。
+  const proxyObserved = {
+    summary: '', sellingPoints: [], semanticTags: [], qualityIssues: [], coverFrameTimesUs: [], usableRanges: [], scenes: [],
+    actionEvidence: evidence,
+  } as never;
+  const mapped = originalObservation(proxyObserved, {
+    toOriginal: (timeUs: number) => timeUs * 2,
+    timing: { sourceStartUs: 0, durationUs: 4_000_000 },
+  } as never) as { actionEvidence?: VideoActionEvidence };
+  assert.deepEqual([mapped.actionEvidence!.facts[0].startUs, mapped.actionEvidence!.facts[0].doneUs,
+    mapped.actionEvidence!.facts[0].endUs], [1_000_000, 2_000_000, 4_000_000]);
+  assert.deepEqual(mapped.actionEvidence!.facts[0].evidenceTimesUs, [1_000_000, 2_000_000]);
+  assert.deepEqual(mapped.actionEvidence!.facts[1].evidenceTimesUs, [0, 3_000_000]);
+}
+
+// 7. 新规则指纹/候选短 ID：绑定+事实+时段+版本全部进入身份；同输入稳定，换模型/换事实/换绑定不命中。
+{
+  const { buildFormulaLineIssuedCandidates, formulaLineCandidateManifestFingerprint,
+    formulaLineMatchingFingerprintV2 } = await import('../lib/live-mixcut/formula/line-matching.ts');
+  const fact = (doneUs: number): VideoActionFact => ({
+    id: 'put-1', kind: 'transition', subject: '书', location: '床头', action: '放下',
+    beforeStates: ['书在手里'], afterStates: ['书已放稳'], startUs: 100_000, doneUs,
+    observedFromUs: 0, endUs: 1_900_000, evidenceTimesUs: [100_000, doneUs], uncertainReasons: [],
+  });
+  const material = (bindingId: string, doneUs: number) => ({
+    code: 'M85', assetId: 'asset-a', contentFingerprint: 'fp-a', sourceName: 'M85_近景.mp4',
+    bindingId, disabled: false, excluded: false, available: true, description: '', sellingPoints: [],
+    actionLabels: [], action: null, usableInUs: 0, usableOutUs: 4_000_000, durationUs: 4_000_000,
+    platforms: ['抖音'], voiceOver: false, plannedLine: null, speech: null, wide: false,
+    wideExperience: false, folders: [], group: null, actionKind: null,
+    actionEvidence: evidence([fact(doneUs)]),
+  }) as never;
+  const script = { scriptNumber: '1', platform: '抖音' as const, voiceMode: 'mixed' as const,
+    lines: [{ lineIndex: 0, text: '床头放书', paragraph: 'selling_point' }] };
+  const fingerprint = (input: ReturnType<typeof material>, model: { id: string; model: string } | null) => {
+    const manifest = formulaLineCandidateManifestFingerprint(buildFormulaLineIssuedCandidates([input]));
+    return { manifest, fp: formulaLineMatchingFingerprintV2({ script, materials: [input], fixedAssets: [],
+      primaryAssets: [], model, manifestFingerprint: manifest }) };
+  };
+  const base = fingerprint(material('bind-1', 1_000_000), { id: 'fixture', model: 'fixture-line-match' });
+  assert.equal(fingerprint(material('bind-1', 1_000_000), { id: 'fixture', model: 'fixture-line-match' }).fp, base.fp);
+  const otherModel = fingerprint(material('bind-1', 1_000_000), { id: 'fixture', model: 'another-model' });
+  assert.notEqual(otherModel.fp, base.fp);
+  const otherBinding = fingerprint(material('bind-2', 1_000_000), { id: 'fixture', model: 'fixture-line-match' });
+  assert.notEqual(otherBinding.fp, base.fp, '不同绑定即使同 asset/编号也各有候选身份');
+  const otherFact = fingerprint(material('bind-1', 1_500_000), { id: 'fixture', model: 'fixture-line-match' });
+  assert.notEqual(otherFact.manifest, base.manifest, '事实时段变化后候选短 ID/清单指纹变化');
+  assert.notEqual(otherFact.fp, base.fp);
+  const issued = buildFormulaLineIssuedCandidates([material('bind-1', 1_000_000) as never]);
+  assert.match(issued[0].candidateId, /^cand_[0-9a-f]{16}$/);
+}
+
 console.log('动作/状态证据与纯计算候选资格通过');

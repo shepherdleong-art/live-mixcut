@@ -27,15 +27,17 @@ export function validateFormulaLineMatchDocument(value: unknown): FormulaLineMat
     || body.editorialRulesVersion !== 'action-state-evidence/1'
     || typeof body.candidateManifestFingerprint !== 'string' || !body.candidateManifestFingerprint
     || !Array.isArray(body.lines) || !body.judgment || !Array.isArray(body.judgment)
-    || !body.modelIdentity || typeof body.inputFingerprint !== 'string') {
+    || !('modelIdentity' in body)
+    || (body.modelIdentity !== null && (typeof body.modelIdentity !== 'object' || Array.isArray(body.modelIdentity)))
+    || typeof body.inputFingerprint !== 'string') {
     throw new Error('逐句配镜结果损坏：新规则文档缺少版本化需求/候选清单/策略依据');
   }
   for (const raw of body.lines as Array<Record<string, unknown>>) {
     const need = raw?.need as Record<string, unknown> | undefined;
     if (!need || typeof need.kind !== 'string' || typeof need.explicit !== 'boolean'
       || !Array.isArray(raw?.candidates)) throw new Error('逐句配镜结果损坏：缺少整句独立需求或候选核验列表');
-    if (raw.status === 'matched' && (raw.policy !== null && raw.policy !== undefined
-      && (typeof raw.policy !== 'object' || (raw.policy as Record<string, unknown>).version !== 'take-policy/1'))) {
+    if (raw.status === 'matched' && (!raw.policy || typeof raw.policy !== 'object'
+      || (raw.policy as Record<string, unknown>).version !== 'take-policy/1')) {
       throw new Error('逐句配镜结果损坏：选中候选缺少取段证明策略');
     }
     for (const item of raw.candidates as Array<Record<string, unknown>>) {

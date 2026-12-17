@@ -245,4 +245,121 @@ function assertWithin(timeline: ReturnType<typeof arrangeFormulaTime>, hard: Map
     JSON.stringify(problems));
 }
 
+// 02：新规则的统一 TakePolicy 与实际区间复验（纯计算排片/校验，不读库）。
+{
+  const { EDITORIAL_RULES_VERSION } = await import('../lib/live-mixcut/editorial/action-state-policy.ts');
+  const policy = (candidateId: string, requiredUs: Array<[number, number]>,
+    allowedUs: Array<[number, number]>, forbiddenUs: Array<[number, number]> = []) => ({
+    version: 'take-policy/1' as const, candidateId, bindingId: `bind-${candidateId}`, factIds: ['f-1'],
+    needKind: 'transition' as const,
+    requiredEvidenceUs: requiredUs.map(([inUs, outUs]) => ({ inUs, outUs })),
+    allowedWindowsUs: allowedUs.map(([inUs, outUs]) => ({ inUs, outUs })),
+    forbiddenUs: forbiddenUs.map(([inUs, outUs]) => ({ inUs, outUs })),
+  });
+  const proofFile = (id: string, candidateId: string, range: {
+    duration?: number; allowed: Array<[number, number]>; required: Array<[number, number]>;
+    forbidden?: Array<[number, number]>;
+  }): SchedulingFile => ({
+    ...file(id, { duration: range.duration ?? 6, in: 0, out: range.duration ?? 6, hardIn: 0, hardOut: range.duration ?? 6 }),
+    candidateId, bindingId: `bind-${candidateId}`, policy: policy(candidateId, range.required, range.allowed, range.forbidden),
+  });
+  const renderEditorial = (scriptPlan: VoicePlan, editorialMaterials: SchedulingSlotMaterial[],
+    editorialTakes: NarrationTake[], lineTakes: import('../lib/live-mixcut/scheduling/types.ts').SchedulingLineTake[]) => {
+    const timeline = arrangeFormulaTime({ plan: scriptPlan, materials: editorialMaterials, narrations: editorialTakes,
+      judgment: null, scriptNumber: '1', copyIndex: 1, lineTakes, editorialRulesVersion: EDITORIAL_RULES_VERSION });
+    const problems = validateFormulaShortFilm({ plan: scriptPlan, timeline, materials: editorialMaterials });
+    assert.deepEqual(problems, [], problems.join('；'));
+    return timeline;
+  };
+
+  // 一、借用 0.5 秒不能延入反向动作禁入区：只延到安全上限，不够且候选用尽留 short_take 缺口。
+  {
+    const p1 = proofFile('P1', 'cand-put', { allowed: [[800_000, 3_000_000]], required: [[1_000_000, 2_000_000]],
+      forbidden: [[3_000_000, 5_500_000]] });
+    const materials = [material('P1', [p1])];
+    const scriptPlan = plan([{ kind: 'shot', slotIndex: 0, logicalCode: 'P1', file: p1,
+      lineIndexes: [0], dropped: false, substitution: null }], ['放书这一句配音更长。']);
+    const lineTakes = [{ lineIndex: 0, text: '放书这一句配音更长。', takeInUs: 800_000, takeOutUs: 3_000_000,
+      missing: null, candidates: [p1], candidateId: 'cand-put', bindingId: 'bind-cand-put', policy: p1.policy }];
+    const timeline = renderEditorial(scriptPlan, materials, narrations(['放书这一句配音更长。'], [2.5]), lineTakes);
+    assert.equal(timeline.clips.length, 1, '借用被策略挡住后不插反向补镜，不足部分是缺口');
+    assert.equal(timeline.clips[0]!.sourceInUs, 800_000);
+    assert.equal(timeline.clips[0]!.sourceOutUs, 3_000_000);
+    assert.equal(timeline.clips[0]!.editorialProof?.role, 'primary');
+    assert.equal(timeline.lineGaps.length, 1);
+    assert.equal(timeline.lineGaps[0]!.status, 'short_take');
+    assert.equal(timeline.editorialRulesVersion, EDITORIAL_RULES_VERSION);
+  }
+
+  // 二、主镜不够一秒时，补镜只从合格候选的安全延续窗取，并带 continuation 证明。
+  {
+    const p1 = proofFile('P1', 'cand-put', { allowed: [[0, 2_200_000]], required: [[400_000, 1_200_000]] });
+    const p2 = proofFile('P2', 'cand-hold', { allowed: [[3_500_000, 4_600_000]], required: [[3_500_000, 4_600_000]] });
+    const materials = [material('P1', [p1]), material('P2', [p2])];
+    const scriptPlan = plan([{ kind: 'shot', slotIndex: 0, logicalCode: 'P1', file: p1,
+      lineIndexes: [0], dropped: false, substitution: null }], ['放稳以后继续读很久。']);
+    const lineTakes = [{ lineIndex: 0, text: '放稳以后继续读很久。', takeInUs: 0, takeOutUs: 2_200_000,
+      missing: null, candidates: [p1, p2], candidateId: 'cand-put', bindingId: 'bind-cand-put', policy: p1.policy }];
+    const timeline = renderEditorial(scriptPlan, materials, narrations(['放稳以后继续读很久。'], [3.4]), lineTakes);
+    const filler = timeline.clips.find(clip => clip.kind === 'filler')!;
+    assert.ok(filler, '超过半秒的余量必须用本句合格候选补镜');
+    assert.equal(filler.editorialProof?.role, 'continuation');
+    assert.equal(filler.editorialProof?.candidateId, 'cand-hold');
+    assert.ok(filler.sourceInUs >= 3_500_000 && filler.sourceOutUs <= 4_600_000, '补镜只在自己的安全窗内');
+    assert.equal(timeline.lineGaps[0]?.status, 'short_take');
+  }
+
+  // 三、收尾/尾延：只延到安全窗与禁入区的上限；仍不够时不伪造结尾画面。
+  {
+    const p1 = proofFile('P1', 'cand-put', { allowed: [[0, 3_000_000]], required: [[1_000_000, 2_000_000]],
+      forbidden: [[2_200_000, 3_000_000]] });
+    const materials = [material('P1', [p1])];
+    const scriptPlan = plan([{ kind: 'shot', slotIndex: 0, logicalCode: 'P1', file: p1,
+      lineIndexes: [0], dropped: false, substitution: null }], ['放稳后留一点收尾。']);
+    const lineTakes = [{ lineIndex: 0, text: '放稳后留一点收尾。', takeInUs: 1_000_000, takeOutUs: 2_000_000,
+      missing: null, candidates: [p1], candidateId: 'cand-put', bindingId: 'bind-cand-put', policy: p1.policy }];
+    const timeline = renderEditorial(scriptPlan, materials, narrations(['放稳后留一点收尾。'], [1.0]), lineTakes);
+    const clip = timeline.clips[0]!;
+    assert.equal(clip.kind, 'shot');
+    assert.ok(clip.sourceOutUs <= 2_200_000, `尾延不能进入 2.2s 后的反向禁入区，实际 ${clip.sourceOutUs}`);
+    assert.ok(clip.sourceOutUs > 2_000_000, '合法余量仍可使用');
+    assert.equal(timeline.clips.length, 1, '没有安全延续窗时不追加未验证结尾画面');
+    // validate 兜底：事后把实际出点改到 hardRange 内但落入反向动作，必须报复验违规。
+    clip.sourceOutUs = 2_400_000;
+    clip.timelineEndFrame += 5;
+    clip.timelineEndUs = Math.round(clip.timelineEndFrame * 1_000_000 / 25);
+    const problems = validateFormulaShortFilm({ plan: scriptPlan, timeline, materials });
+    assert.ok(problems.some(problem => problem.includes('最终取段复验')), JSON.stringify(problems));
+    assert.ok(problems.some(problem => problem.includes('禁入') || problem.includes('反向')), JSON.stringify(problems));
+  }
+
+  // 四、替代镜头同样携带最终证明；旧无 policy 输入保持旧行为。
+  {
+    const sub = proofFile('S9', 'cand-sub', { allowed: [[800_000, 2_500_000]], required: [[1_000_000, 1_400_000]] });
+    const subMaterial = material('S9', [sub]);
+    const scriptPlan = plan([{ kind: 'shot', slotIndex: 0, logicalCode: 'S2', file: sub,
+      lineIndexes: [0], dropped: false, substitution: { replacedCode: 'S2', from: 'same-kind', file: sub } }],
+    ['缺号替代读一秒。']);
+    const lineTakes = [{ lineIndex: 0, text: '缺号替代读一秒。', takeInUs: 1_000_000, takeOutUs: 1_400_000,
+      missing: null, candidates: [sub], candidateId: 'cand-sub', bindingId: 'bind-cand-sub', policy: sub.policy }];
+    const timeline = renderEditorial(scriptPlan, [material('S2', []), subMaterial],
+      narrations(['缺号替代读一秒。'], [1.0]), lineTakes);
+    const clip = timeline.clips[0]!;
+    assert.equal(clip.kind, 'substitute');
+    assert.equal(clip.editorialProof?.role, 'primary');
+    assert.equal(clip.editorialProof?.candidateId, 'cand-sub');
+    assert.ok(clip.sourceInUs >= 800_000 && clip.sourceOutUs <= 2_500_000);
+    // 旧输入没有 policy/editorial：沿用旧硬边界取段，不需要新证明。
+    const legacyFile = file('L1', { in: 0.5, out: 4, hardIn: 1, hardOut: 3 });
+    const legacyPlan = plan([{ kind: 'shot', slotIndex: 0, logicalCode: 'L1', file: legacyFile,
+      lineIndexes: [0], dropped: false, substitution: null }], ['旧规则仍照常取段。']);
+    const legacyTimeline = arrangeFormulaTime({ plan: legacyPlan, materials: [material('L1', [legacyFile])],
+      narrations: narrations(['旧规则仍照常取段。'], [1]), judgment: null, scriptNumber: '1', copyIndex: 1 });
+    assert.equal(legacyTimeline.clips.some(clip => clip.editorialProof), false);
+    assert.deepEqual(validateFormulaShortFilm({ plan: legacyPlan, timeline: legacyTimeline,
+      materials: [material('L1', [legacyFile])] }), []);
+  }
+}
+
 console.log('scheduling hard-range: formula/insert/substitute/ending/VO/borrow/validation passed');
+console.log('02 排片最终区间复验：borrow/补镜/尾延/替代/validate 兜底通过');

@@ -299,6 +299,91 @@ try {
   const afterRetryView = getBatchOutputArrangementView(db, 'p', failedBatch.batchId, failedPlan.planId);
   assert.equal(afterRetryView.shotGaps.length, 0, '重试匹配补齐后缺口清零');
 
+  // 五之二、02 新规则：显式冻结规则版本 + 候选短 ID + 三态证据；不确定句留缺口草稿，同批另一条照常就绪。
+  {
+    const { saveFormulaActionEvidence } = await import('../lib/live-mixcut/formula/material-analysis.ts');
+    const { readFormulaLineMatch } = await import('../lib/live-mixcut/formula/line-match-store.ts');
+    const { EDITORIAL_RULES_VERSION } = await import('../lib/live-mixcut/editorial/action-state-policy.ts');
+    const editorialBatch = await createBatch('02 不确定缺口与就绪并存');
+    const bindings = db.prepare(`SELECT b.logicalCode, b.contentFingerprint, b.assetId
+      FROM live_mixcut_formula_asset_bindings b JOIN live_mixcut_formula_collections c ON c.id=b.collectionId
+      WHERE c.batchId=? ORDER BY b.logicalCode`).all(editorialBatch.batchId) as
+      Array<{ logicalCode: string; contentFingerprint: string; assetId: string }>;
+    const evidenceOf = (id: string, location: string, states: string[]) => ({
+      version: 'video-action-evidence/1' as const, method: 'fixture-vision/1',
+      modelIdentity: { providerId: 'fixture', model: 'fixture-vision' },
+      facts: [{ id, kind: 'state' as const, subject: '模特', location, action: null,
+        beforeStates: [], afterStates: states, startUs: null, doneUs: null,
+        observedFromUs: 0, endUs: 1_000_000, evidenceTimesUs: [200_000, 800_000], uncertainReasons: [] }],
+    });
+    for (const binding of bindings) {
+      if (binding.logicalCode === 'G1') saveFormulaActionEvidence(db, 'p', { contentFingerprint: binding.contentFingerprint,
+        evidence: evidenceOf('g1-state', '沙发', ['站着']) });
+      if (binding.logicalCode === 'G2') saveFormulaActionEvidence(db, 'p', { contentFingerprint: binding.contentFingerprint,
+        evidence: evidenceOf('g2-state', '沙发', ['坐稳']) });
+    }
+    const { readFormulaMaterialView } = await import('../lib/live-mixcut/formula/material-view.ts');
+    const evView = readFormulaMaterialView(db, 'p', editorialBatch.batchId);
+    assert.equal(evView.items.find(item => item.codes.some(code => code.logicalCode === 'G1'))?.analysis?.actionEvidence?.facts[0]?.id,
+      'g1-state', '新规则证据进入素材视图');
+    let editorialCalls = 0;
+    const editorialMatchModel = { id: 'fixture-line-match', name: '02 新规则配镜', model: 'fixture-line-match/2',
+      async complete(input: { userPrompt: string }) {
+        editorialCalls += 1;
+        const body = JSON.parse(input.userPrompt) as {
+          script: { lines: Array<{ lineIndex: number; text: string }> };
+          candidates: Array<{ candidateId: string; code: string; factId: string | null }>;
+        };
+        assert.equal(body.candidates.some(item => item.code === 'G1' && item.factId === 'g1-state'), true,
+          '候选清单带版本化事实 ID');
+        const pick = (code: string) => body.candidates.find(item => item.code === code);
+        return { lines: body.script.lines.map(line => {
+          if (line.text.includes('开场动作')) return { lineIndex: line.lineIndex,
+            need: { kind: 'transition', explicit: true, subject: '模特', action: '坐下', location: '沙发',
+              beforeStates: ['站着'], afterStates: ['坐稳'] },
+            candidates: [{ candidateId: pick('G1')!.candidateId, score: 9, matchedFactIds: [pick('G1')!.factId!] }] };
+          if (line.text.includes('坐得稳')) return { lineIndex: line.lineIndex,
+            need: { kind: 'state', explicit: true, subject: '模特', location: '沙发', afterStates: ['坐稳'] },
+            candidates: [{ candidateId: pick('G2')!.candidateId, score: 8, matchedFactIds: [pick('G2')!.factId!] }] };
+          const first = body.candidates[line.lineIndex % body.candidates.length]!;
+          return { lineIndex: line.lineIndex,
+            need: { kind: 'display', explicit: false, subject: null, detail: null, action: null, location: null,
+              beforeStates: [], afterStates: [] },
+            candidates: [{ candidateId: first.candidateId, score: 8, matchedFactIds: [] }] };
+        }) };
+      } };
+    const editorialRequest = await createFormulaGenerationRequest(db, 'p', editorialBatch.batchId, {
+      requestKey: 'shot-gap-editorial-v2', settingsId: editorialBatch.settingsId, expectedInputRevision: 5,
+      rulesVersion: 'formula-generation/2', matchModel: editorialMatchModel as never,
+      editorialRulesVersion: EDITORIAL_RULES_VERSION as never,
+    });
+    assert.equal(editorialCalls, 2, '按稿一次配镜：两条脚本各调一次模型，不补证未要求动作的句子');
+    const gapPlan2 = editorialRequest.outputs.find(output => output.scriptNumber === '12')!;
+    const readyPlan2 = editorialRequest.outputs.find(output => output.scriptNumber === '34')!;
+    const gapDoc2 = readFormulaLineMatch(db, gapPlan2.planId)!.document;
+    const readyDoc2 = readFormulaLineMatch(db, readyPlan2.planId)!.document;
+    assert.equal(gapDoc2.structureVersion, 'formula-line-matching/2');
+    assert.equal(gapDoc2.editorialRulesVersion, 'action-state-evidence/1');
+    assert.equal(gapDoc2.lines[0]!.status, 'no_candidate');
+    assert.equal(gapDoc2.lines[0]!.candidates[0]!.decision, 'uncertain', '方向/类别不符的状态事实不冒充动作证据');
+    assert.equal(gapDoc2.lines[1]!.status, 'matched');
+    assert.equal(gapDoc2.lines[1]!.policy!.needKind, 'state');
+    assert.ok((gapDoc2.metrics?.uncertain ?? 0) >= 1, '复核量：不确定单列计数');
+    assert.equal(readyDoc2.lines.every(line => line.status === 'matched'), true);
+    await drain('shot-gap-editorial-v2');
+    const gapView2 = getBatchOutputArrangementView(db, 'p', editorialBatch.batchId, gapPlan2.planId);
+    assert.ok(gapView2.outputVersionId);
+    assert.equal(gapView2.editable, true);
+    assert.equal(gapView2.shotGaps.length, 1);
+    assert.equal(gapView2.shotGaps[0]!.status, 'no_candidate');
+    assert.equal(gapView2.shotGaps[0]!.lineIndex, 0);
+    const readyView2 = getBatchOutputArrangementView(db, 'p', editorialBatch.batchId, readyPlan2.planId);
+    assert.ok(readyView2.outputVersionId);
+    assert.equal(readyView2.shotGaps.length, 0, '同批非缺口条继续按新规则完成排时间与检查');
+    assert.equal(JSON.parse((db.prepare('SELECT arrangementJson FROM live_mixcut_output_versions WHERE id=?')
+      .get(readyView2.outputVersionId) as { arrangementJson: string }).arrangementJson).productionReady, true);
+  }
+
   // 六、排时间阶段的缺口也走同一套模型（工单 06 的 lineGaps 字段）。
   const merged = collectFormulaShotGaps({
     selection: { lineGaps: [{ lineIndex: 1, text: '坐得稳。', status: 'no_candidate', missing: '缺少能表达这一句的画面', reason: '没有合格候选' }] },

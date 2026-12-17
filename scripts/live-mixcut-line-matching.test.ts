@@ -583,7 +583,6 @@ try {
   }
 
   // 十一、02 新规则（显式 opt-in）：独立需求、候选短 ID、同号多文件、同片多动作、低分唯一正确。
-  const VERSION_EV = VIDEO_ACTION_EVIDENCE_VERSION;
   const US = 1_000_000;
   const mkFact = (overrides: Record<string, unknown>) => ({
     id: 'a1', kind: 'transition', subject: '书', location: '床头', action: '放下',
@@ -591,8 +590,9 @@ try {
     observedFromUs: 0, endUs: 1_900_000, evidenceTimesUs: [100_000, 1_000_000], uncertainReasons: [],
     ...overrides,
   });
-  const mkEvidence = (facts: unknown[]) => ({ version: VERSION_EV, method: 'fixture-vision/1',
-    modelIdentity: { providerId: 'fixture', model: 'fixture-vision' }, facts });
+  const mkEvidence = (facts: unknown[]) => ({ version: VIDEO_ACTION_EVIDENCE_VERSION, method: 'fixture-vision/1',
+    modelIdentity: { providerId: 'fixture', model: 'fixture-vision' },
+    facts: facts as import('../lib/media-core/action-evidence.ts').VideoActionFact[] });
   const takeFact = mkFact({ id: 'take-1', action: '取书', beforeStates: ['书在床头'], afterStates: ['书在手里'],
     startUs: 100_000, doneUs: 900_000, observedFromUs: 0, endUs: 1_500_000, evidenceTimesUs: [100_000, 900_000] });
   const putFact = mkFact({ id: 'put-1', action: '放下', beforeStates: ['书在手里'], afterStates: ['书已放稳'],
@@ -638,6 +638,8 @@ try {
   const multiRequest = await generate(multiBatch, 'v2-multi-file', v2Model.model,
     { editorialRulesVersion: EDITORIAL_RULES_VERSION });
   assert.equal(v2Calls, 1);
+  assert.equal(multiRequest.input.materialSnapshot!.structureVersion, 'formula-generation-material-snapshot/3',
+    '新规则显式冻结素材快照 /3，旧 /2 不原地升格');
   const multiDoc = readFormulaLineMatch(db, multiRequest.outputs[0]!.planId)!.document;
   assert.equal(multiDoc.structureVersion, 'formula-line-matching/2');
   assert.equal(multiDoc.promptVersion, 'formula-line-matching/2');
@@ -661,6 +663,7 @@ try {
   assert.ok((multiDoc.metrics?.issuedCandidates ?? 0) >= 2);
   assert.equal(typeof multiDoc.metrics?.eligible, 'number');
   assert.equal(typeof multiDoc.metrics?.uncertain, 'number');
+  console.log('02 候选计数', JSON.stringify({ ...multiDoc.metrics, lines: multiDoc.lines.length }));
   const viewForEvidence = readFormulaMaterialView(db, 'p', multiBatch.batchId);
   const viewPut = viewForEvidence.items.find(item => item.assetId === putMaterial.assetId)!;
   assert.equal(viewPut.analysis?.actionEvidence?.facts[0]?.id, 'put-1', '素材视图保留版本化动作证据');
@@ -797,6 +800,8 @@ try {
   const oldRequest = await generate(versionBatch, 'v1-before-v2', oldRuleModel.model);
   const oldDoc = readFormulaLineMatch(db, oldRequest.outputs[0]!.planId)!.document;
   assert.equal(oldDoc.structureVersion, 'formula-line-matching/1', '旧规则仍写 /1 协议');
+  assert.equal(oldRequest.input.materialSnapshot!.structureVersion, 'formula-generation-material-snapshot/2',
+    '旧规则请求仍冻结 /2 快照');
   assert.equal(oldCalls, 1);
   let newCalls = 0;
   const newRuleModel = createModel(body => {
