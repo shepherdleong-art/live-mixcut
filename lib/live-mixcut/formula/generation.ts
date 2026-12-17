@@ -27,6 +27,7 @@ import { captureFormulaSpeechService } from './speech-provider.ts';
 import { captureFormulaGenerationMaterialSnapshot, formulaGenerationBoundaryGapFor,
   FORMULA_GENERATION_MATERIAL_SNAPSHOT_V3 } from './generation-materials.ts';
 import { isEditorialRulesVersion, type EditorialRulesVersion } from '../editorial/action-state-policy.ts';
+import { isCutFitVersion, type CutFitVersion } from '../scheduling/types.ts';
 import { assertFormulaNarrationAudio, captureFormulaTtsService } from './narration.ts';
 import { readFormulaExternalNarrations } from './external-narration.ts';
 import { captureFormulaPresentationProject } from './output-presentation.ts';
@@ -54,6 +55,8 @@ export interface FormulaGenerationInput {
   backgroundMatching?: boolean;
   /** 02：显式启用新证据规则（动作/状态事实 + 候选引用协议 + 最终区间复验）。旧请求不传保持旧行为。 */
   editorialRulesVersion?: EditorialRulesVersion;
+  /** 04：显式启用按关键词/动作完成点规划切点（试验）。旧请求不传保持旧切点规则。 */
+  cutFitVersion?: CutFitVersion;
   signal?: AbortSignal;
 }
 export interface FormulaGenerationOutput {
@@ -146,6 +149,7 @@ function captureInput(db: Database.Database, projectId: string, batchId: string,
   const batch = db.prepare('SELECT currentVersionId FROM live_mixcut_productions WHERE id=?').get(batchId) as { currentVersionId: string | null };
   const speechService = captureFormulaSpeechService();
   const editorialRulesVersion = isEditorialRulesVersion(input.editorialRulesVersion) ? input.editorialRulesVersion : undefined;
+  const cutFitVersion = isCutFitVersion(input.cutFitVersion) ? input.cutFitVersion : undefined;
   const materialSnapshot = captureFormulaGenerationMaterialSnapshot(db, projectId, batchId, speechService, frozenAt,
     editorialRulesVersion ? FORMULA_GENERATION_MATERIAL_SNAPSHOT_V3 : undefined);
   if (isFormulaRulesV2(rulesVersion)) {
@@ -165,6 +169,7 @@ function captureInput(db: Database.Database, projectId: string, batchId: string,
     formatVersion: 1 as const, algorithmVersion: 'formula-input/1' as const,
     ...(input.backgroundMatching && isFormulaRulesV2(rulesVersion) ? { backgroundMatching: true } : {}),
     ...(editorialRulesVersion ? { editorialRulesVersion } : {}),
+    ...(cutFitVersion ? { cutFitVersion } : {}),
     collectionId: collection.id, inputRevision: collection.revision, previousBatchVersionId: batch.currentVersionId,
     settings: view.saved, scripts,
     sessions: sessions.map(row => ({ id: row.id, kind: row.kind, filename: row.filename, fingerprint: row.fingerprint,
@@ -307,6 +312,9 @@ export async function createFormulaGenerationRequest(db: Database.Database, proj
   if (input.editorialRulesVersion !== undefined && !isEditorialRulesVersion(input.editorialRulesVersion)) {
     throw new BatchDomainError('invalid_input', '不支持这次生成的动作/状态证据规则版本');
   }
+  if (input.cutFitVersion !== undefined && !isCutFitVersion(input.cutFitVersion)) {
+    throw new BatchDomainError('invalid_input', '不支持这次生成的切点规则版本');
+  }
   const rulesVersion = input.rulesVersion ?? LEGACY_FORMULA_RULES_VERSION;
   if (rulesVersion !== LEGACY_FORMULA_RULES_VERSION && rulesVersion !== FORMULA_RULES_VERSION) {
     throw new BatchDomainError('invalid_input', '不支持这次生成的规矩版本');
@@ -322,7 +330,12 @@ export async function createFormulaGenerationRequest(db: Database.Database, proj
     return readFormulaGenerationRequest(db, projectId, batchId, row.id);
   };
   const prior = existing();
-  if (prior) return prior;
+  if (prior) {
+    if ((prior.input.cutFitVersion ?? null) !== (input.cutFitVersion ?? null)) {
+      throw new BatchDomainError('conflict', '同一生成请求标识不能用于不同的切点规则版本，请重新发起生成');
+    }
+    return prior;
+  }
   const frozenAt = new Date().toISOString();
   const captured = captureInput(db, projectId, batchId, input, rulesVersion, frozenAt);
   const checkedMusic = await checkFormulaMusicSelection(db, captured.settings.settings.bgm, input.signal);

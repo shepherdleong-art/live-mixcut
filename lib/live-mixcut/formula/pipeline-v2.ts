@@ -603,6 +603,14 @@ export function buildFormulaSchedulingLineTakes(db: Database.Database, request: 
       takeInUs: line.takeInUs,
       takeOutUs: line.takeOutUs,
       missing: lineMissingText(line.need, line.missing),
+      ...(line.need ? { need: {
+        subject: line.need.subject ?? null, detail: line.need.detail ?? null, action: line.need.action ?? null,
+        ...(line.need.kind ? { kind: line.need.kind } : {}),
+        ...(typeof line.need.explicit === 'boolean' ? { explicit: line.need.explicit } : {}),
+        ...(line.need.location !== undefined ? { location: line.need.location ?? null } : {}),
+        ...(line.need.beforeStates ? { beforeStates: [...line.need.beforeStates] } : {}),
+        ...(line.need.afterStates ? { afterStates: [...line.need.afterStates] } : {}),
+      } } : {}),
       candidates,
       ...(line.candidateId || line.policy ? {
         candidateId: line.candidateId ?? null, bindingId: line.bindingId ?? null, policy: line.policy ?? null,
