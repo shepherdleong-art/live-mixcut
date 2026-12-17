@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import {
-  arrangeFormulaTime, SCHEDULING_VERSION, validateFormulaShortFilm,
-  type NarrationTake, type SchedulingFile, type SchedulingSlotMaterial, type SchedulingSpeech, type VoicePlan,
+  arrangeFormulaTime, CUT_FIT_VERSION, SCHEDULING_VERSION, validateFormulaShortFilm,
+  type NarrationTake, type SchedulingFile, type SchedulingLineTake, type SchedulingSlotMaterial,
+  type SchedulingSpeech, type VoicePlan,
 } from '../lib/live-mixcut/scheduling/index.ts';
+import type { TakePolicy } from '../lib/live-mixcut/editorial/action-state-policy.ts';
 
 /**
  * Ticket 06: every timeline path uses the frozen hard range.
@@ -361,5 +363,154 @@ function assertWithin(timeline: ReturnType<typeof arrangeFormulaTime>, hard: Map
   }
 }
 
+// 04 切点规划同样受冻结硬边界约束：主镜在 hardRange/useful 内对齐关键词，余下只用同句候选补镜。
+{
+  const USLocal = 1_000_000;
+  const text = '现在把书放好，看看效果怎么样。';
+  const narrationWords = [...text].map((piece, index) => ({
+    text: piece, startUs: Math.round(index * 3_200_000 / [...text].length),
+    endUs: Math.round((index + 1) * 3_200_000 / [...text].length),
+  }));
+  const p1 = file('P1', { duration: 6, in: 0.5, out: 6, hardIn: 1, hardOut: 4.5, action: { start: 2, done: 3.2, end: 3.8 } });
+  const p2 = file('P2', { duration: 3, in: 0.5, out: 2.2, hardIn: 0.6, hardOut: 2.0 });
+  const materials = [material('P1', [p1]), material('P2', [p2])];
+  const scriptPlan = plan([{ kind: 'shot', slotIndex: 0, logicalCode: 'P1', file: p1,
+    lineIndexes: [0], dropped: false, substitution: null }], [text]);
+  const lineTakes: SchedulingLineTake[] = [{ lineIndex: 0, text, missing: null, takeInUs: 1_000_000, takeOutUs: 3_800_000,
+    candidates: [p1, p2], need: { subject: '书', detail: null, action: '放' } }];
+  const narrations: NarrationTake[] = [{ lineIndex: 0, text, durationUs: 3_200_000, words: narrationWords }];
+  const renderWith = (cutFit: boolean) => arrangeFormulaTime({ plan: scriptPlan, materials, narrations, judgment: null,
+    scriptNumber: '1', copyIndex: 1, lineTakes, ...(cutFit ? { cutFitVersion: CUT_FIT_VERSION } : {}) });
+  const legacy = renderWith(false);
+  const timeline = renderWith(true);
+  assert.deepEqual(validateFormulaShortFilm({ plan: scriptPlan, timeline, materials }), []);
+  assert.equal(timeline.cutFitVersion, CUT_FIT_VERSION);
+  const main = timeline.clips[0];
+  assert.equal(main.assetId, 'P1');
+  assert.equal(main.sourceInUs, 48 * 40_000);
+  assert.equal(main.sourceOutUs, 95 * 40_000);
+  assert.ok(main.sourceInUs >= 1 * USLocal && main.sourceOutUs <= 4_500_000, '新主镜不出硬边界');
+  assert.ok(main.sourceOutUs - 3_200_000 >= 13 * 40_000, '仍留 0.5 秒完成余量');
+  const filler = timeline.clips.find(clip => clip.kind === 'filler')!;
+  assert.ok(filler);
+  assert.equal(filler.assetId, 'P2');
+  assert.ok(filler.sourceInUs >= 600_000 && filler.sourceOutUs <= 2_000_000, '补镜只在自己的硬边界/候选窗内');
+  assert.equal(filler.sourceOutUs, 2_000_000, '收尾延长也停在补镜的硬边界上');
+  assert.equal(filler.timelineEndFrame - filler.timelineStartFrame, 35, '33 帧补镜 + 2 帧合法收尾');
+  assert.ok(filler.timelineEndFrame - filler.timelineStartFrame >= 25, '补镜至少一秒');
+  assert.equal(main.timelineEndFrame - main.timelineStartFrame + 33, 80, '主镜 + 补镜刚好读完本句');
+  assert.deepEqual(timeline.sounds, legacy.sounds, '只改画面切点，声音起止不变');
+  assert.deepEqual(timeline.words, legacy.words, '逐字时间不变');
+  assert.equal(timeline.cutDecisions?.length, 1);
+  assert.equal(timeline.cutDecisions![0].sourceInUs, 1_920_000);
+  assert.equal(timeline.cutDecisions![0].sourceOutUs, 3_800_000);
+  assert.equal(timeline.cutDecisions![0].doneUs, 3_200_000);
+  assert.equal(timeline.cutDecisions![0].holdFrames, 13);
+  for (let index = 1; index < timeline.clips.length; index += 1) {
+    assert.equal(timeline.clips[index].timelineStartFrame, timeline.clips[index - 1].timelineEndFrame);
+  }
+}
+
+// 04 + 02 policy：借用也走同一策略；策略允许才延出点，完成余量/禁入区/证据覆盖都按最终区间复验。
+{
+  const makePolicy = (candidateId: string, requiredUs: Array<[number, number]>, allowedUs: Array<[number, number]>,
+    forbiddenUs: Array<[number, number]> = []): TakePolicy => ({
+    version: 'take-policy/1', candidateId, bindingId: `bind-${candidateId}`, factIds: ['fact-1'], needKind: 'transition',
+    requiredEvidenceUs: requiredUs.map(([inUs, outUs]) => ({ inUs, outUs })),
+    allowedWindowsUs: allowedUs.map(([inUs, outUs]) => ({ inUs, outUs })),
+    forbiddenUs: forbiddenUs.map(([inUs, outUs]) => ({ inUs, outUs })),
+  });
+  const text = '把书放好，看看效果怎么样。';
+  const narrationWords = [...text].map((piece, index) => ({
+    text: piece, startUs: Math.round(index * 3_200_000 / [...text].length),
+    endUs: Math.round((index + 1) * 3_200_000 / [...text].length),
+  }));
+  const build = (policyValue: TakePolicy) => {
+    const p1: SchedulingFile = { ...file('P1', { duration: 6, in: 0, out: 6, hardIn: 0, hardOut: 6,
+      action: { start: 1, done: 2, end: 4 } }), candidateId: 'cand-P1', bindingId: 'bind-P1', policy: policyValue };
+    const materials = [material('P1', [p1])];
+    const scriptPlan = plan([{ kind: 'shot', slotIndex: 0, logicalCode: 'P1', file: p1,
+      lineIndexes: [0], dropped: false, substitution: null }], [text]);
+    const lineTakes: SchedulingLineTake[] = [{ lineIndex: 0, text, missing: null, takeInUs: 1_000_000, takeOutUs: 3_800_000,
+      candidates: [p1], candidateId: 'cand-P1', bindingId: 'bind-P1', policy: policyValue,
+      need: { subject: '书', detail: null, action: '放' } }];
+    const narrations: NarrationTake[] = [{ lineIndex: 0, text, durationUs: 3_200_000, words: narrationWords }];
+    return { p1, materials, scriptPlan, lineTakes, narrations };
+  };
+  // 借用 10 帧到策略允许窗上界 4.2s，且仍覆盖证据、留足余量。
+  {
+    const allowed = makePolicy('cand-P1', [[1_000_000, 2_000_000]], [[800_000, 4_200_000]]);
+    const { materials, scriptPlan, lineTakes, narrations } = build(allowed);
+    const timeline = arrangeFormulaTime({ plan: scriptPlan, materials, narrations, judgment: null,
+      scriptNumber: '1', copyIndex: 1, lineTakes, cutFitVersion: CUT_FIT_VERSION,
+      editorialRulesVersion: 'action-state-evidence/1' });
+    assert.deepEqual(validateFormulaShortFilm({ plan: scriptPlan, timeline, materials }), []);
+    assert.equal(timeline.cutFitVersion, CUT_FIT_VERSION);
+    assert.equal(timeline.editorialRulesVersion, 'action-state-evidence/1');
+    const clip = timeline.clips[0];
+    assert.equal(clip.sourceInUs, 1_000_000);
+    assert.equal(clip.sourceOutUs, 4_200_000, '借用延到策略允许窗上界即停');
+    assert.equal(clip.editorialProof?.role, 'primary');
+    assert.deepEqual(timeline.cutDecisions?.[0] && { borrowed: timeline.cutDecisions[0].borrowedFrames,
+      sourceOutUs: timeline.cutDecisions[0].sourceOutUs }, { borrowed: 10, sourceOutUs: 4_200_000 });
+    assert.match(timeline.cutDecisions![0].reason, /借用/);
+    assert.deepEqual(timeline.sounds.map(sound => [sound.timelineStartFrame, sound.timelineEndFrame]), [[0, 80]]);
+    assert.equal(timeline.sounds[0].timelineEndUs, 3_200_000);
+  }
+  // 策略窗不足一秒尾差（4.0s 前就结束）：没有合法借用/补镜 → 整句回旧规则，旧新规则按缺口处理，不造静帧。
+  {
+    const tight = makePolicy('cand-P1', [[1_000_000, 2_000_000]], [[800_000, 3_800_000]]);
+    const { materials, scriptPlan, lineTakes, narrations } = build(tight);
+    const timeline = arrangeFormulaTime({ plan: scriptPlan, materials, narrations, judgment: null,
+      scriptNumber: '1', copyIndex: 1, lineTakes, cutFitVersion: CUT_FIT_VERSION,
+      editorialRulesVersion: 'action-state-evidence/1' });
+    assert.deepEqual(validateFormulaShortFilm({ plan: scriptPlan, timeline, materials }), []);
+    assert.equal(timeline.cutFitVersion, undefined, '规划不出就整句不产出切点计划');
+    assert.equal(timeline.cutDecisions, undefined);
+    assert.ok(timeline.lineGaps.length > 0 && timeline.lineGaps[0].status === 'short_take', '旧新规则路径按缺口留下声音');
+    assert.equal(timeline.sounds.length, 1);
+    assert.equal(timeline.sounds[0].timelineStartFrame, 0);
+    assert.equal(timeline.sounds[0].timelineEndUs, 3_200_000);
+    for (const clip of timeline.clips) {
+      assert.ok(clip.sourceOutUs - clip.sourceInUs > 0);
+      assert.ok(clip.sourceOutUs <= 6 * 1_000_000 && clip.sourceOutUs - clip.sourceInUs > 0);
+      if (clip.editorialProof) {
+        assert.equal(clip.editorialProof.policy.bindingId, 'bind-cand-P1');
+      }
+    }
+  }
+}
+
+// 04：替代镜头也走同一词级切点规划，输出 kind 仍为 substitute 且只切画面。
+{
+  const text = '把书放好，看效果。';
+  const narrationWords = [...text].map((piece, index) => ({
+    text: piece, startUs: Math.round(index * 2_400_000 / [...text].length),
+    endUs: Math.round((index + 1) * 2_400_000 / [...text].length),
+  }));
+  const sub = file('S9', { duration: 6, in: 0.5, out: 6, hardIn: 0.8, hardOut: 4, action: { start: 1.5, done: 2.4, end: 3.5 } });
+  const materials = [material('S2', []), material('S9', [sub])];
+  const scriptPlan = plan([{ kind: 'shot', slotIndex: 0, logicalCode: 'S2', file: sub, lineIndexes: [0], dropped: false,
+    substitution: { replacedCode: 'S2', from: 'same-kind', file: sub } }], [text]);
+  const lineTakes: SchedulingLineTake[] = [{ lineIndex: 0, text, missing: null, takeInUs: 1_000_000, takeOutUs: 3_800_000,
+    candidates: [sub], need: { subject: '书', detail: null, action: '放' } }];
+  const narrations: NarrationTake[] = [{ lineIndex: 0, text, durationUs: 2_400_000, words: narrationWords }];
+  const timeline = arrangeFormulaTime({ plan: scriptPlan, materials, narrations, judgment: null,
+    scriptNumber: '1', copyIndex: 1, lineTakes, cutFitVersion: CUT_FIT_VERSION });
+  assert.deepEqual(validateFormulaShortFilm({ plan: scriptPlan, timeline, materials }), []);
+  const clip = timeline.clips[0];
+  assert.equal(clip.kind, 'substitute');
+  assert.equal(timeline.cutFitVersion, CUT_FIT_VERSION);
+  const decision = timeline.cutDecisions![0];
+  assert.equal(decision.lineIndexes[0], 0);
+  assert.ok(clip.sourceInUs >= 800_000 && clip.sourceOutUs <= 4_000_000);
+  assert.equal(decision.timelineEndFrame - decision.timelineStartFrame, 60, '主镜时长等于本句配音 60 帧');
+  assert.ok(clip.timelineEndFrame - clip.timelineStartFrame >= 60, '之后只允许原规则收尾延长');
+  assert.equal(timeline.sounds[0].timelineEndUs, 2_400_000);
+  assert.deepEqual(timeline.words.map(word => [word.startUs, word.endUs]),
+    narrationWords.map(word => [word.startUs, word.endUs]));
+}
+
 console.log('scheduling hard-range: formula/insert/substitute/ending/VO/borrow/validation passed');
 console.log('02 排片最终区间复验：borrow/补镜/尾延/替代/validate 兜底通过');
+console.log('04 切点规划硬边界/策略借用/回退/替代：通过');
