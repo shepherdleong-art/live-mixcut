@@ -35,6 +35,12 @@ import {
   checkSellingPointStructure, EFFICACY_WORDS, CERT_WORDS, MATERIAL_WORDS, ABSOLUTE_WORDS,
   type ViralPageIdentity, type ViralSellingPointCandidate, type ViralSellingPointLimit,
 } from './selling-point-rules.ts';
+import {
+  VIRAL_RECHECK_MAX_BATCH, VIRAL_RECHECK_MAX_RETRIES, VIRAL_RECHECK_RULES_VERSION,
+  cacheEntryForViralRecheck, estimateViralRecheckBatching, isUsableViralRecheckCacheEntry,
+  parseViralRecheckBatchResponse, planViralRecheckBatches, verifyViralRecheckQuote,
+  viralRecheckCacheKey, type ViralRecheckBatchModelInput, type ViralRecheckCacheEntry, type ViralRecheckItemInput,
+} from './recheck-batch.ts';
 
 /** 每次看图调用最多带几张切片；和提取预估用同一个常量，失败重试更便宜。 */
 const TILE_BATCH_SIZE = VIRAL_EXTRACT_TILES_PER_CALL;
@@ -108,6 +114,8 @@ export interface ViralSellingPointVisionModel {
   }): Promise<ViralRawPageExtraction>;
   /** 证据复看：只回答「这些图里有没有出现这句原文」。 */
   recheck(input: { claim: string; tiles: ViralDetailTile[]; signal: AbortSignal }): Promise<{ quote: string | null }>;
+  /** 同证据小批复核（03 工单）；不具备该能力的旧适配器继续走逐条 recheck。 */
+  recheckBatch?(input: ViralRecheckBatchModelInput): Promise<unknown>;
   /** 全局整理成核心卖点＋详解。 */
   organize(input: { facts: ViralPointFact[]; signal: AbortSignal; feedback?: string }): Promise<ViralOrganizedPoint[]>;
 }
@@ -133,6 +141,19 @@ export interface ViralExtractProgress {
   pageResults?: Record<string, ViralRawPageExtraction>;
   batches?: Record<string, ViralExtractBatchCheckpoint>;
   reusedBatches?: number;
+  /** 已完成的有明确原文结论，供取消/重启后只补未核实项（03）。 */
+  rechecks?: Record<string, ViralRecheckCacheEntry>;
+  recheck?: {
+    groups: number;
+    batches: number;
+    callsWithoutBatching: number;
+    callsWithBatching: number;
+    maxSavedCalls: number;
+    cacheHits: number;
+    modelCalls: number;
+    retries: number;
+    unverified: number;
+  };
 }
 
 export interface ViralExtractBatchCheckpoint {
@@ -387,6 +408,7 @@ function runFromRow(row: RunRow): ViralExtractRunView {
       verification: progress.verification,
       organization: progress.organization,
       reusedBatches: progress.reusedBatches ?? 0,
+      ...(progress.recheck ? { recheck: progress.recheck } : {}),
       ...(typeof progress.checkpointVersion === 'number' ? { checkpointVersion: progress.checkpointVersion } : {}) },
     counts: { ...emptyCounts(), ...counts },
     errors: Array.isArray(errors) ? errors.filter((item): item is string => typeof item === 'string') : [],
@@ -676,6 +698,10 @@ export interface ExtractionOptions {
   /** Tests can inject deterministic jitter and zero-delay backoff. */
   retry?: ViralExtractRetryOptions;
   concurrency?: ViralExtractConcurrencyOptions;
+  /** 只限制本轮证据复核模型调用（3 工单；缺省不设额外上限）。 */
+  verificationBudgetCalls?: number;
+  /** 同证据复核每批最多几条；缺省 6。 */
+  recheckMaxBatchSize?: number;
 }
 
 /**
@@ -750,12 +776,13 @@ export async function organizeSellingPointExtraction(db: Database.Database, proj
     return { run: runFromRow(db.prepare('SELECT * FROM live_mixcut_viral_extract_runs WHERE id=?').get(runId) as RunRow),
       libraryId, images: view.images, sourceFingerprint: view.sourceFingerprint, planned, checkpoint };
   }).immediate();
-  return runExtraction(db, projectId, started, model!, input.signal, input.retry, input.concurrency);
+  return runExtraction(db, projectId, started, model!, input.signal, input.retry, input.concurrency, input);
 }
 
 async function runExtraction(db: Database.Database, projectId: string, started: StartExtractionResult,
   model: ViralSellingPointVisionModel, outerSignal?: AbortSignal, retryOptions: ViralExtractRetryOptions = {},
-  concurrencyOptions: ViralExtractConcurrencyOptions = {}): Promise<ViralSellingPointsView> {
+  concurrencyOptions: ViralExtractConcurrencyOptions = {},
+  verificationOptions: Pick<ExtractionOptions, 'verificationBudgetCalls' | 'recheckMaxBatchSize'> = {}): Promise<ViralSellingPointsView> {
   const runId = started.run.id;
   const controller = new AbortController();
   const controllers = activeRuns.get(db) ?? new Map<string, AbortController>();
@@ -769,6 +796,18 @@ async function runExtraction(db: Database.Database, projectId: string, started: 
   const errors: string[] = [];
   const pageResults = new Map<number, ViralRawPageExtraction>(started.checkpoint?.pageResults ?? []);
   const batches = new Map<string, ViralExtractBatchCheckpoint>(started.checkpoint?.batches ?? []);
+  // 03 工单：上一轮已核实且原文明确的条目按稳定身份复用；缺项/无效格式不落缓存。
+  const recheckCache = new Map<string, ViralRecheckCacheEntry>();
+  if (started.checkpoint) {
+    const previousProgress = parseJson<Partial<ViralExtractProgress>>(started.checkpoint.sourceRun.progressJson, {});
+    for (const [key, value] of Object.entries(previousProgress.rechecks ?? {})) {
+      if (isUsableViralRecheckCacheEntry(value, key)) recheckCache.set(key, value);
+    }
+  }
+  const syncRecheckProgress = () => {
+    if (recheckCache.size) progress.rechecks = Object.fromEntries(recheckCache);
+    else delete progress.rechecks;
+  };
   const pageIdentities: ViralPageIdentity[] = [];
   const pageInfo = new Map<number, { pageIndex: number; filename: string; width: number; height: number; tileCount: number }>();
   const limiter = createViralExtractLimiter(concurrencyOptions);
@@ -952,29 +991,177 @@ async function runExtraction(db: Database.Database, projectId: string, started: 
     progress.verification = verification;
     updateRun();
     const verificationRetry = { ...retryOptions, retryAmbiguousCompany400: true };
-    await mapWithViralExtractRetry(suspiciousIndexes, limiter, verificationRetry, signal, async index => {
-      signal.throwIfAborted();
-      assertRunActive();
+    type VerificationEntry = {
+      index: number;
+      point: ViralSellingPointCandidate;
+      tiles: ViralDetailTile[];
+      input: ViralRecheckItemInput;
+      cacheKey: string;
+    };
+    const entryModel = { id: model.id, name: model.name, model: model.model,
+      ...(model.executionScope ? { executionScope: model.executionScope } : {}) };
+    const recheckInputs: ViralRecheckItemInput[] = suspiciousIndexes.map(index => {
       const point = deduped.points[index]!;
       const tiles = selectViralEvidenceTiles(pageTiles.get(point.pageIndex) ?? [], point.tileRefs);
-      const claim = point.evidenceQuote || point.fact;
-      try {
-        const verdict = await model.recheck({ claim, tiles, signal });
-        if (claimVerifiedByQuote(claim, verdict?.quote)) {
-          counts.verifiedPoints += 1;
-          verificationResults[index] = { point: { ...point, evidenceGate: 'passed' }, error: null };
-        } else {
-          counts.excludedPoints += 1;
-          verificationResults[index] = { point: null,
-            error: `「${point.title}」复看后没有在详情页找到原文依据，已排除` };
-        }
-        verification.completed += 1;
-      } finally {
-        counts.modelCalls += 1;
-        updateRun();
-      }
-      return true;
+      const planned = started.planned[point.pageIndex]!;
+      const productName = pageIdentities.find(identity => identity.pageIndex === point.pageIndex)?.productName ?? '';
+      return {
+        index, pageIndex: point.pageIndex, pageContentFingerprint: planned.contentFingerprint,
+        tilePlanFingerprint: planned.tilePlanFingerprint, productName,
+        claim: point.evidenceQuote || point.fact, fact: point.fact, limits: point.limits,
+        tileRefs: point.tileRefs, tiles,
+      };
     });
+    const batchCapability = typeof model.recheckBatch === 'function';
+    const plannedBatching = estimateViralRecheckBatching(recheckInputs, { maxBatchSize: verificationOptions.recheckMaxBatchSize ?? VIRAL_RECHECK_MAX_BATCH });
+    const recheckStats = {
+      groups: plannedBatching.groups, batches: plannedBatching.batches,
+      callsWithoutBatching: plannedBatching.callsWithoutBatching,
+      callsWithBatching: batchCapability ? plannedBatching.callsWithBatching : plannedBatching.callsWithoutBatching,
+      maxSavedCalls: batchCapability ? plannedBatching.maxSavedCalls : 0,
+      cacheHits: 0, modelCalls: 0, retries: 0, unverified: 0,
+    };
+    progress.recheck = recheckStats;
+    const entries: VerificationEntry[] = recheckInputs.map(inputItem => {
+      const point = deduped.points[inputItem.index]!;
+      return {
+        index: inputItem.index, point, tiles: selectViralEvidenceTiles(pageTiles.get(point.pageIndex) ?? [], point.tileRefs),
+        input: inputItem, cacheKey: viralRecheckCacheKey(inputItem, entryModel),
+      };
+    });
+    const settleVerification = (entry: VerificationEntry, outcome: {
+      accepted: boolean; quote?: string | null; issues?: readonly string[];
+      reason?: string | null; explicit: boolean; cacheable: boolean; unverified?: boolean;
+    }) => {
+      if (outcome.cacheable && outcome.explicit) {
+        const record = cacheEntryForViralRecheck({
+          cacheKey: entry.cacheKey, quote: outcome.quote ?? null, accepted: outcome.accepted,
+          issues: outcome.issues ?? [],
+        });
+        if (record) {
+          recheckCache.set(entry.cacheKey, record);
+          syncRecheckProgress();
+        }
+      }
+      if (outcome.accepted) {
+        counts.verifiedPoints += 1;
+        verificationResults[entry.index] = { point: { ...entry.point, evidenceGate: 'passed' }, error: null };
+      } else {
+        counts.excludedPoints += 1;
+        const reason = outcome.reason ?? outcome.issues?.[0] ?? null;
+        verificationResults[entry.index] = { point: null, error: outcome.unverified
+          ? `「${entry.point.title}」复核未完成，未核实项已排除：${reason ?? '模型没有返回可核验的逐项结果'}`
+          : outcome.quote === null
+            ? `「${entry.point.title}」复看后没有在详情页找到原文依据，已排除`
+            : `「${entry.point.title}」复看证据未通过：${reason ?? '原文与主张或限定不一致'}，已排除` };
+      }
+      verification.completed += 1;
+      updateRun();
+    };
+    const markUnverified = (entry: VerificationEntry, reason: string) => {
+      recheckStats.unverified += 1;
+      settleVerification(entry, { accepted: false, explicit: false, cacheable: false, unverified: true, reason });
+    };
+    const maxVerificationCalls = typeof verificationOptions.verificationBudgetCalls === 'number'
+      && Number.isFinite(verificationOptions.verificationBudgetCalls) && verificationOptions.verificationBudgetCalls >= 0
+      ? Math.floor(verificationOptions.verificationBudgetCalls) : Number.POSITIVE_INFINITY;
+    let verificationCalls = 0;
+    let pendingEntries: VerificationEntry[] = [];
+    for (const entry of entries) {
+      const cached = recheckCache.get(entry.cacheKey);
+      if (cached && isUsableViralRecheckCacheEntry(cached, entry.cacheKey)) {
+        recheckStats.cacheHits += 1;
+        settleVerification(entry, {
+          accepted: cached.accepted, quote: cached.quote, issues: cached.issues,
+          reason: cached.issues[0] ?? (cached.quote === null ? '复看后没有在详情页找到原文依据' : '复看证据未通过'),
+          explicit: true, cacheable: false,
+        });
+      } else pendingEntries.push(entry);
+    }
+    if (pendingEntries.length && model.recheckBatch) {
+      const groups = planViralRecheckBatches({
+        items: pendingEntries.map(entry => entry.input), model: entryModel,
+        maxBatchSize: verificationOptions.recheckMaxBatchSize ?? VIRAL_RECHECK_MAX_BATCH,
+      });
+      const byIndex = new Map(pendingEntries.map(entry => [entry.index, entry]));
+      await mapWithViralExtractRetry(groups, limiter, verificationRetry, signal, async group => {
+        let unresolved = group.items.map(item => byIndex.get(item.index)).filter((entry): entry is VerificationEntry => Boolean(entry));
+        for (let round = 0; round <= VIRAL_RECHECK_MAX_RETRIES && unresolved.length; round += 1) {
+          signal.throwIfAborted();
+          assertRunActive();
+          if (verificationCalls >= maxVerificationCalls) {
+            for (const entry of unresolved) markUnverified(entry, '复核调用预算已用尽');
+            return true;
+          }
+          verificationCalls += 1;
+          let raw: unknown;
+          try {
+            raw = await model.recheckBatch!({
+              items: unresolved.map(entry => ({ itemId: `r${entry.index}`, claim: entry.input.claim,
+                fact: entry.input.fact, limits: [...entry.input.limits] })),
+              tiles: group.tiles, signal,
+            });
+          } finally {
+            counts.modelCalls += 1;
+            recheckStats.modelCalls += 1;
+            updateRun();
+          }
+          const parsed = parseViralRecheckBatchResponse(raw, unresolved.map(entry => `r${entry.index}`));
+          const retry: VerificationEntry[] = [];
+          for (const entry of unresolved) {
+            const responseItem = parsed.results.get(`r${entry.index}`);
+            if (!responseItem) { retry.push(entry); continue; }
+            const validation = responseItem.quote === null
+              ? { accepted: false, issues: ['模型未找到原文'], reason: '复看后没有在详情页找到原文依据' }
+              : verifyViralRecheckQuote({
+                claim: entry.input.claim, fact: entry.input.fact, limits: entry.input.limits,
+                applicableModels: entry.input.applicableModels, quote: responseItem.quote,
+              });
+            settleVerification(entry, { accepted: validation.accepted, quote: responseItem.quote,
+              issues: validation.issues, reason: validation.reason, explicit: true, cacheable: true });
+          }
+          unresolved = retry;
+          if (unresolved.length && round < VIRAL_RECHECK_MAX_RETRIES) {
+            recheckStats.retries += 1;
+            updateRun();
+          }
+        }
+        for (const entry of unresolved) markUnverified(entry, '重试后仍未返回不冲突的逐项原文');
+        return true;
+      });
+      pendingEntries = [];
+    }
+    // 旧适配器没有批量能力时仍逐条复看，沿用原有并发、退避与重试语义。
+    if (pendingEntries.length) {
+      await mapWithViralExtractRetry(pendingEntries, limiter, verificationRetry, signal, async entry => {
+        signal.throwIfAborted();
+        assertRunActive();
+        if (verificationCalls >= maxVerificationCalls) {
+          markUnverified(entry, '复核调用预算已用尽');
+          return true;
+        }
+        verificationCalls += 1;
+        let verdict: { quote: string | null } | undefined;
+        try {
+          verdict = await model.recheck({ claim: entry.input.claim, tiles: entry.tiles, signal });
+        } finally {
+          counts.modelCalls += 1;
+          recheckStats.modelCalls += 1;
+          updateRun();
+        }
+        const quote = verdict && Object.prototype.hasOwnProperty.call(verdict, 'quote') ? verdict.quote : undefined;
+        if (quote === undefined) { markUnverified(entry, '模型没有返回逐字原文'); return true; }
+        const validation = quote === null
+          ? { accepted: false, issues: ['模型未找到原文'], reason: '复看后没有在详情页找到原文依据' }
+          : verifyViralRecheckQuote({
+            claim: entry.input.claim, fact: entry.input.fact, limits: entry.input.limits,
+            applicableModels: entry.input.applicableModels, quote,
+          });
+        settleVerification(entry, { accepted: validation.accepted, quote, issues: validation.issues,
+          reason: validation.reason, explicit: true, cacheable: true });
+        return true;
+      });
+    }
     for (const result of verificationResults) {
       if (result.point) eligible.push(result.point);
       else if (result.error) errors.push(result.error);

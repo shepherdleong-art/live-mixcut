@@ -783,7 +783,9 @@ try {
         if (prompt.task === 'extract_detail_page_selling_points') {
           reply = ++extractCalls === 1 ? {} : { sellingPoints: points };
         } else if (prompt.task === 'visual_evidence_closed_question') {
-          reply = { quote: prompt.claim };
+          reply = Array.isArray(prompt.items)
+            ? { items: prompt.items.map((item: { itemId: string; claim: string }) => ({ itemId: item.itemId, evidenceQuote: item.claim })) }
+            : { quote: prompt.claim };
         } else {
           assert.equal(prompt.task, 'organize_product_selling_points');
           feedback.push(prompt.feedback);

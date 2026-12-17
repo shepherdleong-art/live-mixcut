@@ -136,6 +136,36 @@ export async function resolveSellingPointModel(providerId: string): Promise<Vira
       }
       return { quote: raw.quote.trim() };
     },
+    async recheckBatch(input) {
+      await assertCurrent();
+      const prompt = JSON.stringify({
+        // 保持旧的封闭问句任务名，旧供应商代理/测试替身能识别；items 逐项独立核验。
+        task: 'visual_evidence_closed_question',
+        mode: 'batch_each_item_independent',
+        claim: input.items[0]?.claim ?? '',
+        items: input.items.map(item => ({ itemId: item.itemId, claim: item.claim, fact: item.fact, limits: item.limits })),
+        requirements: [
+          '随附图片是同一组详情页切片。请逐条独立核对；不得用其他条目的原文、卖点或整批结论替本条作证',
+          '每条分别返回 itemId 和 evidenceQuote；evidenceQuote 必须是图片里实际出现的连续原文，不得改写、拼接不同位置或补全图中没有的字',
+          '逐条保留完整数字与单位、材质/认证、适用型号/颜色/规格、否定词及限定条件；不能把否定原文当作肯定主张的证据，也不能把不同款式/尺寸/颜色/长度的原文混用',
+          '看不到能支持本条 claim、fact 和 limits 的完整原文，或无法确认限定对应关系时，evidenceQuote 返回 null；不要猜测',
+          '返回值必须与输入 items 一一对应且每项只出现一次，不输出解释或整批汇总',
+        ],
+        output: { items: [{ itemId: 'string', evidenceQuote: 'string 或 null' }] },
+      });
+      input.signal?.throwIfAborted();
+      return completeJson<Record<string, unknown>>({
+        providerId: selected.id,
+        model: selected.model,
+        systemPrompt: '你是图片证据逐项核验器。只做封闭问题，每项独立给出原文或 null；不得猜测、补全或跨条套用。',
+        userPrompt: prompt,
+        temperature: 0,
+        maxTokens: Math.max(recheckMaxTokens, 6_000),
+        timeoutMs: 4 * 60_000,
+        images: input.tiles.map(tile => ({ mimeType: tile.mimeType, imageBase64: tile.imageBase64, label: `第${tile.index}张` })),
+        signal: input.signal,
+      });
+    },
     async organize(input) {
       await assertCurrent();
       const raw = await completeJson<Record<string, unknown>>({
