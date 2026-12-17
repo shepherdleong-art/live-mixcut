@@ -70,6 +70,8 @@ export default function FormulaVideoImportPanel({ projectId, batchId, stepActive
   const [reviewError, setReviewError] = useState<{ bindingId: string; message: string } | null>(null);
   const [showAllErrors, setShowAllErrors] = useState(false);
   const [dynamicGrid, setDynamicGrid] = useState(false);
+  // 02 动作/状态证据试验开关：默认关闭，只随本次新分析请求发送 actionEvidence=true，不影响旧缓存/旧设置。
+  const [trialActionEvidence, setTrialActionEvidence] = useState(false);
   const [detailAssetId, setDetailAssetId] = useState<string | null>(null);
   const [proxyDialog, setProxyDialog] = useState<{ open: boolean; firstRun: boolean }>({ open: false, firstRun: false });
   const [openDetailsRequest, setOpenDetailsRequest] = useState<{ assetId: string; nonce: number } | null>(null);
@@ -205,7 +207,7 @@ export default function FormulaVideoImportPanel({ projectId, batchId, stepActive
       }
       const next = await read<NotesView>(await fetch(notesUrl, { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: controller.signal,
         body: JSON.stringify({ expectedRevision: current.revision, bindingIds, visionProviderId: requiresVision ? modelId : null,
-          dynamicGrid, reviewBoundaryOnly }) }));
+          dynamicGrid, reviewBoundaryOnly, ...(trialActionEvidence ? { actionEvidence: true } : {}) }) }));
       controller.signal.throwIfAborted();
       setNotes({ ...next, videoProviders: current.videoProviders });
       await loadView();
@@ -218,7 +220,7 @@ export default function FormulaVideoImportPanel({ projectId, batchId, stepActive
       }
       await loadNotes().catch(() => {});
     } finally { if (organizeRef.current === controller) { organizeRef.current = null; setOrganizing(false); } }
-  }, [notesUrl, readOnly, onChanged, loadNotes, loadView, dynamicGrid]);
+  }, [notesUrl, readOnly, onChanged, loadNotes, loadView, dynamicGrid, trialActionEvidence]);
 
   async function stopOrganize(): Promise<boolean> {
     if (stopping) return false;
@@ -456,6 +458,12 @@ export default function FormulaVideoImportPanel({ projectId, batchId, stepActive
             <input type="checkbox" checked={dynamicGrid} disabled={readOnly || running || organizing}
               onChange={event => setDynamicGrid(event.target.checked)} />
             宫格分析（试用）
+          </label>
+          <label className="inline-flex items-center gap-1.5 text-xs text-ink-secondary" title="仅本次新分析向视觉模型请求动作/状态证据事实，供新规则试验使用；旧设置和已缓存分析不受影响">
+            <input type="checkbox" data-testid="trial-action-evidence-toggle" checked={trialActionEvidence}
+              disabled={readOnly || running || organizing}
+              onChange={event => setTrialActionEvidence(event.target.checked)} />
+            动作/状态证据试验（默认关闭）
           </label>
           <span className="text-xs text-ink-secondary">{analysisBindingIds.length} 段{runText ? ` · ${runText}` : ''}</span>
           {notes?.speechService && <span className={`text-xs ${notes.speechService.configured ? 'text-ink-tertiary' : 'text-warn'}`}>

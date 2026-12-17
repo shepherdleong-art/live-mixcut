@@ -12,6 +12,9 @@ import FormulaProductionSettingsPanel from './FormulaProductionSettingsPanel';
 import FormulaExternalNarrationPanel from './FormulaExternalNarrationPanel';
 import { defaultFormulaTimingSettings } from '@/lib/live-mixcut/formula/timing-settings';
 import { BGM_ACCEPT_EXTENSIONS, bgmTrackCategory, rescanBgmLibraryTracks, uploadBgmLibraryFiles } from '@/lib/live-mixcut/bgm-library-client';
+import {
+  FORMULA_TRIAL_RULES_LABEL, FORMULA_TRIAL_VERSIONS, generationRequestKey,
+} from '@/lib/live-mixcut/formula/trial-rules';
 
 async function responseBody<T>(response: Response): Promise<T> {
   const body = await response.json();
@@ -57,6 +60,8 @@ export default function FormulaGenerationSettings({ aiModelId, projectId, batchI
   const [musicQuery, setMusicQuery] = useState('');
   const [production, setProduction] = useState(defaultFormulaProductionSettings);
   const [busy, setBusy] = useState(false);
+  // 新规则试验开关：默认关闭，只随本次新生成请求体发送；不写进已保存设置，旧设置/旧请求回读仍为未启用。
+  const [trialNewRules, setTrialNewRules] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
@@ -239,7 +244,8 @@ export default function FormulaGenerationSettings({ aiModelId, projectId, batchI
       if (!saved.saved) throw new Error('生成设置尚未保存，请重试。');
       await responseBody(await fetch(url.replace('/settings?', '/generation?'), { method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ settingsId: saved.saved.id, expectedInputRevision: saved.inputRevision,
-          requestKey: `generate:${saved.saved.id}:${saved.inputRevision}` }) }));
+          requestKey: generationRequestKey(`generate:${saved.saved.id}:${saved.inputRevision}`, trialNewRules),
+          ...(trialNewRules ? FORMULA_TRIAL_VERSIONS : {}) }) }));
       setView({ ...saved, editable: false }); setMessage('已开始制作。可在进度中查看明细，成片就绪后可进入审片。');
       await onGenerated();
     } catch (err) { setMessage(''); setError(err instanceof Error ? err.message : '制作未能开始，请重试。'); }
@@ -509,6 +515,18 @@ export default function FormulaGenerationSettings({ aiModelId, projectId, batchI
         {!viralDraft && <button type="button" className="btn-secondary" disabled={locked || invalidSettings} onClick={() => void save()}>保存生成设置</button>}
         <button type="button" className="btn-secondary" disabled={busy || disabled} onClick={() => void reload()}>重新读取设置</button>
         <span className="text-xs text-ink-secondary">{dirty ? '当前设置尚未保存' : '设置已保存'}</span>
+      </div>
+      <div className="space-y-1 rounded-lg border border-hairline bg-surface-subtle p-3">
+        <label className="flex items-start gap-2 text-sm text-ink">
+          <input type="checkbox" data-testid="trial-new-rules-toggle" aria-label={FORMULA_TRIAL_RULES_LABEL}
+            checked={trialNewRules} disabled={busy}
+            onChange={event => { setTrialNewRules(event.target.checked); setMessage(event.target.checked
+              ? '新规则试验已勾选：只对之后点「生成」的新请求生效，原有声音/画幅/包装/字幕/LUT/配乐设置保持不变。'
+              : '新规则试验已关闭：之后的新请求按旧规则生成。'); }} />
+          <span>{FORMULA_TRIAL_RULES_LABEL}</span>
+        </label>
+        <p className="text-xs text-ink-secondary">默认关闭。开关不写入生成设置：旧请求、旧草稿与重新打开的已保存设置仍按未启用回读。{trialNewRules
+          ? '本次新请求将启用动作/状态证据、统一配音与切点对齐新规则。' : '本次新请求沿用旧规则。'}</p>
       </div>
     </>}
   </section>;

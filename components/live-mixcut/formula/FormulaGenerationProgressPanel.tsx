@@ -2,8 +2,9 @@
 
 import { useState } from 'react';
 import type { FormulaGenerationProgress } from '@/lib/live-mixcut/formula/progress';
+import { NARRATION_FALLBACK_LABEL, showsNarrationFallbackAction } from '@/lib/live-mixcut/formula/trial-rules';
 
-export default function FormulaGenerationProgressPanel({ progress, controlState, busy, onControl, onRetry, onReview, onHandleItem, onManualSpeech, onRetryMatching }: {
+export default function FormulaGenerationProgressPanel({ progress, controlState, busy, onControl, onRetry, onReview, onHandleItem, onManualSpeech, onRetryMatching, onFallbackNarration }: {
   progress: FormulaGenerationProgress; controlState: 'running' | 'paused' | 'stopped'; busy: boolean;
   onControl: (action: 'pause' | 'resume' | 'stop') => void; onRetry: (taskId: string) => void; onReview: () => void;
   /** 标红项没有可重试任务时，跳转到该成片的处理入口；阶段用于决定落到第几步。 */
@@ -12,6 +13,8 @@ export default function FormulaGenerationProgressPanel({ progress, controlState,
   onManualSpeech?: (planId: string) => void;
   /** 匹配未完成：只重跑这一条的逐句配镜，保留句位和其他条。 */
   onRetryMatching?: (planId: string) => void;
+  /** 统一配音失败：显式回退这一条为逐行配音并刷新显示新阶段（绝不自动回退）。 */
+  onFallbackNarration?: (planId: string) => void;
 }) {
   const [showAll, setShowAll] = useState(false);
   const drafts = progress.items.filter(item => item.phase === '待补镜' && item.shotGaps?.length);
@@ -55,6 +58,10 @@ export default function FormulaGenerationProgressPanel({ progress, controlState,
           {item.retryMatching && onRetryMatching && <button type="button" className="btn-secondary text-xs"
             disabled={busy || controlState !== 'running'} data-testid={`retry-matching-${item.planId}`}
             onClick={() => onRetryMatching(item.planId)}>重试匹配</button>}
+          {showsNarrationFallbackAction(item) && onFallbackNarration && <button type="button" className="btn-secondary text-xs"
+            disabled={busy} data-testid={`fallback-narration-${item.planId}`}
+            title="只把这一条成片从统一配音显式回退为逐行配音；不会自动回退，也不改其他成片"
+            onClick={() => onFallbackNarration(item.planId)}>{NARRATION_FALLBACK_LABEL}</button>}
           {item.phase === '核对原声' && onManualSpeech
             ? <button type="button" className="btn-secondary text-xs" onClick={() => onManualSpeech(item.planId)}>人工核对原声</button>
             : onHandleItem && <button type="button" className="btn-secondary text-xs" data-testid={`handle-item-${item.planId}`}

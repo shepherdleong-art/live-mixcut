@@ -289,8 +289,8 @@ function discreteDoneUsOf(file: SchedulingFile, policy: TakePolicy | null): numb
       ? facts.find(fact => policy.factIds.includes(fact.id)) ?? null
       : null;
     if (matched) {
-      return matched.kind === 'transition' && matched.doneUs !== null && matched.doneUs > matched.startUs
-        ? matched.doneUs : null;
+      return matched.kind === 'transition' && matched.doneUs !== null && matched.startUs !== null
+        && matched.doneUs > matched.startUs ? matched.doneUs : null;
     }
     // 旧冻结没有保留 actionEvidence.facts 时，才回退 file.action（legacy 兼容）；不改写 policy 安全窗约束。
   }

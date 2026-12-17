@@ -839,12 +839,31 @@ export default function LiveMixcutTaskPanel({ projectId }: LiveMixcutTaskPanelPr
       setPhaseEBusy(null);
     }
   }
+  async function fallbackFormulaNarration(planId: string) {
+    if (!selectedBatchId) return;
+    if (typeof window !== 'undefined' && !window.confirm('只回退这一条成片为逐行配音，不自动重试统一配音；确定继续吗？')) return;
+    setPhaseEBusy(`narration-fallback:${planId}`);
+    setFeedback(null);
+    try {
+      await readJson(await fetch(
+        `/api/live-mixcut/batches/${encodeURIComponent(selectedBatchId)}/formula/outputs/${encodeURIComponent(planId)}/narration-fallback?projectId=${encodeURIComponent(projectId)}`,
+        { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) },
+      ));
+      await loadWorkspace(selectedBatchId);
+      setFeedback({ kind: 'success', message: '已回退逐行配音并排队新的配音阶段，进度面板会显示新阶段；未自动回退其他成片。' });
+    } catch (fallbackError) {
+      setFeedback({ kind: 'error', message: fallbackError instanceof Error ? fallbackError.message : '回退逐行配音失败，请重试' });
+    } finally {
+      setPhaseEBusy(null);
+    }
+  }
   const formulaProgress = workspace && formulaGeneration
     ? <FormulaGenerationProgressPanel progress={formulaGeneration} controlState={workspace.batch.controlState}
       busy={phaseEBusy !== null} onControl={action => void controlBatch(action)} onRetry={taskId => void retryRenderTask(taskId)}
       onReview={() => { setReviewFocus(null); setActiveStep(2); }}
       onHandleItem={handleProgressItem} onManualSpeech={planId => setManualSpeechPlanId(planId)}
-      onRetryMatching={planId => void retryFormulaMatching(planId)} /> : null;
+      onRetryMatching={planId => void retryFormulaMatching(planId)}
+      onFallbackNarration={planId => void fallbackFormulaNarration(planId)} /> : null;
   // 第三步不再用进度条重复时间轴的状态，但暂停/停止批次仍要在顶栏可用。
   const batchControls = activeStep === 2 && workspace && formulaGeneration && !formulaGeneration.finished
     && workspace.batch.controlState !== 'stopped' ? (
