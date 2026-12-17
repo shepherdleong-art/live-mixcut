@@ -34,6 +34,12 @@ import { batchOutputReviewContext, type BatchReviewContext } from './review-cont
 import { readBatchCoverRecommendations } from './formula/cover-recommendation-view.ts';
 import type { CoverRecommendationResult } from './formula/cover-recommendations.ts';
 import { manualMediaForClip, readFormulaManualMedia } from './formula/manual-media.ts';
+import { buildReviewGuidance, type ReviewGuidance, type ReviewGuidanceAssetFact, type ReviewGuidanceUnavailableCode } from './formula/review-guidance.ts';
+import { readFormulaLineMatch } from './formula/line-match-store.ts';
+import type { FormulaMaterialView } from './formula/material-view.ts';
+import { readFormulaScheduleOutputOwner, readFormulaScheduleStage, readFormulaScheduleStageResult } from './formula/schedule.ts';
+import type { FormulaLineMatchDocument } from './formula/line-matching.ts';
+import type { FormulaSelection } from './formula/selection.ts';
 import { FINAL_EDIT_FPS } from '../media-core/render-contract.ts';
 import { suggestShotGapFills, type ShotGapSuggestion } from './formula/shot-gap-suggestions.ts';
 import { alignPictureDurationUs } from './media-duration-basis.ts';
@@ -130,6 +136,8 @@ export interface BatchOutputClipEditView {
   packaging?: FinalEditPackagingConfig;
   presentationLocks?: FormulaPresentationLocks;
   reviewContext?: BatchReviewContext;
+  /** 只读配镜指导（可选）：推荐/建议不进入 reviewContext、审批 hash 或审核门槛。 */
+  guidance?: ReviewGuidance;
   /** Formula outputs keep the generation preset; a page-local selector cannot change it. */
   outputPreset?: OutputPresetId;
   planId: string;
@@ -655,6 +663,191 @@ function audioEditsKey(audio: unknown): string {
 }
 
 /**
+ * 逐句配镜记录的冻结快照校验：选片阶段保存的每句 lineMatch 必须与这条记录一致。
+ * 按条重试匹配会就地替换同一 planId 的记录；历史成片引用的旧选片阶段需要能识别出
+ * 「记录已被更新」，不能拿新结果冒充旧版的依据。
+ */
+function lineMatchSnapshotProblem(document: FormulaLineMatchDocument, selection: FormulaSelection): string | null {
+  const slots = Array.isArray(selection.slots) ? selection.slots : [];
+  if (slots.length !== document.lines.length) {
+    return `句数不一致（记录 ${document.lines.length} 句，选片冻结 ${slots.length} 句）`;
+  }
+  for (const line of document.lines) {
+    const slot = slots.find(item => item.clipId === line.lineIndex) ?? slots[line.lineIndex];
+    if (!slot?.lineMatch) return `第 ${line.lineIndex + 1} 句缺少选片时冻结的配镜快照`;
+    const snapshot = slot.lineMatch;
+    if (snapshot.lineIndex !== line.lineIndex || snapshot.code !== line.code || snapshot.score !== line.score
+      || snapshot.takeInUs !== line.takeInUs || snapshot.takeOutUs !== line.takeOutUs || snapshot.source !== line.source) {
+      return `第 ${line.lineIndex + 1} 句的配镜结论与选片时不一致`;
+    }
+    if (line.status !== 'matched') {
+      const expected = line.status === 'match_failed' ? 'match_failed' : 'no_candidate';
+      if (slot.gap?.status !== expected) return `第 ${line.lineIndex + 1} 句的缺口状态与配镜记录不一致`;
+    }
+  }
+  return null;
+}
+
+/** 合并素材池视图与素材资料：一次性按批次读取，供 guidance 判断当前可用/废片/排除/有效片段。 */
+function guidanceAssetFacts(base: ReviewGuidanceAssetFact[], materialView: FormulaMaterialView | null): ReviewGuidanceAssetFact[] {
+  if (!materialView) return base;
+  const itemById = new Map(materialView.items.map(item => [item.assetId, item]));
+  const merged = base.map((asset): ReviewGuidanceAssetFact => {
+    const item = itemById.get(asset.assetId);
+    if (!item) return asset;
+    return {
+      ...asset, disabled: item.disabled, available: asset.available && item.available,
+      usableInUs: item.usableInUs, usableOutUs: item.usableOutUs,
+    };
+  });
+  const present = new Set(base.map(asset => asset.assetId));
+  for (const item of materialView.items) {
+    if (present.has(item.assetId)) continue;
+    merged.push({
+      assetId: item.assetId, displayName: null, contentFingerprint: item.contentFingerprint,
+      inPool: false, excluded: false, disabled: item.disabled, available: item.available,
+      usableInUs: item.usableInUs, usableOutUs: item.usableOutUs,
+    });
+  }
+  return merged;
+}
+
+/**
+ * 只读装配：把这一版成片冻结的 schedule 阶段/选片阶段与同一请求的逐句配镜记录绑起来，
+ * 再交给纯模型 buildReviewGuidance。任何缺失或不匹配都降级为 unavailable，绝不读取
+ * 最新 retry 的记录来冒充历史依据；本函数不写库、不改 schema。
+ */
+function readOutputReviewGuidance(
+  db: Database.Database,
+  projectId: string,
+  batchId: string,
+  planId: string,
+  input: {
+    outputVersionId: string | null;
+    arrangement: Record<string, unknown> | null;
+    formulaBasis: ReturnType<typeof effectiveFormulaOutputBasis>;
+    clips: BatchOutputClipView[];
+    poolAssets: BatchOutputPoolAssetView[];
+    shotGaps: FormulaShotGap[];
+    originalShotGaps: FormulaShotGap[];
+    audioPlan: FormulaOutputAudioPlan | undefined;
+    reviewContext: BatchReviewContext | undefined;
+    subtitleCues: BatchOutputSubtitleCueView[];
+  },
+): ReviewGuidance | undefined {
+  if (!input.arrangement?.formula) return undefined;
+  const baseAssets: ReviewGuidanceAssetFact[] = input.poolAssets.map(asset => ({
+    assetId: asset.assetId, displayName: asset.displayName, contentFingerprint: asset.contentFingerprint,
+    inPool: true, excluded: asset.excluded, disabled: false, available: true,
+    usableInUs: asset.usableInUs, usableOutUs: asset.usableOutUs,
+  }));
+  const common = {
+    planId, outputVersionId: input.outputVersionId, editRevision: readEditRevision(input.arrangement),
+    clips: input.clips, shotGaps: input.shotGaps, originalShotGaps: input.originalShotGaps,
+    issues: input.reviewContext?.issues ?? [], subtitleCues: input.subtitleCues,
+    audioPlan: input.audioPlan ? {
+      clips: input.audioPlan.clips.map(clip => ({
+        id: clip.id, kind: clip.kind,
+        ...(clip.linkedVideoClipId ? { linkedVideoClipId: clip.linkedVideoClipId } : {}),
+        timelineStartUs: clip.timelineStartUs, timelineEndUs: clip.timelineEndUs,
+      })),
+    } : null,
+  };
+  const basis = input.formulaBasis;
+  const unavailable = (code: ReviewGuidanceUnavailableCode, reason: string) =>
+    buildReviewGuidance({ ...common, timelineStageId: basis?.timelineStageId ?? null,
+      selectionStageId: basis?.selectionStageId ?? null, assets: baseAssets, unavailable: { code, reason } });
+  try {
+    if (!basis || !input.outputVersionId) {
+      return unavailable('schedule_missing', '这一版成片缺少冻结的排片依据，无法核对逐句配镜');
+    }
+    const timelineStageId = basis.timelineStageId;
+    const selectionStageId = basis.selectionStageId;
+    let schedule: ReturnType<typeof readFormulaScheduleStageResult> = null;
+    let scheduleSelectionStageId: string | null = null;
+    try {
+      const stage = readFormulaScheduleStage(db, timelineStageId);
+      scheduleSelectionStageId = stage.selectionStageId;
+      schedule = readFormulaScheduleStageResult(db, timelineStageId);
+    } catch {
+      schedule = null;
+    }
+    if (!schedule || scheduleSelectionStageId !== selectionStageId) {
+      return buildReviewGuidance({ ...common, timelineStageId, selectionStageId, assets: baseAssets,
+        unavailable: { code: 'schedule_missing', reason: '这一版成片缺少冻结的排片结果，或排片阶段与选片阶段对不上' } });
+    }
+    const owner = readFormulaScheduleOutputOwner(db, input.outputVersionId, timelineStageId, selectionStageId);
+    if (!owner || owner.planId !== planId) {
+      return buildReviewGuidance({ ...common, timelineStageId, selectionStageId, assets: baseAssets,
+        unavailable: { code: 'schedule_mismatch', reason: '这一版成片不是由所引用的排时间阶段产生，不能作为本版依据' } });
+    }
+    let selectionRow: { resultJson: string; createdAt: string } | undefined;
+    let stageRow: { requestId: string; planId: string; revision: number } | undefined;
+    try {
+      selectionRow = db.prepare('SELECT resultJson, createdAt FROM live_mixcut_stage_results WHERE stageId=?')
+        .get(selectionStageId) as { resultJson: string; createdAt: string } | undefined;
+    } catch { selectionRow = undefined; }
+    try {
+      stageRow = db.prepare("SELECT requestId, planId, revision FROM live_mixcut_formula_stages WHERE id=? AND kind='select'")
+        .get(selectionStageId) as { requestId: string; planId: string; revision: number } | undefined;
+    } catch { stageRow = undefined; }
+    let selection: FormulaSelection | null = null;
+    if (selectionRow) {
+      try { selection = JSON.parse(selectionRow.resultJson) as FormulaSelection; } catch { selection = null; }
+    }
+    if (!selectionRow || !selection || !stageRow || stageRow.planId !== planId || stageRow.requestId !== owner.requestId) {
+      return buildReviewGuidance({ ...common, timelineStageId, selectionStageId, assets: baseAssets, schedule,
+        selection: selection ?? undefined,
+        unavailable: { code: 'selection_missing', reason: '这一版成片的选片结果缺失或不属于这次生成，无法核对配镜依据' } });
+    }
+    const hasMatchTable = Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='live_mixcut_formula_line_matches'").get());
+    if (!hasMatchTable) {
+      return buildReviewGuidance({ ...common, timelineStageId, selectionStageId, assets: baseAssets, schedule, selection,
+        unavailable: { code: 'match_missing', reason: '这一版成片没有逐句配镜记录（旧数据或匹配尚未完成）' } });
+    }
+    let stored: ReturnType<typeof readFormulaLineMatch> = null;
+    let matchInvalid = false;
+    try { stored = readFormulaLineMatch(db, planId); } catch { matchInvalid = true; }
+    if (matchInvalid) {
+      return buildReviewGuidance({ ...common, timelineStageId, selectionStageId, assets: baseAssets, schedule, selection,
+        unavailable: { code: 'match_data_invalid', reason: '这一版成片的逐句配镜记录损坏或版本不受支持' } });
+    }
+    const rejectMatch = (code: ReviewGuidanceUnavailableCode, reason: string) =>
+      buildReviewGuidance({ ...common, timelineStageId, selectionStageId, assets: baseAssets, schedule, selection,
+        unavailable: { code, reason } });
+    if (!stored) {
+      return rejectMatch('match_missing', '这一版成片没有可关联的逐句配镜记录（旧数据或匹配尚未完成）');
+    }
+    if (stored.requestId !== owner.requestId || stored.planId !== planId) {
+      return rejectMatch('match_scope_mismatch', '逐句配镜记录不属于这次生成请求，不能作为这一版的依据');
+    }
+    if (stored.revision !== stored.document.revision || stored.inputFingerprint !== stored.document.inputFingerprint) {
+      return rejectMatch('match_data_invalid', '逐句配镜记录的版本与指纹不一致');
+    }
+    if (stored.revision > stageRow.revision) {
+      return rejectMatch('match_version_mismatch', '逐句配镜记录已在后续重试中更新，与这一版成片冻结的依据不一致');
+    }
+    if (Number.isFinite(Date.parse(stored.createdAt)) && Number.isFinite(Date.parse(selectionRow.createdAt))
+      && Date.parse(stored.createdAt) > Date.parse(selectionRow.createdAt)) {
+      return rejectMatch('match_version_mismatch', '逐句配镜记录写于这一版选片完成之后，不能冒充这一版的依据');
+    }
+    const snapshotProblem = lineMatchSnapshotProblem(stored.document, selection);
+    if (snapshotProblem) {
+      return rejectMatch('match_version_mismatch', `逐句配镜记录与这一版选片冻结的结论不一致：${snapshotProblem}`);
+    }
+    let materialView: FormulaMaterialView | null = null;
+    try { materialView = readFormulaMaterialView(db, projectId, batchId); } catch { materialView = null; }
+    return buildReviewGuidance({
+      ...common, timelineStageId, selectionStageId, assets: guidanceAssetFacts(baseAssets, materialView), schedule, selection,
+      match: { document: stored.document, revision: stored.revision, inputFingerprint: stored.inputFingerprint,
+        planId: stored.planId, requestId: stored.requestId },
+    });
+  } catch {
+    return unavailable('read_failed', '读取配镜依据失败，仍可浏览全部素材并手动剪辑');
+  }
+}
+
+/**
  * 编辑器数据视图：当前候选版本的片段/口播/字幕/封面/BGM，
  * 以及冻结池全部素材的使用标记（clips ∪ cover，全批次版本维度）。
  */
@@ -873,6 +1066,15 @@ export function getBatchOutputArrangementView(
   if (formulaPreview && !formulaAvailable) formulaPreview.message = '实拍公式制作暂不可用；已保存的画面、声音和修改仍保留。';
   else if (formulaPreview && readOnlyReason) formulaPreview.message = readOnlyReason;
   else if (formulaPreview && !editable) formulaPreview.message = '当前批次只读；已保存的画面、声音和修改仍保留。';
+  const reviewContext = lineage.currentVersionId
+    ? batchOutputReviewContext(db, lineage.currentVersionId, arrangement) : undefined;
+  // 只读配镜指导：可选字段，不写库、不改 reviewContext / 审批 hash / 审核门槛。
+  const guidance = arrangement?.formula
+    ? readOutputReviewGuidance(db, projectId, batchId, planId, {
+      outputVersionId: lineage.currentVersionId, arrangement, formulaBasis, clips, poolAssets,
+      shotGaps, originalShotGaps, audioPlan, reviewContext, subtitleCues,
+    })
+    : undefined;
   return {
     planId,
     batchVersionId: lineage.batchVersionId,
@@ -909,7 +1111,8 @@ export function getBatchOutputArrangementView(
     subtitleCues,
     packaging: parsePackagingConfig(arrangement?.packaging),
     ...(arrangement?.formula ? { scriptCoverTitle: readScriptCoverTitle(db, planId) } : {}),
-    ...(lineage.currentVersionId ? { reviewContext: batchOutputReviewContext(db, lineage.currentVersionId, arrangement) } : {}),
+    ...(reviewContext ? { reviewContext } : {}),
+    ...(guidance ? { guidance } : {}),
     ...(arrangement?.formula ? { presentationLocks: readFormulaPresentationLocks(arrangement.presentationLocks, readEditRevision(arrangement)) } : {}),
     ...(formulaPreset ? { outputPreset: formulaPreset } : {}),
     subtitleOverride: hasManualSubtitleOverride(arrangement),
