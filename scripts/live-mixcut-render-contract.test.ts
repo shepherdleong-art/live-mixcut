@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import Database from 'better-sqlite3';
-import { resolveFullRenderContractHash, resolveFullRenderContract, computeFullRenderContractHash, resolveCoverContractHash } from '../lib/live-mixcut/cover-contract.ts';
+import { resolveFullRenderContractHash, resolveFullRenderContract, computeFullRenderContractHash, resolveCoverContract, resolveCoverContractHash } from '../lib/live-mixcut/cover-contract.ts';
 
 // Public render identity seam. The database supplies frozen inputs; assertions
 // observe only the contract used to queue, reuse and accept rendered outputs.
@@ -84,6 +84,47 @@ try {
   const metadataOnly = { ...arrangement, review: { decision: 'approved' }, warnings: ['审片提醒'],
     music: { ...arrangement.music, sourceHistory: [{ fileFingerprint: 'sha256:old-music' }] } };
   assert.equal(identity(metadataOnly), baseline, '审核状态、提醒和撤销音乐历史不改变实际渲染输入');
+  identity();
+  const coverOnly = (value: Record<string, unknown> = arrangement) => {
+    db.prepare('UPDATE live_mixcut_output_versions SET arrangementJson=? WHERE id=?').run(JSON.stringify(value), 'out');
+    return resolveCoverContract(db, 'out');
+  };
+  const coverOnlyHash = (value: Record<string, unknown> = arrangement) => {
+    db.prepare('UPDATE live_mixcut_output_versions SET arrangementJson=? WHERE id=?').run(JSON.stringify(value), 'out');
+    return resolveCoverContractHash(db, 'out');
+  };
+  const fullHash = (value: Record<string, unknown> = arrangement) => {
+    db.prepare('UPDATE live_mixcut_output_versions SET arrangementJson=? WHERE id=?').run(JSON.stringify(value), 'out');
+    return resolveFullRenderContractHash(db, 'out');
+  };
+  const baseCover = coverOnly();
+  assert.deepEqual([baseCover.preset, baseCover.outputWidth, baseCover.outputHeight], ['3:4', 1080, 1440]);
+  const coverBaseHash = coverOnlyHash();
+  const coverWithAsset = { ...arrangement, cover: { assetId: 'b', timeUs: 500_000 } };
+  const coverAssetHash = coverOnlyHash(coverWithAsset);
+  assert.notEqual(coverAssetHash, coverBaseHash, '封面素材与截帧变化必须使封面契约失效');
+  const coverWithFraming = { ...coverWithAsset, cover: { ...coverWithAsset.cover, framing: { scale: 1.4, offsetX: 0.2, offsetY: -0.1 } } };
+  const coverFramingHash = coverOnlyHash(coverWithFraming);
+  assert.notEqual(coverFramingHash, coverAssetHash, '封面构图变化必须使封面契约失效');
+  assert.deepEqual(coverOnly(coverWithFraming).framing, { scale: 1.4, offsetX: 0.2, offsetY: -0.1 });
+  const coverWithTitle = { ...coverWithFraming, cover: { ...coverWithFraming.cover, title: { primary: '原标题', secondary: '副标题' } } };
+  const coverTitleHash = coverOnlyHash(coverWithTitle);
+  assert.notEqual(coverTitleHash, coverFramingHash, '封面标题变化必须使封面契约失效');
+  assert.equal(coverOnly(coverWithTitle).title?.primary, '原标题');
+  assert.notEqual(coverOnlyHash({ ...coverWithTitle, cover: { ...coverWithTitle.cover, title: { primary: '新标题', secondary: '副标题' } } }),
+    coverTitleHash, '仅标题文字变化也必须使封面契约失效');
+  assert.notEqual(coverOnlyHash({ ...coverWithTitle, cover: { ...coverWithTitle.cover, timeUs: 600_000 } }), coverTitleHash, '仅截帧变化也必须使封面契约失效');
+  const nineSixteenCover = coverOnly({ ...coverWithTitle, preset: '9:16' });
+  assert.deepEqual([nineSixteenCover.preset, nineSixteenCover.outputWidth, nineSixteenCover.outputHeight], ['9:16', 1080, 1920]);
+  assert.notEqual(coverOnlyHash({ ...coverWithTitle, preset: '9:16' }), coverTitleHash, '目标画幅是封面契约的一部分');
+  const inertCoverFields = {
+    ...coverWithTitle,
+    warnings: ['仅展示提醒'],
+    coverRecommendations: { candidates: [{ assetId: 'a', timeUs: 100_000 }], unavailableReason: null },
+    presentationReviewSnapshot: { decision: 'approved' },
+  };
+  assert.equal(coverOnlyHash(inertCoverFields), coverTitleHash, '推荐/审核展示等只读信息不改变封面契约');
+  assert.equal(fullHash(inertCoverFields), fullHash(coverWithTitle), '推荐/审核展示等只读信息不改变整片渲染契约');
   identity();
   db.prepare('UPDATE live_mixcut_assets SET contentFingerprint=? WHERE id=?').run('sha256:replaced-video', 'b');
   assert.notEqual(resolveFullRenderContractHash(db, 'out'), baseline, '非封面镜头实际文件身份变化也必须使旧视频失效');

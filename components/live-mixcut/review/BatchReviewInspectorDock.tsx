@@ -15,6 +15,7 @@ import { ClipFramingControl } from '@/components/mixcut/ClipFramingControl';
 import BatchTextStyleEditor from '../BatchTextStyleEditor';
 import BatchCoverDraftPreview from '../BatchCoverDraftPreview';
 import BatchCoverEditorDrawer, { type BatchCoverEditorDraft } from '../BatchCoverEditorDrawer';
+import BatchCoverRecommendations from '../BatchCoverRecommendations';
 import type { InspectorTab, SelectionTarget, UnifiedFilmState } from './types';
 import type { FormulaReviewMark } from '@/lib/live-mixcut/formula/selection-summary';
 import type { FormulaGenerationHistoryEntry, FormulaOutputVersionSummary } from '@/lib/live-mixcut/formula/output-versions';
@@ -176,6 +177,13 @@ export default function BatchReviewInspectorDock({
   // Cover Drawer state
   const poolAssetsById = useMemo(() => new Map(poolAssets.map((a) => [a.assetId, a])), [poolAssets]);
   const coverAsset = arrangement?.coverAssetId ? (poolAssetsById.get(arrangement.coverAssetId) ?? null) : null;
+  // 推荐只把候选带入既有封面精调草稿；人工当前封面仍由 arrangement 决定，未应用前不改。
+  const [coverEditorSeed, setCoverEditorSeed] = useState<{ assetId: string; timeUs: number } | null>(null);
+  const [prevCoverSeedPlanId, setPrevCoverSeedPlanId] = useState<string | null>(null);
+  if ((planId ?? null) !== prevCoverSeedPlanId) {
+    setPrevCoverSeedPlanId(planId ?? null);
+    setCoverEditorSeed(null);
+  }
 
   // 实拍原声与配音分别调节，避免两类声音被迫使用同一增益。
   const sourceClips = arrangement?.audioPlan?.clips.filter(clip => clip.kind === 'source') ?? [];
@@ -382,7 +390,7 @@ export default function BatchReviewInspectorDock({
         <button
           type="button"
           className={`${styles.inspectorTabBtn} ${inspectorTab === 'cover' ? styles.inspectorTabActive : ''}`}
-          onClick={() => { onTabChange('cover'); onOpenCoverEditor(); }}
+          onClick={() => { setCoverEditorSeed(null); onTabChange('cover'); onOpenCoverEditor(); }}
         >
           封面
         </button>
@@ -643,7 +651,7 @@ export default function BatchReviewInspectorDock({
                 <button
                   type="button"
                   className="btn-secondary mt-1 inline-flex h-7 items-center gap-1 px-2.5 text-xs text-accent"
-                  onClick={onOpenCoverEditor}
+                  onClick={() => { setCoverEditorSeed(null); onOpenCoverEditor(); }}
                 >
                   <span>封面精调</span>
                   <Icon name="chevron-right" size={11} />
@@ -651,21 +659,33 @@ export default function BatchReviewInspectorDock({
               </div>
             </div>
 
+            <BatchCoverRecommendations
+              recommendations={arrangement.coverRecommendations}
+              currentAssetId={arrangement.coverAssetId}
+              currentTimeUs={arrangement.coverTimeUs}
+              disabled={!arrangement.editable}
+              onChoose={(choice) => {
+                setCoverEditorSeed(choice);
+                onOpenCoverEditor();
+              }}
+            />
+
             <BatchCoverEditorDrawer
               key={film.planId}
               active={coverEditorOpen}
               assets={poolAssets}
-              initialAssetId={arrangement.coverAssetId}
-              initialTimeUs={arrangement.coverTimeUs}
+              initialAssetId={coverEditorSeed?.assetId ?? arrangement.coverAssetId}
+              initialTimeUs={coverEditorSeed?.timeUs ?? arrangement.coverTimeUs}
               title={arrangement.coverTitle}
               scriptCoverTitle={arrangement.scriptCoverTitle}
               framing={arrangement.coverFraming}
               outputPreset={outputPreset}
+              recommendations={arrangement.coverRecommendations}
               packaging={arrangement.packaging}
               packagingPreviewUrl={`/api/live-mixcut/batches/${encodeURIComponent(batchId)}/outputs/${encodeURIComponent(film.planId)}/packaging-preview?projectId=${encodeURIComponent(projectId)}`}
               version={arrangement.outputVersionId ? { editRevision: arrangement.editRevision, outputVersionId: arrangement.outputVersionId } : undefined}
               busy={!arrangement.editable}
-              onClose={onCloseCoverEditor}
+              onClose={() => { setCoverEditorSeed(null); onCloseCoverEditor(); }}
               onApply={async (draft: BatchCoverEditorDraft) => {
                 const ok = await onMediaEdit(film.planId, {
                   type: 'set_cover',

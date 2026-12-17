@@ -31,6 +31,8 @@ import { freezeFormulaMusicEdit, readFormulaMusicSource } from './formula/output
 import { DEFAULT_MUSIC_DUCKING, readMusicDucking, type MusicDuckingConfig } from '../media-core/music-ducking.ts';
 import { readFormulaPresentationLocks, readScriptCoverTitle, reassignFormulaPresentation, type FormulaPresentationLocks } from './formula/output-presentation.ts';
 import { batchOutputReviewContext, type BatchReviewContext } from './review-context.ts';
+import { readBatchCoverRecommendations } from './formula/cover-recommendation-view.ts';
+import type { CoverRecommendationResult } from './formula/cover-recommendations.ts';
 import { manualMediaForClip, readFormulaManualMedia } from './formula/manual-media.ts';
 import { FINAL_EDIT_FPS } from '../media-core/render-contract.ts';
 import { suggestShotGapFills, type ShotGapSuggestion } from './formula/shot-gap-suggestions.ts';
@@ -175,6 +177,8 @@ export interface BatchOutputClipEditView {
   batchMusicDefaults: { gainDb: number; fadeInSec: number; fadeOutSec: number; ducking?: MusicDuckingConfig };
   musicLibrary: BatchOutputMusicTrackView[];
   poolAssets: BatchOutputPoolAssetView[];
+  /** 只读封面候选；不参与 reviewContext/issueSetHash、审批或渲染契约。 */
+  coverRecommendations?: CoverRecommendationResult;
   sourceWarnings?: string[];
   sourceConflictAssetIds?: string[];
   sourceConflictGroups?: BatchSourceConflictGroup[];
@@ -930,6 +934,9 @@ export function getBatchOutputArrangementView(
     },
     batchMusicDefaults: { ...batchMusicDefaults, ...(arrangement?.formula ? { ducking: { ...DEFAULT_MUSIC_DUCKING } } : {}) },
     musicLibrary,
+    coverRecommendations: readBatchCoverRecommendations(db, {
+      projectId, batchId, planId, outputVersionId: lineage.currentVersionId, poolAssets, clips,
+    }),
     poolAssets,
   };
 }
