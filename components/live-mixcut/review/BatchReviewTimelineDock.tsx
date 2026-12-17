@@ -10,6 +10,8 @@ import { TimelineShortcutsDialog } from '@/components/timeline/TimelineShortcuts
 import { Icon } from '@/components/ui/Icon';
 import type { BatchOutputClipEditView, BatchOutputPoolAssetView } from '@/lib/live-mixcut/output-arrangement';
 import type { BatchReviewIssue } from '@/lib/live-mixcut/review-context';
+import type { ReviewGuidanceMarker, ReviewGuidanceMarkerKind } from '@/lib/live-mixcut/formula/review-guidance';
+import { layoutGuidanceMarkers } from './review-ui-state';
 import { audioClips } from '@/lib/media-core/audio-edit';
 import { reviewAudioClips } from './audio-tracks';
 import { FINAL_EDIT_FPS } from '@/lib/media-core/render-contract';
@@ -35,6 +37,18 @@ const MIN_CLIP_US = 500_000;
 const SNAP_THRESHOLD_PX = 9;
 
 export type ReviewRowFilter = 'all' | 'pending' | 'approved' | 'overlap' | 'replacement' | 'marked' | 'red' | 'yellow' | 'gaps';
+
+function guidanceMarkerGlyph(kind: ReviewGuidanceMarkerKind): string {
+  switch (kind) {
+    case 'gap': return '缺';
+    case 'self_check': return '检';
+    case 'action_conflict': return '冲';
+    case 'action_uncertain': return '疑';
+    case 'continuity_risk': return '续';
+    case 'suggestion': return '议';
+    default: return '•';
+  }
+}
 
 type Arrangement = BatchOutputClipEditView;
 
@@ -81,6 +95,11 @@ export interface BatchReviewTimelineDockProps {
   onOpenSource?: (planId: string, clipId: string) => void;
   /** 从缺口块直接打开素材库补镜；保存后由工作台聚焦下一处。 */
   onFillGap?: (planId: string, gapId: string, assetId?: string) => void;
+  /** 点击时间轴配镜问题/建议标记：由工作台统一选中成片、seek 并进入配镜核对。 */
+  onOpenGuidanceMarker?: (planId: string, marker: ReviewGuidanceMarker) => void;
+  /** 快捷键说明弹窗打开时由工作台统一拦截底层剪辑快捷键（受控可选）。 */
+  shortcutsDialogOpen?: boolean;
+  onShortcutsDialogOpenChange?: (open: boolean) => void;
 }
 
 /** 取某成片指定音轨的片段列表与源音频总时长。 */
@@ -136,6 +155,9 @@ export default function BatchReviewTimelineDock({
   onOpenCoverEditor,
   onOpenSource,
   onFillGap,
+  onOpenGuidanceMarker,
+  shortcutsDialogOpen,
+  onShortcutsDialogOpenChange,
 }: BatchReviewTimelineDockProps) {
   const onSeek = playhead.seek;
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -191,8 +213,20 @@ export default function BatchReviewTimelineDock({
   const cancelTrimRef = useRef<(() => void) | null>(null);
   useEffect(() => () => cancelTrimRef.current?.(), [films]);
 
-  // Keyboard shortcut dialog modal state
-  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  // Keyboard shortcut dialog modal state（可由工作台受控，让全局快捷键守卫先于弹窗失效）
+  const [localShortcutsOpen, setLocalShortcutsOpen] = useState(false);
+  const shortcutsOpen = shortcutsDialogOpen ?? localShortcutsOpen;
+  const setShortcutsOpen = (open: boolean) => {
+    if (onShortcutsDialogOpenChange) onShortcutsDialogOpenChange(open);
+    else setLocalShortcutsOpen(open);
+  };
+  const [openMarkerCluster, setOpenMarkerCluster] = useState<string | null>(null);
+  useEffect(() => {
+    if (!openMarkerCluster) return;
+    const close = () => setOpenMarkerCluster(null);
+    document.addEventListener('pointerdown', close);
+    return () => document.removeEventListener('pointerdown', close);
+  }, [openMarkerCluster]);
   const { zoom, changeZoom, inputRef: zoomInputRef } = useTimelineZoom({
     scrollRef, playheadSec: playhead.read, leadingWidth: 284, minimum: 30, maximum: 180, step: 10,
     shortcutsEnabled: !shortcutsOpen,
@@ -1357,13 +1391,15 @@ export default function BatchReviewTimelineDock({
             const selfCheckFindings = (arrangement?.reviewContext?.issues ?? []).filter(issue => issue.kind === 'self_check');
             const redCount = selfCheckFindings.filter(issue => issue.tone === 'red').length;
             const yellowCount = selfCheckFindings.filter(issue => issue.tone === 'yellow').length;
+            // 06：只读 guidance markers 投影到独立小标尺；不进 reviewContext / issueSetHash / red 阻断。
+            const guidanceMarkers = layoutGuidanceMarkers(arrangement?.guidance?.markers, zoom).clusters;
 
             return (
               <div
                 key={film.planId}
                 className={`${styles.filmRow} ${hasSourceAudio ? styles.filmRowWithSource : ''} ${isEditing ? styles.filmRowEditing : ''} ${
                   !isVisible ? styles.filmRowHidden : ''
-                }`}
+                } ${guidanceMarkers.length ? styles.filmRowWithGuidance : ''}`}
                 onClick={() => {
                   if (selectedPlanId !== film.planId) {
                     onSelectFilm(film.planId);
@@ -1633,6 +1669,73 @@ export default function BatchReviewTimelineDock({
                 <div
                   className={styles.filmTrackArea}
                 >
+                  {/* 配镜问题标记：独立薄标尺，不叠在片段/裁切手柄/播放头/缺口精调上 */}
+                  {guidanceMarkers.length > 0 && (
+                    <div className={styles.guidanceMarkerRail} role="group"
+                      aria-label={`成片 ${film.seq} 配镜问题标记（${guidanceMarkers.length} 处）`}
+                      data-testid={`guidance-marker-rail-${film.planId}`}>
+                      {guidanceMarkers.map(cluster => {
+                        const clusterKey = `${film.planId}:${cluster.id}`;
+                        const open = openMarkerCluster === clusterKey;
+                        const levelClass = cluster.level === 'red' ? styles.guidanceMarkerRed
+                          : cluster.level === 'yellow' ? styles.guidanceMarkerYellow
+                            : cluster.level === 'gap' ? styles.guidanceMarkerGap
+                              : styles.guidanceMarkerQuiet;
+                        return (
+                          <Fragment key={cluster.id}>
+                            <button
+                              type="button"
+                              className={`${styles.guidanceMarkerPin} ${levelClass} ${open ? styles.guidanceMarkerPinOpen : ''}`}
+                              style={{ left: Math.max(cluster.leftPx, 10) }}
+                              data-testid={`guidance-marker-${film.planId}-${cluster.id}`}
+                              data-marker-count={cluster.count}
+                              data-marker-kind={cluster.kind}
+                              data-marker-level={cluster.level}
+                              aria-label={`成片 ${film.seq} 配镜提醒：${cluster.title}`}
+                              aria-expanded={cluster.count > 1 ? open : undefined}
+                              title={cluster.title}
+                              onClick={event => {
+                                event.stopPropagation();
+                                if (cluster.count === 1) {
+                                  setOpenMarkerCluster(null);
+                                  onOpenGuidanceMarker?.(film.planId, cluster.markers[0]!);
+                                } else {
+                                  setOpenMarkerCluster(open ? null : clusterKey);
+                                }
+                              }}
+                            >
+                              {cluster.count > 1 ? cluster.count : guidanceMarkerGlyph(cluster.kind)}
+                            </button>
+                            {open && cluster.count > 1 && (
+                              <div className={styles.guidanceMarkerPopover} role="group"
+                                aria-label={`成片 ${film.seq} 聚合配镜提醒`}
+                                data-testid={`guidance-marker-popover-${film.planId}`}
+                                style={{ left: Math.max(8, Math.min(cluster.leftPx - 12, Math.max(8, totalTrackPx - 220))) }}
+                                onPointerDown={event => event.stopPropagation()}
+                                onClick={event => event.stopPropagation()}>
+                                {cluster.markers.map(marker => (
+                                  <button
+                                    key={marker.id}
+                                    type="button"
+                                    data-marker-kind={marker.kind}
+                                    title={marker.message}
+                                    onClick={event => {
+                                      event.stopPropagation();
+                                      setOpenMarkerCluster(null);
+                                      onOpenGuidanceMarker?.(film.planId, marker);
+                                    }}
+                                  >
+                                    <span className="font-semibold">第 {marker.lineIndex !== undefined ? marker.lineIndex + 1 : '?'} 句</span> · {marker.message}
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+                          </Fragment>
+                        );
+                      })}
+                    </div>
+                  )}
+
                   {/* Track 1: Subtitles */}
                   <div className={styles.trackSubtitle}>
                     {subtitleCues.map(cue => (

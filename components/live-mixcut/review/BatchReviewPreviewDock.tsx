@@ -12,6 +12,7 @@ import FormulaOutputPreview from '../formula/FormulaOutputPreview';
 import { LutVideoPlayer } from '../LutVideoPlayer';
 import { useProxyPlaybackPreference } from '../proxy-playback-preference';
 import type { UnifiedFilmState } from './types';
+import { applyPreviewComparison, type MatchSide, type PreviewComparisonOverride } from './review-ui-state';
 import styles from './batch-unified-review.module.css';
 
 const INTRO_SEC = FINAL_EDIT_INTRO_FRAMES / FINAL_EDIT_FPS;
@@ -50,6 +51,9 @@ export interface BatchReviewPreviewDockProps {
   reviewError?: string | null;
   poolAssets: BatchOutputPoolAssetView[];
   onRefreshPreview?: () => Promise<void>;
+  /** A/B 同声预演 B：只临时替换目标片段画面来源；不改 arrangement/audioTimeline/LUT/字幕/包装，不写库。 */
+  comparison?: PreviewComparisonOverride | null;
+  abPreview?: { side: MatchSide; lineIndex: number; candidateDisplayName: string; candidateCode: string } | null;
 }
 
 export default function BatchReviewPreviewDock({
@@ -70,6 +74,8 @@ export default function BatchReviewPreviewDock({
   reviewError,
   poolAssets,
   onRefreshPreview,
+  comparison = null,
+  abPreview = null,
 }: BatchReviewPreviewDockProps) {
   const playheadSec = useSyncExternalStore(playhead.subscribe, playhead.read, playhead.read);
   const { proxyPlayback } = useProxyPlaybackPreference();
@@ -123,9 +129,21 @@ export default function BatchReviewPreviewDock({
   const [movingClip, setMovingClip] = useState(false);
   const corrections = useMemo(() => failure && arrangement?.editable && previewFilm?.executionTask?.status === 'failed'
     ? pictureCorrections(arrangement) : [], [arrangement, failure, previewFilm?.executionTask?.status]);
-  const clips = useMemo<BatchTimelinePreviewClip[]>(() => (arrangement?.clips ?? []).map(clip => ({
-    ...clip, playbackRate: clip.playbackRate ?? 1,
-  })), [arrangement?.clips]);
+  // 临时 A/B 画面覆盖只用原始数值作依赖，播放头部 tick 不重建 clips/重启画面槽或声音。
+  // 同一 audioTimeline、字幕、包装叠层与 LUT 映射继续沿用当前成片。
+  const compareClipId = comparison?.clipId ?? null;
+  const compareAssetId = comparison?.assetId ?? null;
+  const compareStartUs = comparison?.sourceStartUs ?? 0;
+  const compareEndUs = comparison?.sourceEndUs ?? 0;
+  const clips = useMemo<BatchTimelinePreviewClip[]>(() => {
+    const base = (arrangement?.clips ?? []).map(clip => ({
+      ...clip, playbackRate: clip.playbackRate ?? 1,
+    }));
+    if (!compareClipId || !compareAssetId) return base;
+    return applyPreviewComparison(base, {
+      clipId: compareClipId, assetId: compareAssetId, sourceStartUs: compareStartUs, sourceEndUs: compareEndUs,
+    });
+  }, [arrangement?.clips, compareClipId, compareAssetId, compareStartUs, compareEndUs]);
   const coverUrl = (() => {
     if (!previewFilm?.coverAttemptId) return null;
     const params = new URLSearchParams({
@@ -407,6 +425,13 @@ export default function BatchReviewPreviewDock({
           </div>
         ) : arrangement ? (
           <div className={styles.previewScreen} style={previewAsset ? { display: 'none' } : undefined}>
+            {abPreview && (
+              <div role="status" data-testid="ab-preview-badge" data-ab-side={abPreview.side}
+                className="absolute right-2 top-2 z-30 max-w-[70%] truncate rounded-md border border-accent/50 bg-surface/95 px-2 py-1 text-[11px] font-medium text-accent shadow">
+                配镜预演 · 第 {abPreview.lineIndex + 1} 句 · {abPreview.side === 'candidate'
+                  ? `B 建议：${abPreview.candidateDisplayName}（${abPreview.candidateCode}）` : 'A 当前画面'} · 同声仅预览未保存
+              </div>
+            )}
             {arrangement.formulaPreview && <div className="absolute left-2 top-2 z-20 rounded bg-surface px-2 py-1 text-[11px] text-ink-secondary" role="status">
               {checking ? '修改已保存，正在检查本次修改。'
                 : preparingCover ? '正在生成封面，完成后即可确认这条成片。'

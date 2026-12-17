@@ -363,18 +363,20 @@
 .inspectorTabs {
   display: flex;
   border-bottom: 1px solid var(--color-hairline);
-  padding: 0 8px;
+  padding: 0 4px;
   background: var(--color-surface-subtle);
-  gap: 2px;
+  gap: 0;
   flex-shrink: 0;
 }
 
 .inspectorTabBtn {
   flex: 1;
-  padding: 8px 4px;
-  font-size: 11px;
+  min-width: 0;
+  padding: 8px 2px;
+  font-size: 10px;
   font-weight: 500;
   text-align: center;
+  white-space: nowrap;
   border-bottom: 2px solid transparent;
   color: var(--color-ink-secondary);
   transition: all 0.15s;
@@ -1196,3 +1198,79 @@
 
 .subtitleChip .trimHandle { width: 6px; touch-action: none; }
 .subtitleChip .trimHandle::after { left: 2px; width: 2px; }
+
+/* 06 配镜问题标记：独立薄 rail，位于字幕/视频/音频轨之上，不拦截片段拖拽、裁切手柄、缺口精调或播放头。 */
+.filmRowWithGuidance {
+  height: auto;
+}
+.guidanceMarkerRail {
+  position: relative;
+  flex: 0 0 16px;
+  height: 16px;
+  margin-top: -2px;
+  pointer-events: none;
+}
+.guidanceMarkerPin {
+  position: absolute;
+  top: 1px;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 14px;
+  padding: 0 3px;
+  border: 1px solid var(--color-hairline);
+  border-radius: 999px;
+  background: var(--color-surface);
+  color: var(--color-ink-secondary);
+  font-size: 8px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  pointer-events: auto;
+  z-index: 12;
+  transition: filter 0.12s, box-shadow 0.12s;
+}
+.guidanceMarkerPin:hover,
+.guidanceMarkerPin:focus-visible {
+  filter: brightness(1.08);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-accent) 35%, transparent);
+  outline: none;
+}
+.guidanceMarkerRed { background: var(--color-fail); border-color: var(--color-fail); color: #fff; }
+.guidanceMarkerYellow { background: var(--color-warn); border-color: var(--color-warn); color: #fff; }
+.guidanceMarkerGap { background: var(--color-warn-tint); border: 1px dashed var(--color-warn); color: var(--color-warn); }
+.guidanceMarkerQuiet { background: var(--color-surface); border-color: var(--color-hairline); color: var(--color-ink-secondary); }
+.guidanceMarkerPinOpen { box-shadow: 0 0 0 2px var(--color-accent); }
+.guidanceMarkerPopover {
+  position: absolute;
+  top: 18px;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: max-content;
+  min-width: 190px;
+  max-width: 300px;
+  padding: 5px;
+  border: 1px solid var(--color-hairline);
+  border-radius: 8px;
+  background: var(--color-surface);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
+  pointer-events: auto;
+}
+.guidanceMarkerPopover button {
+  display: block;
+  padding: 4px 6px;
+  border-radius: 5px;
+  background: var(--color-surface-subtle);
+  color: var(--color-ink);
+  font-size: 10px;
+  line-height: 1.35;
+  text-align: left;
+  white-space: normal;
+  cursor: pointer;
+}
+.guidanceMarkerPopover button:hover { color: var(--color-accent); }

@@ -16,7 +16,10 @@ import BatchTextStyleEditor from '../BatchTextStyleEditor';
 import BatchCoverDraftPreview from '../BatchCoverDraftPreview';
 import BatchCoverEditorDrawer, { type BatchCoverEditorDraft } from '../BatchCoverEditorDrawer';
 import BatchCoverRecommendations from '../BatchCoverRecommendations';
-import type { InspectorTab, SelectionTarget, UnifiedFilmState } from './types';
+import BatchReviewMatchPanel from './BatchReviewMatchPanel';
+import type { InspectorTab, ReviewReturnInspectorTab, SelectionTarget, UnifiedFilmState } from './types';
+import type { MatchDraft, MatchSide } from './review-ui-state';
+import type { ReviewGuidanceCandidate } from '@/lib/live-mixcut/formula/review-guidance';
 import type { FormulaReviewMark } from '@/lib/live-mixcut/formula/selection-summary';
 import type { FormulaGenerationHistoryEntry, FormulaOutputVersionSummary } from '@/lib/live-mixcut/formula/output-versions';
 import { BGM_ACCEPT_EXTENSIONS, rescanBgmLibraryTracks, uploadBgmLibraryFiles } from '@/lib/live-mixcut/bgm-library-client';
@@ -40,6 +43,19 @@ export interface BatchReviewInspectorDockProps {
   coverEditorOpen: boolean;
   onOpenCoverEditor: () => void;
   onCloseCoverEditor: () => void;
+  /** 第六入口「配镜核对」：只读核对与 A/B 同声预演；草稿由工作台统一持有并在过期时停播。 */
+  matchLineIndex: number | null;
+  onMatchLineChange: (lineIndex: number) => void;
+  matchDraft: MatchDraft | null;
+  matchNotice: string | null;
+  matchBusy: boolean;
+  matchReturnTab: ReviewReturnInspectorTab;
+  onStartMatchAudition: (lineIndex: number, candidate: ReviewGuidanceCandidate) => void;
+  onSetMatchSide: (side: MatchSide) => void;
+  onReplayMatchAudition: () => void;
+  onCancelMatchAudition: () => void;
+  onAdoptMatchCandidate: (lineIndex: number, candidate: ReviewGuidanceCandidate) => void | Promise<unknown>;
+  onReturnFromMatch: () => void;
 }
 
 export default function BatchReviewInspectorDock({
@@ -60,6 +76,18 @@ export default function BatchReviewInspectorDock({
   coverEditorOpen,
   onOpenCoverEditor,
   onCloseCoverEditor,
+  matchLineIndex,
+  onMatchLineChange,
+  matchDraft,
+  matchNotice,
+  matchBusy,
+  matchReturnTab,
+  onStartMatchAudition,
+  onSetMatchSide,
+  onReplayMatchAudition,
+  onCancelMatchAudition,
+  onAdoptMatchCandidate,
+  onReturnFromMatch,
 }: BatchReviewInspectorDockProps) {
   const arrangement = film?.arrangement;
   const planId = film?.planId;
@@ -401,6 +429,15 @@ export default function BatchReviewInspectorDock({
         >
           配音BGM
         </button>
+        <button
+          type="button"
+          className={`${styles.inspectorTabBtn} ${inspectorTab === 'match' ? styles.inspectorTabActive : ''}`}
+          data-testid="inspector-tab-match"
+          title="配镜核对（仅主动打开或点击问题标记时进入；不丢其它页签草稿）"
+          onClick={() => onTabChange('match')}
+        >
+          配镜核对
+        </button>
       </div>
 
       <div className={styles.inspectorScroll}>
@@ -485,6 +522,25 @@ export default function BatchReviewInspectorDock({
             </li>)}
           </ul>
         </details>}
+        {/* 第六入口：配镜核对（只读依据 + A/B 临时预演；手动编辑照常可用） */}
+        {inspectorTab === 'match' && (
+          <BatchReviewMatchPanel
+            film={film}
+            selection={selection}
+            explicitLineIndex={matchLineIndex}
+            onSelectLine={onMatchLineChange}
+            matchDraft={matchDraft}
+            notice={matchNotice}
+            busy={matchBusy}
+            returnTab={matchReturnTab}
+            onReturnTab={onReturnFromMatch}
+            onStartAudition={onStartMatchAudition}
+            onSetSide={onSetMatchSide}
+            onReplay={onReplayMatchAudition}
+            onCancelAudition={onCancelMatchAudition}
+            onAdopt={onAdoptMatchCandidate}
+          />
+        )}
         {(inspectorTab === 'packaging' || inspectorTab === 'cover') && <FormulaPresentationLocks
           key={`${film.planId}:${arrangement.outputVersionId}`} view={arrangement} onEdit={onMediaEdit} />}
         {inspectorTab === 'packaging' && <BatchPackagingEditor key={`${film.planId}:${arrangement.outputVersionId}`} view={arrangement} onJumpToCover={() => onJumpToCover(film.planId)}
