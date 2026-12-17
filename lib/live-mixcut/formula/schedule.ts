@@ -28,6 +28,8 @@ export interface FormulaScheduleStageInput {
   formatVersion: 1;
   /** 排片算法的版本；算法一变就按新输入重排一次，不沿用旧结果。旧记录没有这个字段。 */
   schedulingVersion?: string;
+  /** 04：按真实词级时间规划切点的规则版本；不传走旧切点规则。 */
+  cutFitVersion?: import('../scheduling/types.ts').CutFitVersion;
   voiceStageId: string;
   narrationStageId: string | null;
 }
@@ -179,6 +181,8 @@ export interface FormulaSchedulePlanInput {
   lineTakes?: readonly SchedulingLineTake[];
   /** 02：显式新规则；旧阶段结果不传保持旧行为。 */
   editorialRulesVersion?: import('../editorial/action-state-policy.ts').EditorialRulesVersion;
+  /** 04：显式切点规则版本；不传、无可靠词、人工锁定、外部整篇均分或缺口时保持旧规则。 */
+  cutFitVersion?: import('../scheduling/types.ts').CutFitVersion;
 }
 
 /** 纯计算：排片计算 + 逐条检查。规矩 h 不通过时抛错，由调用方让这条成片带原因失败。 */
@@ -196,7 +200,8 @@ export function buildFormulaSchedulePlan(input: FormulaSchedulePlanInput): Timel
   const timeline = arrangeFormulaTime({ batchUsage: input.batchUsage, plan: input.plan, materials: input.materials, narrations: narration,
     judgment: input.judgment, scriptNumber: input.script.scriptNumber, copyIndex: input.script.copyIndex,
     ...(input.lineTakes?.length ? { lineTakes: input.lineTakes } : {}),
-    ...(input.editorialRulesVersion ? { editorialRulesVersion: input.editorialRulesVersion } : {}) });
+    ...(input.editorialRulesVersion ? { editorialRulesVersion: input.editorialRulesVersion } : {}),
+    ...(input.cutFitVersion ? { cutFitVersion: input.cutFitVersion } : {}) });
   if (external) {
     timeline.sounds = [{ id: `narration:${external.lineIndex}`, kind: 'narration', slotIndex: null,
       lineIndexes: lines.map(line => line.index), logicalCode: null, assetId: null,
