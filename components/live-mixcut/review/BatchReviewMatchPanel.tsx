@@ -3,8 +3,8 @@
 import type { ReviewGuidanceCandidate, ReviewGuidanceLine, ReviewGuidanceMarker } from '@/lib/live-mixcut/formula/review-guidance';
 import type { ReviewReturnInspectorTab, SelectionTarget, UnifiedFilmState } from './types';
 import {
-  describeGuidanceModification, guidanceCandidateKey, guidanceLineForSelection, matchDraftCandidateKey,
-  resolveMatchAdoption, type MatchDraft, type MatchSide,
+  describeGuidanceModification, guidanceCandidateKey, guidanceLineAtTime, guidanceLineForSelection,
+  matchDraftCandidateKey, resolveMatchAdoption, type MatchDraft, type MatchSide,
 } from './review-ui-state';
 
 const TAB_LABEL: Record<ReviewReturnInspectorTab, string> = {
@@ -64,8 +64,23 @@ export default function BatchReviewMatchPanel({
   const available = Boolean(guidance && guidance.status === 'available' && arrangement);
   const explicitLine = explicitLineIndex !== null
     ? guidance?.lines.find(line => line.lineIndex === explicitLineIndex) ?? null : null;
+  const selectionLine = available && guidance && arrangement && selection && selection.planId === guidance.planId
+    ? (() => {
+      const direct = guidanceLineForSelection(guidance, selection);
+      if (direct) return direct;
+      if (selection.kind === 'subtitle' && selection.cueId) {
+        const cue = arrangement.subtitleCues.find(item => item.id === selection.cueId);
+        if (cue) return guidanceLineAtTime(guidance, cue.startUs + 1);
+      }
+      if (selection.kind === 'audio' && selection.clipId) {
+        const sound = arrangement.audioPlan?.clips.find(item => item.id === selection.clipId);
+        if (sound) return guidanceLineAtTime(guidance, sound.timelineStartUs + 1);
+      }
+      return null;
+    })()
+    : null;
   const activeLine = available
-    ? (explicitLine ?? guidanceLineForSelection(guidance, selection) ?? guidance?.lines[0] ?? null)
+    ? (explicitLine ?? selectionLine ?? guidance?.lines[0] ?? null)
     : null;
   const draftForLine = activeLine && matchDraft && matchDraft.planId === arrangement?.planId
     && matchDraft.lineIndex === activeLine.lineIndex ? matchDraft : null;
