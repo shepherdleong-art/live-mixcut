@@ -9,7 +9,7 @@
  * - 候选 eligible / decision / reasonCode / rejectedReason 原样来自 02 的统一判断；
  * - 选择理由原样来自逐句配镜记录的 reason（旧记录只有笼统原因时不编造「因为避重」）；
  * - 未绑定的配镜记录（证据缺失/版本不匹配）只返回 unavailable，不拿最新 retry 冒充历史依据；
- * - 004 的 cutDecisions 目前不存在，输入未提供时输出省略。
+ * - 04 已排出的 cutDecisions 原样透传（顶层与所属句），没有就省略。
  */
 import { createHash } from 'node:crypto';
 import { FINAL_EDIT_FPS } from '../../media-core/render-contract.ts';
@@ -23,6 +23,7 @@ import type { FormulaShotGap } from './shot-gaps.ts';
 import type { FormulaSelection } from './selection.ts';
 import type { FormulaScheduleStageResult } from './schedule.ts';
 import type { BatchReviewIssue } from '../review-context.ts';
+import type { CutDecision } from '../scheduling/types.ts';
 
 const FRAME_US = 1_000_000 / FINAL_EDIT_FPS;
 
@@ -309,6 +310,8 @@ export interface ReviewGuidanceLine {
   orderChanged: boolean;
   target: ReviewGuidanceLineTarget;
   candidates: ReviewGuidanceCandidate[];
+  /** 04 切点规划给这一句的原样决策（原因/锚点/帧范围）；旧排片或未启用时省略。 */
+  cutDecisions?: CutDecision[];
 }
 
 export interface ReviewGuidance {
@@ -324,7 +327,7 @@ export interface ReviewGuidance {
   lines: ReviewGuidanceLine[];
   markers: ReviewGuidanceMarker[];
   changes?: ReviewGuidanceChanges;
-  /** 04 cutDecisions 存在时按原样透传；当前没有该来源时字段省略。 */
+  /** 04 cutDecisions 存在时按原样透传；没有该来源时字段省略。 */
   cutDecisions?: readonly unknown[];
 }
 
@@ -407,12 +410,19 @@ export function buildReviewGuidance(input: ReviewGuidanceInput): ReviewGuidance 
     markers: [],
     ...(input.cutDecisions && input.cutDecisions.length ? { cutDecisions: input.cutDecisions } : {}),
   };
-  if (!available) return { ...base, markers: buildMarkers(input, null, new Map()) };
+  if (!available) {
+    const earlyCuts = input.cutDecisions?.length ? input.cutDecisions
+      : (input.schedule?.timeline && Array.isArray(input.schedule.timeline.cutDecisions) && input.schedule.timeline.cutDecisions.length
+        ? input.schedule.timeline.cutDecisions : undefined);
+    return { ...base, ...(earlyCuts ? { cutDecisions: earlyCuts } : {}), markers: buildMarkers(input, null, new Map()) };
+  }
 
   const schedule = input.schedule!;
   const match = input.match!;
   const selection = input.selection ?? null;
   const timeline = schedule.timeline;
+  const timelineCutDecisions: CutDecision[] = Array.isArray(timeline.cutDecisions) ? timeline.cutDecisions : [];
+  if (timelineCutDecisions.length) base.cutDecisions = input.cutDecisions?.length ? input.cutDecisions : timelineCutDecisions;
   const scheduleClips = timeline.clips ?? [];
   const scheduleSounds = timeline.sounds ?? [];
   const clips = input.clips;
@@ -622,6 +632,7 @@ export function buildReviewGuidance(input: ReviewGuidanceInput): ReviewGuidance 
       };
     });
 
+    const lineCutDecisions = timelineCutDecisions.filter(decision => (decision.lineIndexes ?? []).includes(matchLine.lineIndex));
     lines.push({
       lineIndex: matchLine.lineIndex, text: matchLine.text, paragraph: matchLine.paragraph, need: matchLine.need,
       matchStatus: matchLine.status,
@@ -638,6 +649,7 @@ export function buildReviewGuidance(input: ReviewGuidanceInput): ReviewGuidance 
         timelineStartUs: gap.timelineStartUs, timelineEndUs: gap.timelineEndUs })),
       modifications, modified: modifications.length > 0,
       orderChanged: changes.reordered, target, candidates,
+      ...(lineCutDecisions.length ? { cutDecisions: lineCutDecisions } : {}),
     });
   }
   lines.sort((left, right) => left.lineIndex - right.lineIndex);

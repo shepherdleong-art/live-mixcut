@@ -667,6 +667,30 @@ function baseInput(over: Partial<ReviewGuidanceInput> = {}): ReviewGuidanceInput
   console.log('纯模型 7：缺证据/版本不匹配 unavailable 仍返回全部池素材 通过');
 }
 
+// 8. 04 已排进冻结 timeline 的 cutDecisions：顶层与所属句原样透传，没有就省略。
+{
+  const decision = {
+    lineIndexes: [0], logicalCode: 'M1', assetId: 'a-place', candidateId: 'cand-place-a',
+    sourceInUs: 0, sourceOutUs: 1_600_000, timelineStartFrame: 0, timelineEndFrame: 40,
+    anchor: { text: '放绘本', startUs: 0, endUs: 1_600_000 }, doneUs: 800_000, holdFrames: 10,
+    sharedFromLine: null, borrowedFrames: 0, reason: '按动作完成点保留余量',
+  };
+  const input = baseInput();
+  (input.schedule!.timeline as unknown as Record<string, unknown>).cutDecisions = [decision];
+  const guidance = buildReviewGuidance(input);
+  assert.deepEqual(guidance.cutDecisions, [decision], '顶层原样透传 04 cutDecisions');
+  assert.deepEqual(guidance.lines[0]!.cutDecisions, [decision], '所属句带出原样决策与原因');
+  assert.equal('cutDecisions' in guidance.lines[1]!, false, '没有决策的句子省略字段');
+  assert.equal(guidance.lines[0]!.match.reason, '按模型候选与证据核验结果选用这份原片', '不拿 04 原因覆盖配镜选择理由');
+  const without = buildReviewGuidance(baseInput());
+  assert.equal('cutDecisions' in without, false, '没有 04 cutDecisions 时省略');
+  // 配镜不可用时，冻结排片自己的 cutDecisions 仍然可以只读透传，不生成新结论。
+  const unavailable = buildReviewGuidance(baseInput({ unavailable: { code: 'match_missing', reason: '没有配镜记录' } }));
+  assert.equal(unavailable.status, 'unavailable');
+  assert.equal(unavailable.lines.length, 0);
+  console.log('纯模型 8：04 cutDecisions 可选透传 通过');
+}
+
 // ---------------------------------------------------------------------------
 // 二、隔离数据库集成（临时库 + 假模型 + 本地合成视频；不调用任何真实服务）
 // ---------------------------------------------------------------------------
