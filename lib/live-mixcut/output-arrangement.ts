@@ -690,7 +690,10 @@ function lineMatchSnapshotProblem(document: FormulaLineMatchDocument, selection:
 
 /** 合并素材池视图与素材资料：一次性按批次读取，供 guidance 判断当前可用/废片/排除/有效片段。 */
 function guidanceAssetFacts(base: ReviewGuidanceAssetFact[], materialView: FormulaMaterialView | null): ReviewGuidanceAssetFact[] {
-  if (!materialView) return base;
+  if (!materialView) {
+    // 素材资料读取失败时不能把未知状态当可用：全部按停用/不可用呈现，推荐自然不 applyable。
+    return base.map(asset => ({ ...asset, disabled: true, available: false, usableInUs: null, usableOutUs: null }));
+  }
   const itemById = new Map(materialView.items.map(item => [item.assetId, item]));
   const merged = base.map((asset): ReviewGuidanceAssetFact => {
     const item = itemById.get(asset.assetId);
@@ -836,7 +839,12 @@ function readOutputReviewGuidance(
       return rejectMatch('match_version_mismatch', `逐句配镜记录与这一版选片冻结的结论不一致：${snapshotProblem}`);
     }
     let materialView: FormulaMaterialView | null = null;
-    try { materialView = readFormulaMaterialView(db, projectId, batchId); } catch { materialView = null; }
+    let materialViewFailed = false;
+    try { materialView = readFormulaMaterialView(db, projectId, batchId); } catch { materialViewFailed = true; materialView = null; }
+    if (materialViewFailed) {
+      // 不知道素材当前是否可用/是不是废片时绝不 fail open 成可推荐：整份 guidance 降级不可用。
+      return rejectMatch('read_failed', '读取素材资料状态失败，无法确认当前可用素材，暂不提供推荐');
+    }
     return buildReviewGuidance({
       ...common, timelineStageId, selectionStageId, assets: guidanceAssetFacts(baseAssets, materialView), schedule, selection,
       match: { document: stored.document, revision: stored.revision, inputFingerprint: stored.inputFingerprint,

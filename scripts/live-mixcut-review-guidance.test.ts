@@ -893,6 +893,20 @@ try {
   assert.equal(refreshed.guidance!.revisionKey.outputVersionId, refreshed.outputVersionId);
   const freshStored = readFormulaLineMatch(db, planId)!;
   assert.equal(refreshed.guidance!.revisionKey.matchFingerprint, freshStored.inputFingerprint);
+  // E：素材资料读取异常时不能 fail open 把未知的停用/可用状态当可用推荐；整份 guidance 降级不可用。
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    db.exec('ALTER TABLE live_mixcut_formula_asset_bindings RENAME TO live_mixcut_formula_asset_bindings_e_fixture');
+    const degraded = getBatchOutputArrangementView(db, 'p', batchId, planId);
+    assert.equal(degraded.guidance?.status, 'unavailable', '素材资料读不到时 guidance 必须 unavailable，不得把未知素材当可用');
+    assert.equal(degraded.guidance?.unavailableCode, 'read_failed');
+    assert.deepEqual(degraded.guidance?.lines, []);
+    assert.deepEqual(degraded.guidance?.poolAssetIds, degraded.poolAssets.map(asset => asset.assetId), '不可用时素材池仍可浏览');
+  } finally {
+    db.exec('ROLLBACK');
+  }
+  const restored = getBatchOutputArrangementView(db, 'p', batchId, planId);
+  assert.equal(restored.guidance?.status, 'available', '素材资料恢复后 guidance 重新可用');
   console.log('隔离数据库集成：GET guidance/只读/编辑推进 revisionKey/retry 历史版本 unavailable 全部通过');
 } finally {
   globalThis.fetch = originalFetch;
