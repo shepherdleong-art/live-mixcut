@@ -138,6 +138,7 @@ export interface ReplaySuiteResult {
     retries: number;
     failures: number;
     gaps: number;
+    assertions: number;
     assertionsPassed: number;
   };
 }
