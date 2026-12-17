@@ -3,7 +3,7 @@ import {
   COPY_MAX_CALLS, COPY_REPAIR_ATTEMPTS, COPY_VOICE_WITHDRAW_ATTEMPTS, COPY_CHARS_PER_SECOND,
   targetCharsForDuration, charBoundsForTarget, cnLength,
   splitCopiesIntoLines, findResidualRuns, copiesTooSimilar, endingMissing, ctaLineSatisfied, linesEndingMissing,
-  writeViralCopy, ViralCopyError, mapParagraphLabel, VIRAL_COPY_PROMPT_VERSION,
+  writeViralCopy, ViralCopyError, mapParagraphLabel, LEGACY_COPY_PROMPT_VERSION,
   type ViralCopyInput, type ViralCopyDeps, type ViralCopySellingPoint, type ViralCopyTemplateInput,
 } from '../lib/live-mixcut/viral/copywriter.ts';
 import type { ViralMaterialItem } from '../lib/live-mixcut/viral/material-catalog.ts';
@@ -283,7 +283,7 @@ assert.equal(endingMissing([{ label: '总结', text: '喜欢就点下方链接�
   assert.equal(result.style.cached, false);
   assert.equal(cacheWrites.length, 1, '模板拆解成功写一次缓存');
   assert.deepEqual(cacheWrites[0].modelIdentity,
-    { providerId: 'fake-text', model: 'fake-text/1', promptVersion: VIRAL_COPY_PROMPT_VERSION });
+    { providerId: 'fake-text', model: 'fake-text/1', promptVersion: LEGACY_COPY_PROMPT_VERSION });
 
   const draftCall = calls.find(call => call.kind === 'draft')!;
   const draftPrompt = draftCall.userPrompt;

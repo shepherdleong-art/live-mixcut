@@ -238,6 +238,22 @@ function planFor(pointId: string, over: Partial<ViralCopyPlanFields> = {}): Vira
   assert(noRef.some(issue => issue.code === 'evidence_mismatch' && issue.message.includes('没有引用')));
 }
 
+// 同一段可列举多款，但每个参数都要由对应款式单独支持。
+{
+  const evidenceRefs = evidenceRefsFromPoints([
+    { id: 'sp1', title: '床箱深度', factText: '标准款床箱深度20cm', limits: [{ kind: 'model', text: '仅限标准款' }] },
+    { id: 'sp2', title: '床箱深度', factText: '升级款床箱深度30cm', limits: [{ kind: 'model', text: '仅限升级款' }] },
+  ]);
+  const plan = planFor('sp1', { evidenceRefs });
+  const check = (text: string) => checkViralCopyPlan({ plan, segments: [
+    { label: '卖点', text, sellingPointIds: ['sp1', 'sp2'], evidenceRefs: ['sp1', 'sp2'] },
+    { label: '结尾', text: '点下方链接了解。', sellingPointIds: [] },
+  ] }).issues;
+  assert(check('标准款床箱深度30cm。').some(issue => issue.code === 'evidence_mismatch' && issue.severity === 'blocking'));
+  assert(check('标准款床箱深度30cm，升级款床箱深度20cm。').some(issue => issue.code === 'evidence_mismatch'));
+  assert.deepEqual(check('标准款床箱深度20cm，升级款床箱深度30cm。'), []);
+}
+
 // 8. 把详情页参数说成现场实测/亲测 → 硬标；原文自己写了实测才允许引用。
 {
   const plan = planFor('sp1');
@@ -269,6 +285,11 @@ function planFor(pointId: string, over: Partial<ViralCopyPlanFields> = {}): Vira
     draftEnding: { type: 'cta', text: tail.text }, exemptVoiceLines: [voiceLine] });
   assert.equal(trusted.issues.some(item => item.code === 'measurement_claim'), false,
     '已采用且逐字引用的口播原声不按改写口吻拦亲测/实测');
+  for (const text of [voiceLine + '现场实测99cm。', '现场实测99cm。' + voiceLine]) {
+    const mixed = checkViralCopyPlan({ plan, segments: [{ ...voiceSegment, text }, tail], exemptVoiceLines: [voiceLine] });
+    assert(mixed.issues.some(item => item.code === 'measurement_claim' && item.severity === 'blocking'));
+    assert(mixed.issues.some(item => item.code === 'evidence_mismatch' && item.severity === 'blocking'));
+  }
   const dubbed = checkViralCopyPlan({ plan, segments: [voiceSegment, tail],
     draftEnding: { type: 'cta', text: tail.text }, exemptVoiceLines: [] });
   assert(dubbed.issues.some(item => item.code === 'measurement_claim' && item.severity === 'blocking'),

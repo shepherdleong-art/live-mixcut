@@ -3,6 +3,7 @@
  * 不读数据库、不调模型、不碰真实媒体或用户数据。
  */
 import assert from 'node:assert/strict';
+import { normalizeSellingPointLimits } from '../lib/live-mixcut/viral/selling-point-rules.ts';
 import {
   VIRAL_RECHECK_RULES_VERSION,
   cacheEntryForViralRecheck,
@@ -107,6 +108,14 @@ assert.equal(cacheEntryForViralRecheck({ cacheKey: baseKey, quote: null, accepte
 
 // ── 逐条校验：主张+事实+限定分别判断，整批不能互相担保 ──────────────────────
 const accepts = (input: Parameters<typeof validateViralRecheckResult>[0]) => validateViralRecheckResult(input).accepted;
+for (const fact of ['床箱深度30cm', '床箱深度20mm', '实木床箱深度20cm', '床箱深度20cm通过认证']) {
+  assert.equal(accepts({ claim: '床箱深度20cm', quote: '床箱深度20cm', fact }), false, fact);
+}
+assert.equal(accepts({ claim: '不含真皮', quote: '不含真皮', fact: '含真皮' }), false);
+assert.equal(accepts({ claim: '床箱深度20cm', quote: '床箱深度20cm', fact: '床箱深约20厘米' }), true);
+const restricted = normalizeSellingPointLimits(['限豪华款']);
+assert.equal(accepts({ claim: '床箱深度20cm', quote: '标准款床箱深度20cm', limits: restricted }), false);
+assert.equal(accepts({ claim: '床箱深度20cm', quote: '豪华款床箱深度20cm', limits: restricted }), true);
 assert.equal(accepts({ claim: '座垫厚 12 厘米', fact: '座垫厚 12 厘米', quote: '座垫厚 12cm（内部检测）' }), true, '厘米与 cm 是相同单位');
 assert.equal(accepts({ claim: '座垫厚 12.5cm', fact: '座垫厚 12.5 厘米', quote: '座垫厚 12.5cm，加厚设计' }), true);
 assert.equal(accepts({ claim: '座垫厚 12cm', fact: '座垫厚 12cm', quote: '座垫厚 125cm' }), false, '12 不能借 125');

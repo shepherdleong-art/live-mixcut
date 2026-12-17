@@ -114,6 +114,29 @@ try {
   assert.ok(batched.run!.errors.some(error => error.includes('储物卖点4') && error.includes('限定')), '限定缺失必须写明原因');
   assert.ok(!batched.run!.errors.some(error => /储物卖点[156]/.test(error)), '通过条目不能连带报错');
 
+  // 首轮已有明确结论，补查缺项时发生网络超时，退避后仍只能发缺项。
+  await newProject('partial-timeout');
+  const { ProviderDiagnosticError } = await import('../lib/script-providers/error-diagnostics.ts');
+  const attempts: string[][] = [];
+  const partial = await sp.organizeSellingPointExtraction(db, 'partial-timeout', {
+    expectedRevision: 0, verificationBudgetCalls: 3, retry: { sleep: async () => {} },
+  }, extractionModel({
+    projectId: 'partial-timeout',
+    points: batchFacts.map((fact, index) => rawPoint(`储物卖点${index + 1}`, fact, storageLimit)),
+    async batch({ items }: { items: Array<{ itemId: string; claim: string }> }) {
+      attempts.push(items.map(item => item.itemId));
+      if (attempts.length === 2) throw new ProviderDiagnosticError('timeout', '补查超时');
+      return { items: items.slice(0, 5).map(item => ({ itemId: item.itemId, evidenceQuote: quoteWithLimit(item.claim) })) };
+    },
+  }));
+  assert.equal(partial.run?.state, 'completed', partial.run?.message ?? '');
+  assert.deepEqual(attempts.map(items => items.length), [6, 1, 1]);
+  assert.deepEqual(attempts[2], attempts[0]!.slice(5));
+  assert.equal(partial.run!.counts.verifiedPoints, 6);
+  assert.equal(partial.run!.counts.excludedPoints, 0);
+  assert.equal(partial.run!.progress.verification?.completed, 6);
+  assert.equal(partial.run!.progress.recheck!.retries, 2);
+
   // ── B. RC005 不同储物尺寸、PS838 不同颜色/长度：绝不共享整批结论 ──────────────
   await newProject('variants');
   const variantPoints = [

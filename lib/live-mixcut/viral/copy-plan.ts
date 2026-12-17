@@ -11,6 +11,7 @@ import { isViralPlatformUsable, type ViralPlatform } from './platforms.ts';
 import { tokenizeViralTemplateMatch } from './templates.ts';
 import { CERT_WORDS, MATERIAL_WORDS, type ViralSellingPointLimitKind } from './selling-point-rules.ts';
 import { CLAIM_RULES } from './copy-check.ts';
+import { assignedVoiceParts } from './voice-quota.ts';
 import type {
   ViralCopySegment,
   ViralCopySellingPoint,
@@ -18,7 +19,8 @@ import type {
   ViralCopyWarning,
 } from './copywriter.ts';
 
-export const COPY_PLAN_VERSION = 'copy-plan/1' as const;
+import { COPY_PLAN_VERSION } from './writing-version.ts';
+export { COPY_PLAN_VERSION };
 export type ViralCopyPlanVersion = typeof COPY_PLAN_VERSION;
 
 /** 每条写稿要回答的一个明确买家问题。问题由卖点标题/事实派生，并标明来源。 */
@@ -207,13 +209,31 @@ export function buyerQuestionForPoint(point: ViralCopySellingPoint, evidence?: V
   };
 }
 
+/** 新稿从本次运行取计划，追加时继承的旧稿和补写稿从各自的回执取。 */
+export function copyPlanForReview(item: Partial<ViralCopyPlanFields> | undefined,
+  notes: Partial<ViralCopyPlanFields>): ViralCopyPlanFields | null {
+  const source = item ?? notes;
+  if (source.planVersion !== COPY_PLAN_VERSION || !source.buyerQuestion || !source.evidenceRefs
+    || !source.ending || !source.coverage) return null;
+  return {
+    planVersion: COPY_PLAN_VERSION, primaryPointId: source.primaryPointId ?? source.buyerQuestion.pointId,
+    buyerQuestion: source.buyerQuestion, evidenceRefs: source.evidenceRefs, ending: source.ending,
+    coverage: source.coverage, candidateActions: source.candidateActions ?? [],
+  };
+}
+
 /** 限定原文里真正用于核对适用范围的词（去掉“仅/适用/款”等泛词）。 */
 function scopeTokensOf(limit: string): string[] {
   const stripped = String(limit).normalize('NFKC')
-    .replace(/仅适用于|只适用于|适用于|适用|仅限于|仅限|仅|只|限定|型号|款式|规格|颜色|版本|系列|产品|商品|均|都|可|请|选择|购买|前|确认|和|与|及|或|的|为|是|中|内|款|型|色/g, ' ')
-    .replace(/[\s\p{P}\p{S}]/gu, '')
-    .trim();
-  return stripped.length >= 2 ? [stripped] : [];
+    .replace(/仅适用于|只适用于|适用于|适用|仅限于|仅限|仅|只|限定|^限|型号|款式|规格|颜色|版本|系列|产品|商品|均|都|可|请|选择|购买|前|确认|的|为|是|款|型/g, ' ');
+  const named = normalizeCopyPlanText(limit);
+  return stripped.split(/[、,，/和与及或]/u).map(normalizeCopyPlanText).flatMap(token => {
+    // A款/B款不能丢失；“标准款”也不能只凭正文写了“执行标准”就认定适用。
+    if (token && named.includes(`${token}款`) && (token.length === 1 || GENERIC_VARIANT_CORES.has(token))) {
+      return [`${token}款`];
+    }
+    return token.length >= 2 ? [token] : [];
+  });
 }
 
 function actionDescriptionOf(fact: Omit<ViralCopyCandidateAction, 'id' | 'materialCode' | 'assetId' | 'contentFingerprint' | 'evidenceVersion' | 'usableInUs' | 'usableOutUs' | 'description'>): string {
@@ -599,6 +619,173 @@ export function endingLineSatisfied(text: string): boolean {
   return ENDING_ACTION.test(String(text ?? ''));
 }
 
+/** 只豁免与切行实际采用的原声一致的部分。前后配音需要独立保留并核对。 */
+function narrationOnly(text: string, voiceLines: readonly string[]): string {
+  for (const line of voiceLines) {
+    if (!line) continue;
+    const parts = assignedVoiceParts(text, line);
+    if (parts.some(part => part.assigned)) {
+      text = parts.filter(part => !part.assigned).map(part => part.text).join('。');
+    }
+  }
+  return text.normalize('NFKC');
+}
+
+function evidenceScopes(ref: ViralCopyPlanEvidenceRef): string[] {
+  const explicit = ref.applicableModels.flatMap(scopeTokensOf);
+  if (explicit.length) return explicit;
+  // 旧回执可能只在引文开头保留了款名。
+  const names = new Set<string>();
+  for (const source of [ref.title, ref.factText, ref.evidenceQuote]) {
+    for (const match of source.matchAll(/(?:^|[，,。；;、\s])(?:仅适用于|仅限|限)?([\p{Script=Han}a-zA-Z0-9]{1,8}款)/gu)) {
+      if (!/^(这|那|哪|一|每|同|多|本|该)款$/.test(match[1]!)) names.add(normalizeCopyPlanText(match[1]!));
+    }
+  }
+  return [...names];
+}
+
+/** 详情页可能同时列多款。按明确的款式拆开比较句，每款只查自己的证据。 */
+function scopedClaims(text: string, cited: ViralCopyPlanEvidenceRef[], scopes: Map<string, string[]>) {
+  const names = [...new Set([...scopes.values()].flat())];
+  const mentions = (part: string) => {
+    const normalized = normalizeCopyPlanText(part);
+    const hits = names.filter(name => normalized.includes(name));
+    return hits.filter(name => !hits.some(other => other !== name && other.includes(name)));
+  };
+  const spoken = mentions(text);
+  if (!spoken.length) return [{ text, cited }];
+  const parts = spoken.length > 1 ? text.split(/(?<=[，,。！？；;!?])/u) : [text];
+  let current = spoken;
+  return parts.flatMap(part => {
+    const here = mentions(part);
+    if (here.length) current = here;
+    // “两款都…”的同一断言须在每款下分别成立，不能合并各款的数字集合。
+    return current.map(name => ({ text: part, cited: cited.filter(ref => scopes.get(ref.pointId)?.includes(name)) }));
+  });
+}
+
+function checkEvidence(text: string, cited: ViralCopyPlanEvidenceRef[], index: number,
+  pushIssue: (issue: ViralCopyPlanIssue) => void) {
+  const combined = cited.map(ref => [ref.factText, ref.evidenceQuote, ...ref.applicableModels, ...ref.limits.map(limit => limit.text)]
+    .filter(Boolean).join('\n')).join('\n');
+  const combinedCanonical = normalizeCopyPlanText(combined);
+
+  const lineQuantities = quantityPairsOf(text);
+  const hasNumber = lineQuantities.length > 0;
+  const hasMaterial = new RegExp(MATERIAL_WORDS.source, 'g').test(text)
+    || new RegExp(CERT_WORDS.source, 'g').test(text);
+  const matchedClaimTerms: string[] = [];
+  for (const rule of CLAIM_RULES) {
+    const re = new RegExp(rule.re.source, 'g');
+    for (const match of text.matchAll(re)) if (match[0]) matchedClaimTerms.push(match[0]);
+  }
+  const hasClaim = matchedClaimTerms.length > 0;
+  const needsOriginal = hasNumber || hasMaterial || hasClaim;
+
+  if (!cited.length) {
+    if (needsOriginal) {
+      pushIssue({ code: 'evidence_mismatch', severity: 'blocking',
+        message: '这一句写了数字/材质/功效说法，但没有引用任何一条原文证据，不能核对',
+        segmentIndexes: [index] });
+    }
+  } else {
+    // 数字 + 单位：必须能在所引原文（factText / evidenceQuote / limits）里找到同一个数和单位。
+    if (hasNumber) {
+      const sourceQuantities = quantityPairsOf(combined);
+      const sourceNumbers = new Set(sourceQuantities.map(item => item.number));
+      for (const quantity of lineQuantities) {
+        if (!sourceNumbers.has(quantity.number)) {
+          pushIssue({ code: 'evidence_mismatch', severity: 'blocking',
+            message: `数字「${quantity.number}」在所引原文里找不到，不能自己推算或改数`,
+            segmentIndexes: [index], hits: [quantity.number] });
+          continue;
+        }
+        if (quantity.unit) {
+          const lineUnit = quantity.unit;
+          const compatible = sourceQuantities.filter(item => item.number === quantity.number
+            && item.unit !== null && unitKeyOf(item.unit) === unitKeyOf(lineUnit));
+          if (!compatible.length) {
+            pushIssue({ code: 'evidence_mismatch', severity: 'blocking',
+              message: `数字「${quantity.number}」的单位「${quantity.unit}」在所引原文里找不到`,
+              segmentIndexes: [index], hits: [`${quantity.number}${quantity.unit}`] });
+          }
+        }
+      }
+    }
+    // 材质/认证词：所引原文必须出现同一个词。
+    const materialTerms = new Set<string>();
+    for (const pattern of [MATERIAL_WORDS, CERT_WORDS]) {
+      const re = new RegExp(pattern.source, 'g');
+      for (const match of text.matchAll(re)) if (match[0]) materialTerms.add(match[0]);
+    }
+    for (const term of materialTerms) {
+      if (!combinedCanonical.includes(normalizeCopyPlanText(term))) {
+        pushIssue({ code: 'evidence_mismatch', severity: 'blocking',
+          message: `材质/认证说法「${term}」在所引原文里找不到`, segmentIndexes: [index], hits: [term] });
+      }
+    }
+    // 功效/极限说法：规则命中的具体说法必须在所引原文里出现。
+    for (const term of new Set(matchedClaimTerms)) {
+      if (!combinedCanonical.includes(normalizeCopyPlanText(term))) {
+        pushIssue({ code: 'evidence_mismatch', severity: 'blocking',
+          message: `说法「${term}」在所引原文里找不到，详情页没写就不能说`, segmentIndexes: [index], hits: [term] });
+      }
+    }
+    // 适用款/型号：写了某个具体款式/型号/配色，必须在所引原文里出现；不得套用另一款的参数。
+    const mentionRe = /([\p{Script=Han}A-Za-z0-9]{1,10})(款|型号|配色|色)/gu;
+    for (const match of text.matchAll(mentionRe)) {
+      const mention = match[0];
+      if (GENERIC_VARIANT_WORDS.has(mention)) continue;
+      const rawCore = mention.replace(/(?:配色|颜色|色|款|型号|版本)$/u, '');
+      // 去掉紧贴在款式名前的泛词（仅/只/适用/支持/可以/这是…），避免把整句前缀当款式名。
+      const core = rawCore.replace(
+        /^(?:(?:仅|只|都|也|和|与|及|的|了|在|是|对|把|给|用|选|买|看|说|这|那|每|各|全|更|很|就|才|又|还|可|以|能|需|要|别|不|无|非|适|合|支|持|兼|容|限|于|所|有|全|部|任|何|其|他|另|还|以)+)/u,
+        '',
+      ).replace(/(?:配色|颜色|色|款|型号|版本)$/u, '');
+      if (core.length < 2 || GENERIC_VARIANT_CORES.has(core)) continue;
+      const normalizedCore = normalizeCopyPlanText(core);
+      const suffixMatch = normalizedCore.length > 4
+        ? Array.from({ length: Math.min(4, normalizedCore.length - 1) }, (_, offset) => 2 + offset)
+          .some(length => combinedCanonical.includes(normalizedCore.slice(-length)))
+        : false;
+      if (!combinedCanonical.includes(normalizedCore) && !suffixMatch
+        && !combinedCanonical.includes(normalizeCopyPlanText(mention))) {
+        const supported = cited.flatMap(ref => ref.applicableModels).filter(Boolean);
+        pushIssue({ code: 'model_mismatch', severity: 'blocking',
+          message: `写了「${mention}」，但所引原文${supported.length ? `只支持「${Array.from(new Set(supported)).join('；')}」` : '没有这个适用款/型号'}`,
+          segmentIndexes: [index], hits: [mention] });
+      }
+    }
+    // 有适用款限定的参数/材质/功效：同句要说明范围（黄标，不硬拦）。
+    const scopeLimits = cited.flatMap(ref => ref.applicableModels).filter(Boolean);
+    if (needsOriginal && scopeLimits.length) {
+      const textCanonical = normalizeCopyPlanText(text);
+      const mentionedScope = scopeLimits.some(limit => {
+        const tokens = scopeTokensOf(limit);
+        return tokens.length > 0 && tokens.some(token => textCanonical.includes(token));
+      });
+      if (!mentionedScope) {
+        pushIssue({ code: 'model_scope_missing', severity: 'advisory',
+          message: `这条参数/材质有适用款限制（${Array.from(new Set(scopeLimits)).join('；')}），同一句没有说明适用范围，请人工核对`,
+          segmentIndexes: [index], hits: scopeLimits });
+      }
+    }
+  }
+
+  // 把详情页原文参数说成现场实测/验证：原文没有这个说法就是编造过程。
+  // 真实采用且逐字一致的口播原声是固定原文，不能按改写口吻判它编造；纯配音/改写句仍拦。
+  const measurementRe = new RegExp(MEASUREMENT_RE.source, 'g');
+  for (const match of text.matchAll(measurementRe)) {
+    const term = match[0];
+    if (!term) continue;
+    if (!combinedCanonical.includes(normalizeCopyPlanText(term))) {
+      pushIssue({ code: 'measurement_claim', severity: 'blocking',
+        message: `把原文参数写成了「${term}」：所引原文没有这个现场实测/验证说法，实拍外形不能证明测量结果`,
+        segmentIndexes: [index], hits: [term] });
+    }
+  }
+}
+
 const BLOCKING_PLAN_CODES = new Set<ViralCopyPlanIssueCode>([
   'question_unanswered', 'evidence_mismatch', 'model_mismatch', 'measurement_claim', 'action_mismatch',
 ]);
@@ -613,6 +800,7 @@ export function checkViralCopyPlan(input: ViralCopyPlanCheckInput): ViralCopyPla
   const issues: ViralCopyPlanIssue[] = [];
   const actionRefs: ViralCopyPlanActionReference[] = [];
   const evidenceById = new Map(plan.evidenceRefs.map(ref => [ref.pointId, ref]));
+  const scopes = new Map(plan.evidenceRefs.map(ref => [ref.pointId, evidenceScopes(ref)]));
   const actionsById = new Map(plan.candidateActions.map(action => [action.id, action]));
   const primary = plan.buyerQuestion;
   const pushIssue = (issue: ViralCopyPlanIssue) => {
@@ -662,15 +850,7 @@ export function checkViralCopyPlan(input: ViralCopyPlanCheckInput): ViralCopyPla
 
   // 2) 逐段核对原文依据、适用款、现场实测口吻和动作。
   for (const [index, segment] of segments.entries()) {
-    const rawText = String(segment.text ?? '');
-    const text = rawText.normalize('NFKC');
-    const normalizedRaw = normalizeCopyPlanText(rawText);
-    // 只有正文逐字包含一条已知/本次采用的口播原声整句时，整段才按原声豁免写稿事实核对。
-    // 反向包含（正文只是候选台词的一个短子串）不能证明这是真实原声，必须照常核验数字/实测/动作。
-    const isTrustedVoice = normalizedRaw.length >= 4 && (input.exemptVoiceLines ?? []).some(line => {
-      const normalizedLine = normalizeCopyPlanText(line);
-      return normalizedLine.length >= 4 && normalizedRaw.includes(normalizedLine);
-    });
+    const text = narrationOnly(segment.text, input.exemptVoiceLines ?? []);
     const citedIds = Array.from(new Set(segment.evidenceRefs?.length ? segment.evidenceRefs : segment.sellingPointIds));
     const missing = segment.evidenceRefs?.filter(id => !evidenceById.has(id)) ?? [];
     if (missing.length) {
@@ -678,130 +858,19 @@ export function checkViralCopyPlan(input: ViralCopyPlanCheckInput): ViralCopyPla
         message: `这一句引用了不在本题证据清单里的卖点：${missing.join('、')}`, segmentIndexes: [index] });
     }
     const cited = citedIds.map(id => evidenceById.get(id)).filter((ref): ref is NonNullable<typeof ref> => Boolean(ref));
-    const combined = cited.map(ref => [ref.factText, ref.evidenceQuote, ...ref.limits.map(limit => limit.text)]
-      .filter(Boolean).join('\n')).join('\n');
-    const combinedCanonical = normalizeCopyPlanText(combined);
-    const refs = citedIds.filter(id => evidenceById.has(id));
-
-    const lineQuantities = quantityPairsOf(text);
-    const hasNumber = lineQuantities.length > 0;
-    const hasMaterial = new RegExp(MATERIAL_WORDS.source, 'g').test(text)
-      || new RegExp(CERT_WORDS.source, 'g').test(text);
-    const matchedClaimTerms: string[] = [];
-    for (const rule of CLAIM_RULES) {
-      const re = new RegExp(rule.re.source, 'g');
-      for (const match of text.matchAll(re)) if (match[0]) matchedClaimTerms.push(match[0]);
-    }
-    const hasClaim = matchedClaimTerms.length > 0;
-    const needsOriginal = hasNumber || hasMaterial || hasClaim;
-
-    if (!isTrustedVoice && !cited.length) {
-      if (needsOriginal) {
-        pushIssue({ code: 'evidence_mismatch', severity: 'blocking',
-          message: '这一句写了数字/材质/功效说法，但没有引用任何一条原文证据，不能核对',
-          segmentIndexes: [index] });
+    if (!normalizeCopyPlanText(text)) continue;
+    for (const claim of scopedClaims(text, cited, scopes)) {
+      if (cited.length && !claim.cited.length) {
+        pushIssue({ code: 'model_mismatch', severity: 'blocking', segmentIndexes: [index],
+          message: `「${claim.text}」所指款式与所引卖点的适用款不一致` });
       }
-    } else if (!isTrustedVoice) {
-      // 数字 + 单位：必须能在所引原文（factText / evidenceQuote / limits）里找到同一个数和单位。
-      if (hasNumber) {
-        const sourceQuantities = quantityPairsOf(combined);
-        const sourceNumbers = new Set(sourceQuantities.map(item => item.number));
-        for (const quantity of lineQuantities) {
-          if (!sourceNumbers.has(quantity.number)) {
-            pushIssue({ code: 'evidence_mismatch', severity: 'blocking',
-              message: `数字「${quantity.number}」在所引原文里找不到，不能自己推算或改数`,
-              segmentIndexes: [index], hits: [quantity.number] });
-            continue;
-          }
-          if (quantity.unit) {
-            const lineUnit = quantity.unit;
-            const compatible = sourceQuantities.filter(item => item.number === quantity.number
-              && item.unit !== null && unitKeyOf(item.unit) === unitKeyOf(lineUnit));
-            if (!compatible.length) {
-              pushIssue({ code: 'evidence_mismatch', severity: 'blocking',
-                message: `数字「${quantity.number}」的单位「${quantity.unit}」在所引原文里找不到`,
-                segmentIndexes: [index], hits: [`${quantity.number}${quantity.unit}`] });
-            }
-          }
-        }
-      }
-      // 材质/认证词：所引原文必须出现同一个词。
-      const materialTerms = new Set<string>();
-      for (const pattern of [MATERIAL_WORDS, CERT_WORDS]) {
-        const re = new RegExp(pattern.source, 'g');
-        for (const match of text.matchAll(re)) if (match[0]) materialTerms.add(match[0]);
-      }
-      for (const term of materialTerms) {
-        if (!combinedCanonical.includes(normalizeCopyPlanText(term))) {
-          pushIssue({ code: 'evidence_mismatch', severity: 'blocking',
-            message: `材质/认证说法「${term}」在所引原文里找不到`, segmentIndexes: [index], hits: [term] });
-        }
-      }
-      // 功效/极限说法：规则命中的具体说法必须在所引原文里出现。
-      for (const term of new Set(matchedClaimTerms)) {
-        if (!combinedCanonical.includes(normalizeCopyPlanText(term))) {
-          pushIssue({ code: 'evidence_mismatch', severity: 'blocking',
-            message: `说法「${term}」在所引原文里找不到，详情页没写就不能说`, segmentIndexes: [index], hits: [term] });
-        }
-      }
-      // 适用款/型号：写了某个具体款式/型号/配色，必须在所引原文里出现；不得套用另一款的参数。
-      const mentionRe = /([\p{Script=Han}A-Za-z0-9]{1,10})(款|型号|配色|色)/gu;
-      for (const match of text.matchAll(mentionRe)) {
-        const mention = match[0];
-        if (GENERIC_VARIANT_WORDS.has(mention)) continue;
-        const rawCore = mention.replace(/(?:配色|颜色|色|款|型号|版本)$/u, '');
-        // 去掉紧贴在款式名前的泛词（仅/只/适用/支持/可以/这是…），避免把整句前缀当款式名。
-        const core = rawCore.replace(
-          /^(?:(?:仅|只|都|也|和|与|及|的|了|在|是|对|把|给|用|选|买|看|说|这|那|每|各|全|更|很|就|才|又|还|可|以|能|需|要|别|不|无|非|适|合|支|持|兼|容|限|于|所|有|全|部|任|何|其|他|另|还|以)+)/u,
-          '',
-        ).replace(/(?:配色|颜色|色|款|型号|版本)$/u, '');
-        if (core.length < 2 || GENERIC_VARIANT_CORES.has(core)) continue;
-        const normalizedCore = normalizeCopyPlanText(core);
-        const suffixMatch = normalizedCore.length > 4
-          ? Array.from({ length: Math.min(4, normalizedCore.length - 1) }, (_, offset) => 2 + offset)
-            .some(length => combinedCanonical.includes(normalizedCore.slice(-length)))
-          : false;
-        if (!combinedCanonical.includes(normalizedCore) && !suffixMatch
-          && !combinedCanonical.includes(normalizeCopyPlanText(mention))) {
-          const supported = cited.flatMap(ref => ref.applicableModels).filter(Boolean);
-          pushIssue({ code: 'model_mismatch', severity: 'blocking',
-            message: `写了「${mention}」，但所引原文${supported.length ? `只支持「${Array.from(new Set(supported)).join('；')}」` : '没有这个适用款/型号'}`,
-            segmentIndexes: [index], hits: [mention] });
-        }
-      }
-      // 有适用款限定的参数/材质/功效：同句要说明范围（黄标，不硬拦）。
-      const scopeLimits = cited.flatMap(ref => ref.applicableModels).filter(Boolean);
-      if (needsOriginal && scopeLimits.length) {
-        const textCanonical = normalizeCopyPlanText(text);
-        const mentionedScope = scopeLimits.some(limit => {
-          const tokens = scopeTokensOf(limit);
-          return tokens.length > 0 && tokens.some(token => textCanonical.includes(token));
-        });
-        if (!mentionedScope) {
-          pushIssue({ code: 'model_scope_missing', severity: 'advisory',
-            message: `这条参数/材质有适用款限制（${Array.from(new Set(scopeLimits)).join('；')}），同一句没有说明适用范围，请人工核对`,
-            segmentIndexes: [index], hits: scopeLimits });
-        }
-      }
-    }
-
-    // 把详情页原文参数说成现场实测/验证：原文没有这个说法就是编造过程。
-    // 真实采用且逐字一致的口播原声是固定原文，不能按改写口吻判它编造；纯配音/改写句仍拦。
-    const measurementRe = new RegExp(MEASUREMENT_RE.source, 'g');
-    for (const match of isTrustedVoice ? [] : text.matchAll(measurementRe)) {
-      const term = match[0];
-      if (!term) continue;
-      if (!combinedCanonical.includes(normalizeCopyPlanText(term))) {
-        pushIssue({ code: 'measurement_claim', severity: 'blocking',
-          message: `把原文参数写成了「${term}」：所引原文没有这个现场实测/验证说法，实拍外形不能证明测量结果`,
-          segmentIndexes: [index], hits: [term] });
-      }
+      checkEvidence(claim.text, claim.cited, index, pushIssue);
     }
 
     // 动作：显式引用的候选动作必须存在；动作方向/对象/前后状态不得和事实相反。
     const segmentActionIds = segment.actionRefs ?? [];
     let validReferenceCount = 0;
-    for (const actionId of isTrustedVoice ? [] : segmentActionIds) {
+    for (const actionId of segmentActionIds) {
       const action = actionsById.get(actionId);
       if (!action) {
         pushIssue({ code: 'action_mismatch', severity: 'blocking',
@@ -861,7 +930,7 @@ export function checkViralCopyPlan(input: ViralCopyPlanCheckInput): ViralCopyPla
         }
       }
     }
-    if (!isTrustedVoice && !validReferenceCount) {
+    if (!validReferenceCount) {
       const hasObject = OBJECT_TERMS.some(term => text.includes(term));
       const hasVerb = ACTION_VERBS.some(verb => text.includes(verb));
       if (hasObject && hasVerb) {

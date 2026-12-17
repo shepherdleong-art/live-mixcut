@@ -30,13 +30,13 @@ import {
   VIRAL_TILE_LIMITS, type ViralDetailTile, type ViralTilePlan,
 } from './tiling.ts';
 import {
-  claimVerifiedByQuote, classifySellingPointRisk, dedupeSellingPointCandidates, findViralCrossProductConflict,
+  classifySellingPointRisk, dedupeSellingPointCandidates, findViralCrossProductConflict,
   isPromotionSellingPoint, normalizeSellingPointLimits, sortSellingPointLimits,
   checkSellingPointStructure, EFFICACY_WORDS, CERT_WORDS, MATERIAL_WORDS, ABSOLUTE_WORDS,
   type ViralPageIdentity, type ViralSellingPointCandidate, type ViralSellingPointLimit,
 } from './selling-point-rules.ts';
 import {
-  VIRAL_RECHECK_MAX_BATCH, VIRAL_RECHECK_MAX_RETRIES, VIRAL_RECHECK_RULES_VERSION,
+  VIRAL_RECHECK_MAX_BATCH, VIRAL_RECHECK_MAX_RETRIES,
   cacheEntryForViralRecheck, estimateViralRecheckBatching, isUsableViralRecheckCacheEntry,
   parseViralRecheckBatchResponse, planViralRecheckBatches, verifyViralRecheckQuote,
   viralRecheckCacheKey, type ViralRecheckBatchModelInput, type ViralRecheckCacheEntry, type ViralRecheckItemInput,
@@ -1085,31 +1085,33 @@ async function runExtraction(db: Database.Database, projectId: string, started: 
         maxBatchSize: verificationOptions.recheckMaxBatchSize ?? VIRAL_RECHECK_MAX_BATCH,
       });
       const byIndex = new Map(pendingEntries.map(entry => [entry.index, entry]));
-      await mapWithViralExtractRetry(groups, limiter, verificationRetry, signal, async group => {
+      await mapViralExtractJobs(groups, limiter, verificationRetry, signal, async (group, request) => {
         let unresolved = group.items.map(item => byIndex.get(item.index)).filter((entry): entry is VerificationEntry => Boolean(entry));
+        let attempts = 0;
         for (let round = 0; round <= VIRAL_RECHECK_MAX_RETRIES && unresolved.length; round += 1) {
-          signal.throwIfAborted();
-          assertRunActive();
-          if (verificationCalls >= maxVerificationCalls) {
+          // 网络退避只能重发当前尚未核实的条目。领取并发额度后再扣本次调用预算。
+          const items = unresolved.map(entry => ({ itemId: `r${entry.index}`, claim: entry.input.claim,
+            fact: entry.input.fact, limits: [...entry.input.limits] }));
+          const response = await request(async requestSignal => {
+            assertRunActive();
+            if (verificationCalls >= maxVerificationCalls) return null;
+            verificationCalls += 1;
+            if (attempts++ > 0) recheckStats.retries += 1;
+            const startedAt = performance.now();
+            try {
+              return { raw: await model.recheckBatch!({ items, tiles: group.tiles, signal: requestSignal }) };
+            } finally {
+              recheckStats.elapsedMs += Math.round(performance.now() - startedAt);
+              counts.modelCalls += 1;
+              recheckStats.modelCalls += 1;
+              updateRun();
+            }
+          });
+          if (!response) {
             for (const entry of unresolved) markUnverified(entry, '复核调用预算已用尽');
             return true;
           }
-          verificationCalls += 1;
-          let raw: unknown;
-          const startedAt = performance.now();
-          try {
-            raw = await model.recheckBatch!({
-              items: unresolved.map(entry => ({ itemId: `r${entry.index}`, claim: entry.input.claim,
-                fact: entry.input.fact, limits: [...entry.input.limits] })),
-              tiles: group.tiles, signal,
-            });
-          } finally {
-            recheckStats.elapsedMs += Math.round(performance.now() - startedAt);
-            counts.modelCalls += 1;
-            recheckStats.modelCalls += 1;
-            updateRun();
-          }
-          const parsed = parseViralRecheckBatchResponse(raw, unresolved.map(entry => `r${entry.index}`));
+          const parsed = parseViralRecheckBatchResponse(response.raw, items.map(item => item.itemId));
           const retry: VerificationEntry[] = [];
           for (const entry of unresolved) {
             const responseItem = parsed.results.get(`r${entry.index}`);
@@ -1124,10 +1126,6 @@ async function runExtraction(db: Database.Database, projectId: string, started: 
               issues: validation.issues, reason: validation.reason, explicit: true, cacheable: true });
           }
           unresolved = retry;
-          if (unresolved.length && round < VIRAL_RECHECK_MAX_RETRIES) {
-            recheckStats.retries += 1;
-            updateRun();
-          }
         }
         for (const entry of unresolved) markUnverified(entry, '重试后仍未返回不冲突的逐项原文');
         return true;

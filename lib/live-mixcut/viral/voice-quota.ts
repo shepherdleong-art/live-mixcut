@@ -19,6 +19,7 @@ import {
   type FormulaMaterialFolder,
 } from '../formula/material-folders.ts';
 import { hasFormulaPlacement } from '../formula/material-placement.ts';
+import { splitBatchScriptSentences } from '../script-sentences.ts';
 import { naturalCompare, parseJson, voiceLineText } from './common.ts';
 import type { ViralMaterialItem } from './material-catalog.ts';
 import { isViralPlatformUsable, type ViralPlatform } from './platforms.ts';
@@ -181,6 +182,34 @@ export function deductVoiceSlots(
     if (index >= 0) remaining.splice(index, 1);
   }
   return remaining;
+}
+
+/** 先抽出逐字引用，再切前后配音；同一段原声含多句话也只占一个口播镜头。 */
+export function assignedVoiceParts(text: string, assignedLine: string | null) {
+  const parts: Array<{ text: string; assigned: boolean }> = [];
+  if (assignedLine && text.includes(assignedLine)) {
+    for (const [index, narration] of text.split(assignedLine).entries()) {
+      if (index > 0) parts.push({ text: assignedLine, assigned: true });
+      for (const sentence of splitBatchScriptSentences(narration)) {
+        parts.push({ text: sentence.textWithPunctuation, assigned: false });
+      }
+    }
+    return parts;
+  }
+  // 模型只改了标点时，继续支持按完整句子归一化匹配，并恢复素材原句。
+  const sentences = splitBatchScriptSentences(text);
+  const words = sentences.map(sentence => normalizeVoiceOverLine(sentence.text));
+  const expected = splitBatchScriptSentences(assignedLine ?? '').map(sentence => normalizeVoiceOverLine(sentence.text));
+  for (let index = 0; index < sentences.length;) {
+    if (assignedLine && expected.length && expected.every((word, offset) => word && word === words[index + offset])) {
+      parts.push({ text: assignedLine, assigned: true });
+      index += expected.length;
+    } else {
+      parts.push({ text: sentences[index]!.textWithPunctuation, assigned: false });
+      index += 1;
+    }
+  }
+  return parts;
 }
 
 /** 识别旧稿占用时用到的一行脚本落库事实。 */

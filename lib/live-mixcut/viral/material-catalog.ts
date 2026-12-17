@@ -106,7 +106,7 @@ export interface ViralMaterialSnapshot {
 }
 
 export function createViralMaterialSnapshot(catalog: ViralMaterialCatalog,
-  now: Date = new Date()): ViralMaterialSnapshot {
+  now: Date = new Date(), structureVersion: ViralMaterialSnapshot['structureVersion'] = VIRAL_MATERIAL_SNAPSHOT_VERSION): ViralMaterialSnapshot {
   const items = catalog.items.map(item => ({
     ...item,
     platforms: [...item.platforms],
@@ -130,10 +130,11 @@ export function createViralMaterialSnapshot(catalog: ViralMaterialCatalog,
     } } : (item.actionEvidence === null ? { actionEvidence: null } : {})),
   }));
   return {
-    structureVersion: VIRAL_MATERIAL_SNAPSHOT_VERSION,
+    structureVersion,
     revision: catalog.revision,
     frozenAt: now.toISOString(),
-    items,
+    items: structureVersion === LEGACY_VIRAL_MATERIAL_SNAPSHOT_VERSION
+      ? items.map(({ actionEvidence: _unused, ...item }) => item) : items,
     speechReferences: items.flatMap(item => item.voiceReference ? [{
       ...item.voiceReference,
       assetId: item.assetId,

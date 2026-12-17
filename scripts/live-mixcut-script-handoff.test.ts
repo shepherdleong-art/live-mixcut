@@ -275,21 +275,23 @@ try {
           const body = platform === '小红书'
             ? [
               { label: '钩子', text: hook, refs: [] },
-              { label: '痛点', text: '挑沙发最怕猫抓，也怕平时不好清理。', refs: [1] },
-              { label: '卖点', text: '客厅不大也能放下，皮面擦一擦就干净。', refs: [2] },
+              { label: '痛点', text: '我看中的是高靠背，靠背高97厘米。', refs: [2] },
+              { label: '卖点', text: '再看客厅里这张沙发，采用半青皮。', refs: [1] },
               { label: '逼单', text: '喜欢的话点左下角看看。', refs: [] },
             ]
             : [
               { label: '钩子', text: hook, refs: [] },
-              { label: '痛点', text: '怕猫抓、又怕不好打理，很多人卡在这一步。', refs: [1] },
-              { label: '卖点', text: '这张沙发用半青皮，坐上去踏实，打理也省心。', refs: [2] },
+              { label: '痛点', text: '想靠着歇一会，试试这张高靠背。', refs: [2] },
+              { label: '卖点', text: '这张沙发采用半青皮，坐上去踏实。', refs: [1] },
               { label: '逼单', text: '点下方链接看看。', refs: [] },
             ];
           return {
             title: `脚本-${platform}`,
             coverTitleParts: { primary: '沙发怎么挑', secondary: '看皮面' },
             note: '',
-            segments: body,
+            buyerQuestion: payload.buyerQuestion,
+            ending: { type: 'cta', text: body.at(-1)!.text },
+            segments: body.map(segment => ({ ...segment, evidenceRefs: segment.refs, actionRefs: [] })),
           };
         }
         if (kind === 'repair') return payload.currentDraft;
@@ -300,12 +302,14 @@ try {
 
   const writeCalls: Array<Record<string, unknown>> = [];
   const write = await startViralWriteRun(db, 'p', batch, {
+    planVersion: 'copy-plan/1',
     platformCounts: { 淘宝信息流: 1, 小红书: 1 },
     durations: { 淘宝信息流: 15, 小红书: 15 },
     copies: 1,
     providerId: 'fixture-text',
   }, makeTextModel(writeCalls) as never);
-  assert.equal(write.run?.state, 'completed');
+  assert.equal(write.run?.state, 'completed', JSON.stringify(write.run?.errors));
+  assert.equal(write.run?.frozen?.planVersion, 'copy-plan/1');
   assert.equal(write.scripts.length, 2);
   const draftCalls = writeCalls.filter(item => item.kind === 'draft');
   const taobaoDraft = draftCalls.find(item => item.platform === '淘宝信息流')!;
@@ -511,8 +515,13 @@ try {
   const visualWrite = await startViralWriteRun(db, 'p', noVoiceBatch,
     { ...writeInput, durations: { 淘宝信息流: 5 } }, makeTextModel(visualCalls) as never);
   assert.equal(visualWrite.run?.counts.ready, 1, JSON.stringify(visualWrite.run?.errors));
+  assert.equal(visualWrite.run?.frozen?.structureVersion, 'viral-write-frozen/2');
+  assert.equal(visualWrite.run?.frozen?.materialSnapshotVersion, 'viral-material-snapshot/1');
+  assert.equal(visualWrite.run?.frozen?.promptVersion, 'viral-copy-v8');
+  assert.equal(visualWrite.run?.frozen?.planVersion, undefined);
   const visualDrafts = visualCalls.filter(call => call.kind === 'draft');
   assert.equal(visualDrafts.length, 1, '无口播不触发首稿重写');
+  assert.equal(visualDrafts[0]?.planVersion, undefined);
   assert.deepEqual(visualDrafts[0]?.voiceOverLines, []);
   assert.match(JSON.stringify(visualDrafts[0]?.rules), /整篇写成纯配音文案/);
   assert.equal(visualCalls.some(call => call.kind === 'vo'), false);

@@ -10,7 +10,7 @@ import {
   CERT_WORDS, MATERIAL_WORDS, type ViralSellingPointLimit,
 } from './selling-point-rules.ts';
 
-export const VIRAL_RECHECK_RULES_VERSION = 'viral-evidence-recheck/1' as const;
+export const VIRAL_RECHECK_RULES_VERSION = 'viral-evidence-recheck/2' as const;
 export const VIRAL_RECHECK_BATCH_VERSION = 'viral-evidence-recheck-batch/1' as const;
 export const VIRAL_RECHECK_MAX_BATCH = 6;
 export const VIRAL_RECHECK_MAX_RETRIES = 1;
@@ -357,7 +357,7 @@ function canonicalSourceContains(quote: string, source: string): boolean {
 }
 
 const COLOR_TERMS = ['栗棕', '焦糖', '奶油白', '奶油', '摩卡', '原木', '胡桃', '米白', '米色', '奶白', '黑色', '白色', '灰色', '深灰', '浅灰', '棕色', '蓝色', '绿色', '粉色', '咖色', '卡其', '红色', '黄色', '紫色', '杏色', '橘色', '橙色'];
-const GENERIC_LIMIT_WORDS = /只适用于|仅适用于|适用于|适用|仅限|型号|款式|规格|版本|颜色|尺寸|长度|宽度|高度|容量|范围|可选|以及|或者|参与|统计|和|与|及|的|为|是|款|系列|产品|商品|说明|注意|配置|大小|长|宽|高/g;
+const GENERIC_LIMIT_WORDS = /只适用于|仅适用于|适用于|适用|仅限|^限于?|型号|款式|规格|版本|颜色|尺寸|长度|宽度|高度|容量|范围|可选|以及|或者|参与|统计|和|与|及|的|为|是|款|系列|产品|商品|说明|注意|配置|大小|长|宽|高/g;
 const MODEL_CODE_PATTERN = /[a-z]{1,8}\s*[-_]?\s*\d{1,8}[a-z0-9-]*/gi;
 
 function limitMustTokens(text: string): { modelCodes: string[]; colors: string[]; quantities: QuantityToken[]; fallback: string | null } {
@@ -415,7 +415,11 @@ export function verifyViralRecheckQuote(input: {
   const claimCanonical = canonicalEvidenceText(source);
   if (!canonicalSourceContains(quoteCanonical, claimCanonical)) issues.push('返回原文不包含完整主张');
 
-  const sourceQuantities = quantitiesOf(source);
+  // claim 是初提引文，fact 是实际交给写稿的归纳。允许改述，但不能改数字、材质或否定。
+  const fact = input.fact?.trim() ?? '';
+  const factCanonical = canonicalEvidenceText(fact);
+  const statements = fact && factCanonical !== claimCanonical ? [source, fact] : [source];
+  const sourceQuantities = statements.flatMap(quantitiesOf);
   const quoteQuantities = quantitiesOf(input.quote);
   for (const quantity of sourceQuantities) {
     const matching = quoteQuantities.filter(candidate => candidate.number === quantity.number);
@@ -425,7 +429,12 @@ export function verifyViralRecheckQuote(input: {
       if (!unitMatched) issues.push(`单位未获原文支持：${quantity.rawNumber}${quantity.unit}`);
     }
   }
-  const sourceNegations = negationsOf(canonicalEvidenceText(source));
+  const sourceNegations = negationsOf(claimCanonical);
+  const factNegations = negationsOf(factCanonical);
+  if (fact && (sourceNegations.some(term => !factNegations.includes(term))
+    || factNegations.some(term => !sourceNegations.includes(term)))) {
+    issues.push('卖点事实与初提引文的否定或数量限定不一致');
+  }
   const quoteNegations = negationsOf(quoteCanonical);
   for (const negation of sourceNegations) {
     if (!quoteNegations.includes(negation)) issues.push(`否定限定未获原文支持：${negation}`);
@@ -455,7 +464,10 @@ export function verifyViralRecheckQuote(input: {
   };
   inspectPrefixNegation(claimCanonical, negationsOf(claimCanonical).length > 0);
 
-  const materialText = source;
+  if (factCanonical && factCanonical !== claimCanonical) {
+    inspectPrefixNegation(factCanonical, factNegations.length > 0);
+  }
+  const materialText = statements.join('\n');
   for (const pattern of [MATERIAL_WORDS, CERT_WORDS]) {
     const regex = new RegExp(pattern.source, 'g');
     for (const term of new Set(materialText.match(regex) ?? [])) {

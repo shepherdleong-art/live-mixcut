@@ -6,6 +6,7 @@ import { estimateViralWriteRun, VIRAL_WRITE_MAX_COPIES_PER_SCRIPT } from '@/lib/
 import { getFormulaMaterialFolderSaveManager } from '@/components/live-mixcut/formula/material-folder-save';
 import { useFormulaMaterialUsage } from '@/components/live-mixcut/formula/use-material-usage';
 import type { ViralWriteReadiness } from '@/lib/live-mixcut/viral/copy-run';
+import { COPY_PLAN_VERSION } from '@/lib/live-mixcut/viral/writing-version';
 
 /** 和 copy-run.ts / write-estimate.ts 对齐的最小视图；界面只读这里用到的字段。 */
 interface WritePointView { id: string; title: string; checked: boolean; hasFootage: boolean | null }
@@ -75,6 +76,7 @@ export default function WriteScriptPanel({ projectId, batchId, readOnly, materia
   const [overview, setOverview] = useState<Overview | null>(null);
   const [counts, setCounts] = useState<Record<string, number>>({});
   const [durations, setDurations] = useState<Record<string, number>>({ ...VIRAL_DEFAULT_DURATIONS });
+  const [trialBatchId, setTrialBatchId] = useState<string | null>(null);
   const [copies, setCopies] = useState(1);
   const providerId = aiModelId;
   const [busy, setBusy] = useState(false);
@@ -170,7 +172,8 @@ export default function WriteScriptPanel({ projectId, batchId, readOnly, materia
       const next = await readJson<Overview>(await fetch(baseUrl, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ platformCounts: counts, durations, copies, providerId }),
+        body: JSON.stringify({ platformCounts: counts, durations, copies, providerId,
+          ...(trialBatchId === batchId ? { planVersion: COPY_PLAN_VERSION } : {}) }),
       }));
       applyOverview(next);
       onWriteEnd();
@@ -318,6 +321,14 @@ export default function WriteScriptPanel({ projectId, batchId, readOnly, materia
         </details>
       </div>
 
+      <label className="flex items-start gap-2 text-sm text-ink">
+        <input type="checkbox" className="mt-1" data-testid="viral-copy-plan-trial"
+          checked={trialBatchId === batchId} disabled={readOnly || busy || running}
+          onChange={event => setTrialBatchId(event.target.checked ? batchId : null)} />
+        <span>按买家问题规划写稿（试验）
+          <span className="block text-xs text-ink-secondary">先分配主卖点和实拍动作，再核对原文。只影响新生成或追加的脚本，重试沿用原设置。</span>
+        </span>
+      </label>
       {!providerId && <p className="text-sm text-warn">请先选择 AI 模型。</p>}
       {estimate.overLimit && <p role="alert" className="text-sm text-fail">一次最多写 50 条，请减少条数。</p>}
       <div className="space-y-3 border-t border-hairline pt-4">

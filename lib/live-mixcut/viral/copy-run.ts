@@ -25,7 +25,7 @@ import {
 import { parseJson, platformVoiceLines } from './common.ts';
 import {
   createViralMaterialSnapshot, readViralMaterialCatalog,
-  isViralMaterialSnapshot, type ViralMaterialItem, type ViralMaterialSnapshot,
+  isViralMaterialSnapshot, LEGACY_VIRAL_MATERIAL_SNAPSHOT_VERSION, type ViralMaterialItem, type ViralMaterialSnapshot,
 } from './material-catalog.ts';
 import { readSellingPointsView } from './selling-points.ts';
 import { normalizeSellingPointLimits } from './selling-point-rules.ts';
@@ -35,15 +35,16 @@ import {
   type ViralTemplateEntryView, type ViralTemplateRecommendResult,
 } from './templates.ts';
 import { inferViralSubCategory } from './template-match.ts';
-import { copyPointsForPlatform } from './copy-focus.ts';
+import { assignViralCopyFocus, copyPointsForPlatform } from './copy-focus.ts';
 import {
-  COPY_PLAN_VERSION, assignCopyPlanTopic, copyPlanUsageFromCarried, questionIdForPoint,
+  COPY_PLAN_VERSION, assignCopyPlanTopic, copyPlanForReview, copyPlanUsageFromCarried, questionIdForPoint,
+  type ViralCopyPlanFields,
   type ViralCopyBuyerQuestion, type ViralCopyCandidateAction, type ViralCopyCoverage,
   type ViralCopyEndingIntent, type ViralCopyPlanEvidenceRef,
 } from './copy-plan.ts';
 import {
-  COPY_MAX_CALLS, VIRAL_COPY_PROMPT_VERSION, ViralCopyError, copiesTooSimilar,
-  describeViralModelFailure, writeViralCopy,
+  COPY_MAX_CALLS, LEGACY_COPY_PROMPT_VERSION, VIRAL_COPY_PROMPT_VERSION, ViralCopyError, copiesTooSimilar,
+  describeViralModelFailure, revalidateViralCopyLines, writeViralCopy, type ViralCopyWarning,
   type ViralCopyRequestKind, type ViralCopySellingPoint, type ViralCopyStyleAnalysis, type ViralCopyTemplateInput,
 } from './copywriter.ts';
 import {
@@ -64,6 +65,7 @@ const RUN_LEASE_MS = 90_000;
 // ---------------------------------------------------------------------------
 
 export interface ViralWriteSettingsInput {
+  planVersion?: typeof COPY_PLAN_VERSION;
   /** 每个平台写几条；没列出的平台不写。 */
   platformCounts: Partial<Record<ViralPlatform, number>>;
   /** 每个平台的目标时长（秒）；不传用平台默认。 */
@@ -77,6 +79,7 @@ export interface ViralWriteSettingsInput {
 }
 
 export interface ViralWriteSettingsSnapshot {
+  planVersion?: typeof COPY_PLAN_VERSION;
   platformCounts: Record<ViralPlatform, number>;
   durations: Record<ViralPlatform, number>;
   copies: number;
@@ -115,6 +118,7 @@ interface FrozenPoint extends ViralCopySellingPoint {
 }
 
 export interface ViralWriteFrozenView {
+  planVersion?: typeof COPY_PLAN_VERSION;
   /** 新快照的结构版本；旧运行没有时为空，按旧的事实读取。 */
   structureVersion: string | null;
   sellingPointLibraryId: string | null;
@@ -311,6 +315,7 @@ function runFromRow(row: RunRow): ViralWriteRunView {
     settings,
     frozen: {
       structureVersion: typeof frozen.structureVersion === 'string' ? frozen.structureVersion : null,
+      ...(frozen.planVersion ? { planVersion: frozen.planVersion } : {}),
       sellingPointLibraryId: frozen.sellingPointLibraryId ?? null,
       sellingPointRevision: Number(frozen.sellingPointRevision ?? 0),
       materialRevision: Number(frozen.materialRevision ?? 0),
@@ -663,7 +668,7 @@ function readCarriedCopies(db: Database.Database, projectId: string, batchId: st
 }
 
 function buildPlan(platformCounts: Record<ViralPlatform, number>,
-  setup: SetupContext, carried: readonly CarriedCopyGroup[] = []): {
+  setup: SetupContext, carried: readonly CarriedCopyGroup[], planVersion?: typeof COPY_PLAN_VERSION): {
     plan: ViralWritePlanItem[];
     templateSnapshots: Record<string, ViralCopyTemplateInput>;
   } {
@@ -671,11 +676,15 @@ function buildPlan(platformCounts: Record<ViralPlatform, number>,
   const templateSnapshots: Record<string, ViralCopyTemplateInput> = {};
   const usesByTemplate = new Map<string, number>();
   const platformUsesByPlatform = new Map<string, Map<string, number>>();
-  const planUsage = copyPlanUsageFromCarried(carried.map(group => ({
+  const focusUses = new Map<string, number>();
+  const planUsage = planVersion && copyPlanUsageFromCarried(carried.map(group => ({
     platform: group.platform, templateEntryId: group.templateEntryId,
     notes: { questionId: group.questionId, primaryPointId: group.primaryPointId, focusPointId: group.focusPointId },
   })));
   for (const group of carried) {
+    if (!planUsage && group.platform === '抖音' && group.focusPointId) {
+      focusUses.set(group.focusPointId, (focusUses.get(group.focusPointId) ?? 0) + 1);
+    }
     if (group.templateEntryId) {
       usesByTemplate.set(group.templateEntryId, (usesByTemplate.get(group.templateEntryId) ?? 0) + 1);
       let perPlatform = platformUsesByPlatform.get(group.platform);
@@ -701,13 +710,13 @@ function buildPlan(platformCounts: Record<ViralPlatform, number>,
       });
       for (const uses of [platformUses, usesByTemplate]) uses.set(entry.id, (uses.get(entry.id) ?? 0) + 1);
       const template = templateSnapshots[entry.id] ??= templateSnapshotOf(entry);
-      const planFields = assignCopyPlanTopic({
+      const planFields = planUsage && assignCopyPlanTopic({
         platform, template, points: checkedPoints, materials: setup.materials, usage: planUsage,
       });
       const focusPointId = platform === '抖音' && isDouyinTemplateCode(entry.scriptCode)
-        ? planFields.primaryPointId : undefined;
+        ? planFields?.primaryPointId ?? assignViralCopyFocus(checkedPoints, template, focusUses) : undefined;
       plan.push({
-       copyIndex: baseIndex + plan.length + 1,
+        copyIndex: baseIndex + plan.length + 1,
         platform,
         templateEntryId: entry.id,
         templateName: entry.name,
@@ -854,6 +863,12 @@ export function readViralDraftReview(db: Database.Database, projectId: string, b
   };
 }
 
+type DraftNotes = Partial<ViralCopyPlanFields> & {
+  voiceOver?: ViralVoiceSlot | null;
+  warnings?: ViralCopyWarning[];
+  planChecks?: ViralCopyWarning[];
+};
+
 /** 保存待确认的全文，同一条文案的份次共用正文与配镜输入。 */
 export function editViralDraft(db: Database.Database, projectId: string, batchId: string, input: {
   runId: string; scriptId: string; expectedUpdatedAt: string; text: string;
@@ -884,10 +899,12 @@ export function editViralDraft(db: Database.Database, projectId: string, batchId
     const previous = parseJson<ViralCopyLine[]>(target.linesJson, []);
     const { changes } = alignFormulaScriptLines({ nextText: text,
       previous: previous.map((line, index) => ({ id: String(index), text: line.text, codes: [] })) });
+    const editedLineIndexes: number[] = [];
     const lines: ViralCopyLine[] = changes.filter(change => change.kind !== 'deleted' && change.text.trim())
       .map((change, position) => {
         const prior = change.previous ? previous[Number(change.previous.id)] : undefined;
         const sameWords = !!prior && lineKey(change.text) === lineKey(prior.text);
+        if (prior?.text !== change.text || prior?.index !== position + 1) editedLineIndexes.push(position + 1);
         return {
           index: position + 1,
           text: change.text.trim(),
@@ -895,17 +912,49 @@ export function editViralDraft(db: Database.Database, projectId: string, batchId
           sellingPointIds: prior?.sellingPointIds ?? [],
           isVoiceOver: sameWords && !!prior.isVoiceOver,
           voIndex: sameWords ? prior.voIndex : null,
-          ...(sameWords && prior?.evidenceRefs ? { evidenceRefs: prior.evidenceRefs } : {}),
-          ...(sameWords && prior?.actionRefs ? { actionRefs: prior.actionRefs } : {}),
+          ...(prior?.evidenceRefs ? { evidenceRefs: prior.evidenceRefs } : {}),
+          // 对齐到原句的修改继续对照原证据检查方向，新增句没有原引用。
+          ...(prior?.actionRefs ? { actionRefs: prior.actionRefs } : {}),
         };
       });
     const updatedAt = new Date(Math.max(Date.now(), (Date.parse(target.updatedAt) || 0) + 1)).toISOString();
-    const copies = db.prepare(`SELECT id,notesJson FROM live_mixcut_viral_scripts
+    if (lines.length < previous.length) editedLineIndexes.push(lines.length);
+    const copies = db.prepare(`SELECT id,notesJson,platform FROM live_mixcut_viral_scripts
       WHERE runId=? AND copyIndex=? AND status='ready' AND deleted=0`).all(run.id, target.copyIndex) as
-      Pick<ScriptRow, 'id' | 'notesJson'>[];
+      Pick<ScriptRow, 'id' | 'notesJson' | 'platform'>[];
     const update = db.prepare('UPDATE live_mixcut_viral_scripts SET bodyText=?,linesJson=?,notesJson=?,updatedAt=? WHERE id=?');
     const linesJson = JSON.stringify(lines);
-    for (const row of copies) update.run(text, linesJson, voiceNotesAfterEdit(row.notesJson, text), updatedAt, row.id);
+    const planItem = parseJson<ViralWritePlanItem[]>(run.templatePlanJson, []).find(item => item.copyIndex === target.copyIndex);
+    const notes = parseJson<DraftNotes>(copies[0]!.notesJson, {});
+    const plan = copyPlanForReview(planItem, notes);
+    // 另一处修改不能清掉尚未修复的口播提醒。移动的行已由上面的对齐结果包含。
+    for (const warning of notes.planChecks ?? []) {
+      if (warning.code === 'draft_edit' && warning.lineIndex !== undefined) editedLineIndexes.push(warning.lineIndex);
+    }
+    const frozen = plan ? parseJson<Partial<ViralWriteFrozen>>(run.frozenJson, {}) : null;
+    const platform = copies[0]!.platform as ViralPlatform;
+    const checked = plan && revalidateViralCopyLines({
+      lines, editedLineIndexes, plan, previousBodyText: target.bodyText,
+      assignedVoiceLine: notes.voiceOver?.line, knownVoiceLines: frozen?.voLinesByPlatform?.[platform] ?? frozen?.voLines,
+    });
+    for (const row of copies) {
+      let notesJson = voiceNotesAfterEdit(row.notesJson, text);
+      if (checked) {
+        const current = parseJson<DraftNotes>(notesJson, {});
+        const oldCodes = new Set(current.planChecks?.map(warning => warning.code));
+        const retained = (current.warnings ?? []).filter(warning =>
+          !oldCodes.has(warning.code) && warning.code !== 'weak_cta' && warning.code !== 'copy_continuity_repaired');
+        const planChecks = [...checked.planBlocking, ...checked.planWarnings];
+        for (const { lineIndex, flag, fromPlan } of checked.flags) {
+          if (!fromPlan) {
+            planChecks.push({ code: 'draft_edit', lineIndex, level: 'yellow', message: `第 ${lineIndex} 行：${flag.text}` });
+          }
+        }
+        notesJson = JSON.stringify({ ...current, planChecks, warnings: [...retained, ...planChecks],
+          actionRefs: checked.actionRefs, ending: { ...current.ending, text: lines.at(-1)?.text ?? '' } });
+      }
+      update.run(text, linesJson, notesJson, updatedAt, row.id);
+    }
   }).immediate();
   return readViralDraftReview(db, projectId, batchId);
 }
@@ -997,6 +1046,7 @@ function assertNoRunningRun(db: Database.Database, projectId: string, batchId: s
 }
 
 function insertRun(db: Database.Database, projectId: string, batchId: string, input: {
+  planVersion?: typeof COPY_PLAN_VERSION;
   setup: SetupContext; platformCounts: Record<ViralPlatform, number>; durations: Record<ViralPlatform, number>;
   copies: number; model: TextJsonModel; providerId: string; plan: ViralWritePlanItem[];
   templateSnapshots: Record<string, ViralCopyTemplateInput>; carried: readonly CarriedCopyGroup[];
@@ -1004,6 +1054,7 @@ function insertRun(db: Database.Database, projectId: string, batchId: string, in
   const runId = randomUUID();
   const now = new Date().toISOString();
   const settings: ViralWriteSettingsSnapshot = {
+    ...(input.planVersion ? { planVersion: input.planVersion } : {}),
     platformCounts: input.platformCounts,
     durations: input.durations,
     copies: input.copies,
@@ -1013,24 +1064,29 @@ function insertRun(db: Database.Database, projectId: string, batchId: string, in
   };
   const { templateSnapshots } = input;
   const frozen: ViralWriteFrozen = {
-    structureVersion: 'viral-write-frozen/3',
-    planVersion: COPY_PLAN_VERSION,
+    structureVersion: input.planVersion ? 'viral-write-frozen/3' : 'viral-write-frozen/2',
+    ...(input.planVersion ? { planVersion: input.planVersion } : {}),
     sellingPointLibraryId: input.setup.pointsView.library?.id ?? null,
     sellingPointRevision: input.setup.pointsView.library?.revision ?? input.setup.pointsView.revision,
-    points: input.setup.checkedPoints.map(point => ({ ...point })),
+    points: input.setup.checkedPoints.map(point => {
+      if (input.planVersion) return { ...point };
+      const { id, title, factText, detail, limits, hasFootage, materialCodes, relatedVoiceLines } = point;
+      return { id, title, factText, detail, hasFootage, materialCodes, relatedVoiceLines,
+        limits: limits?.map(limit => typeof limit === 'string' ? limit : limit.text) };
+    }),
     materialRevision: input.setup.materialRevision,
     materialSnapshot: createViralMaterialSnapshot({
       revision: input.setup.materialRevision,
       platform: null,
       items: input.setup.materials,
-    }, new Date(now)),
+    }, new Date(now), input.planVersion ? undefined : LEGACY_VIRAL_MATERIAL_SNAPSHOT_VERSION),
     voLines: input.setup.voLines,
     voLinesByPlatform: input.setup.voLinesByPlatform,
     copies: input.copies,
     durations: input.durations,
     platformCounts: input.platformCounts,
     model: { providerId: input.model.id, providerName: input.model.name, model: input.model.model },
-    promptVersion: VIRAL_COPY_PROMPT_VERSION,
+    promptVersion: input.planVersion ? VIRAL_COPY_PROMPT_VERSION : LEGACY_COPY_PROMPT_VERSION,
     templateSnapshots,
     templateCategory: input.setup.templateCategory,
   };
@@ -1082,6 +1138,9 @@ export async function startViralWriteRun(db: Database.Database, projectId: strin
   input: ViralWriteSettingsInput, model: TextJsonModel, signal?: AbortSignal): Promise<ViralWriteOverview> {
   if (processLifecycle.shuttingDown) throw new BatchDomainError('conflict', '实拍服务正在退出，请重启后继续');
   signal?.throwIfAborted();
+  if (input.planVersion !== undefined && input.planVersion !== COPY_PLAN_VERSION) {
+    throw new BatchDomainError('invalid_input', '不支持的写稿计划版本');
+  }
   const platformCounts = normalizePlatformCounts(input.platformCounts);
   const copies = normalizeCopies(input.copies);
   const durations = normalizeDurations(input.durations, platformCounts);
@@ -1094,11 +1153,11 @@ export async function startViralWriteRun(db: Database.Database, projectId: strin
     if (messages.length) throw new BatchDomainError('invalid_input', messages.join('；'));
     assertNoRunningRun(db, projectId, batchId);
     const carried = mode === 'append' ? readCarriedCopies(db, projectId, batchId) : [];
-    const { plan, templateSnapshots } = buildPlan(platformCounts, setup, carried);
+    const { plan, templateSnapshots } = buildPlan(platformCounts, setup, carried, input.planVersion);
     preallocatePlanVoiceOvers(plan, { materials: setup.materials, checkedPoints: setup.checkedPoints,
       templateSnapshots, carried });
     return insertRun(db, projectId, batchId, { setup, platformCounts, durations, copies, model,
-      providerId: input.providerId, plan, templateSnapshots, carried });
+      providerId: input.providerId, plan, templateSnapshots, carried, planVersion: input.planVersion });
   }).immediate();
 
   await executeRun(db, projectId, batchId, runId, model, signal);
@@ -1431,6 +1490,8 @@ async function executeRun(db: Database.Database, projectId: string, batchId: str
               questionId: result.buyerQuestion?.id,
               buyerQuestion: result.buyerQuestion,
               evidenceRefs: result.evidenceRefs,
+              // 追加运行不复制原 templatePlanJson，随稿保留引用过的动作供后续改稿核对。
+              candidateActions: planItem.candidateActions?.filter(action => result.actionRefs?.some(ref => ref.candidateId === action.id)),
               actionRefs: result.actionRefs,
               ending: result.ending,
               planChecks: result.planChecks ?? [],

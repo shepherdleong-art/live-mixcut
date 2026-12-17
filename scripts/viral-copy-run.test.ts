@@ -204,7 +204,7 @@ try {
   const { importViralTemplateLibrary } = await import('../lib/live-mixcut/viral/templates.ts');
   const {
     startViralWriteRun, cancelViralWriteRun, continueViralWriteRun, retryViralCopy,
-    deleteViralDraft, clearViralDrafts, readViralDraftReview,
+    deleteViralDraft, editViralDraft, clearViralDrafts, readViralDraftReview,
     readViralWriteProgress, readViralWriteOverview, estimateViralWriteSettings,
     currentViralWriteConcurrency,
   } = await import('../lib/live-mixcut/viral/copy-run.ts');
@@ -395,7 +395,7 @@ try {
     },
   };
   const firstRun = await startViralWriteRun(db, 'p', batch,
-    { platformCounts: { 淘宝信息流: 1 }, durations: { 淘宝信息流: 15 }, copies: 1, providerId: 'fake-run-text' },
+    { planVersion: 'copy-plan/1', platformCounts: { 淘宝信息流: 1 }, durations: { 淘宝信息流: 15 }, copies: 1, providerId: 'fake-run-text' },
     firstRunModel);
   assert.equal(firstRun.run?.state, 'completed');
   const frozenRow = db.prepare('SELECT frozenJson FROM live_mixcut_viral_write_runs WHERE id=?')
@@ -472,11 +472,47 @@ try {
   }, '准备请求与脚本首稿分项统计，合计等于实际请求数');
   assert.equal(firstRun.run?.callCount, firstRun.run?.stats.total);
   assert.equal(firstRun.scripts[0].callCount, 1, '脚本自身调用数不含共享准备请求');
+  assert.equal(firstRun.run?.settings?.planVersion, 'copy-plan/1');
+  assert.equal(firstRun.run?.frozen?.planVersion, 'copy-plan/1');
+  await assert.rejects(startViralWriteRun(db, 'p', batch, {
+    platformCounts: { 淘宝信息流: 1 }, providerId: 'fake-run-text', planVersion: 'unknown' as never,
+  }, firstRunModel), /不支持的写稿计划版本/);
+  assert.equal(readViralWriteProgress(db, 'p', batch)?.id, firstRun.run!.id);
+
+  // 真实审脚本表走全文 edit_draft。允许人工保留错误参数，但必须及时刷新黄标。
+  function checkDraftEdit(runId: string) {
+    const before = readViralDraftReview(db, 'p', batch);
+    const row = before.scripts[0]!;
+    const wrong = row.bodyText.replace('97', '99');
+    assert.notEqual(wrong, row.bodyText);
+    const changed = editViralDraft(db, 'p', batch, { runId, scriptId: row.id, expectedUpdatedAt: row.updatedAt, text: wrong });
+    assert.equal(changed.scripts[0]!.bodyText, wrong);
+    assert(changed.scripts[0]!.warnings.some(w => w.code === 'evidence_mismatch' && w.message.includes('99')));
+    assert.deepEqual(changed.scripts.slice(1), before.scripts.slice(1));
+    const restored = editViralDraft(db, 'p', batch, {
+      runId, scriptId: row.id, expectedUpdatedAt: changed.scripts[0]!.updatedAt, text: row.bodyText,
+    });
+    assert(!restored.scripts[0]!.warnings.some(w => w.code === 'evidence_mismatch'), '改回后清除旧的证据错误');
+    assert(restored.scripts[0]!.warnings.some(w => w.code === 'coverage_insufficient'), '保留仍成立的覆盖提醒');
+    assert.equal(restored.run?.callCount, before.run?.callCount, '改稿不发模型请求');
+  }
+  checkDraftEdit(firstRun.run!.id);
+  {
+    const runId = firstRun.run!.id;
+    const original = readViralDraftReview(db, 'p', batch).scripts[0]!;
+    const save = (text: string) => editViralDraft(db, 'p', batch, {
+      runId, scriptId: original.id, text, expectedUpdatedAt: readViralDraftReview(db, 'p', batch).scripts[0]!.updatedAt,
+    }).scripts[0]!;
+    const withExtra = original.bodyText + '\n随便说一句。';
+    assert(save(withExtra).warnings.some(w => /未分配/.test(w.message)));
+    assert(save(withExtra.replace('怕猫抓', '担心猫抓')).warnings.some(w => /未分配/.test(w.message)));
+    assert(!save(original.bodyText).warnings.some(w => /未分配/.test(w.message)));
+  }
 
   // 4.0 默认追加模式 + 手动删除/清空：后续生成保留已有未删除脚本，只有手动删除才会移除。
   const appendModel = makeRunModel({ delayMs: 5, draft: () => draftVariant(2), adaptVoice: true });
   const appendedRun = await startViralWriteRun(db, 'p', batch,
-    { platformCounts: { 淘宝信息流: 1 }, durations: { 淘宝信息流: 15 }, copies: 1, providerId: 'fake-run-text' },
+    { planVersion: 'copy-plan/1', platformCounts: { 淘宝信息流: 1 }, durations: { 淘宝信息流: 15 }, copies: 1, providerId: 'fake-run-text' },
     appendModel.model);
   assert.equal(appendedRun.run?.state, 'completed');
   assert.deepEqual(appendedRun.run?.counts, { total: 2, ready: 2, failed: 0, queued: 0, writing: 0 });
@@ -496,6 +532,9 @@ try {
     makeRunModel({ draft: () => badDraft() }).model);
   assert.equal(failedAppend.run?.counts.ready, 2, '新条失败时原有 2 条保留');
   assert.equal(failedAppend.run?.counts.failed, 1);
+  assert.equal(failedAppend.run?.frozen?.planVersion, undefined, '追加时默认不开启试验');
+  assert.equal(failedAppend.run?.plan[0]?.planVersion, undefined);
+  checkDraftEdit(failedAppend.run!.id);
   assert.equal(failedAppend.scripts.length, 3);
   const afterDeleteFailed = deleteViralDraft(db, 'p', batch,
     { runId: failedAppend.run!.id, scriptId: failedAppend.scripts[2].id });
@@ -509,7 +548,7 @@ try {
 
   // 删除后再追加：已手动删除的第 1 条不会复活，只保留剩下的第 2 条并追加新条。
   const afterDeleteAppend = await startViralWriteRun(db, 'p', batch,
-    { platformCounts: { 淘宝信息流: 1 }, copies: 1, providerId: 'fake-run-text' },
+    { planVersion: 'copy-plan/1', platformCounts: { 淘宝信息流: 1 }, copies: 1, providerId: 'fake-run-text' },
     makeRunModel({ draft: () => draftVariant(3), adaptVoice: true }).model);
   assert.equal(afterDeleteAppend.scripts.length, 2);
   assert.equal(afterDeleteAppend.scripts[0].title, appendedRun.scripts[1].title, '未删除的旧脚本继续保留');
@@ -526,7 +565,7 @@ try {
 
   const secondModel = makeRunModel({ delayMs: 5, adaptVoice: true });
   const secondRun = await startViralWriteRun(db, 'p', batch,
-    { platformCounts: { 淘宝信息流: 2 }, copies: 1, providerId: 'fake-run-text', mode: 'replace' }, secondModel.model);
+    { planVersion: 'copy-plan/1', platformCounts: { 淘宝信息流: 2 }, copies: 1, providerId: 'fake-run-text', mode: 'replace' }, secondModel.model);
   assert.equal(secondRun.run?.state, 'completed');
   assert.deepEqual(secondRun.run?.counts, { total: 2, ready: 2, failed: 0, queued: 0, writing: 0 });
   assert.equal(secondRun.scripts.length, 2, '两条文案两行');
@@ -713,7 +752,7 @@ try {
   // 6. 单条失败不影响其他条、可重试；失败原因写得清。
   const failing = makeRunModel({ draft: () => badDraft() });
   const failedRun = await startViralWriteRun(db, 'p', batch,
-    { platformCounts: { 详情页: 1 }, copies: 1, providerId: 'fake-run-text', mode: 'replace' }, failing.model);
+    { planVersion: 'copy-plan/1', platformCounts: { 详情页: 1 }, copies: 1, providerId: 'fake-run-text', mode: 'replace' }, failing.model);
   assert.equal(failedRun.run?.state, 'failed');
   assert.equal(failedRun.scripts[0].status, 'failed');
   assert.match(failedRun.scripts[0].errorMessage!, /首稿/);
@@ -724,6 +763,9 @@ try {
     { runId: failedRun.run!.id, copyIndex: 1 }, makeRunModel({ adaptVoice: true }).model);
   assert.equal(retried.scripts[0].status, 'ready');
   assert.equal(retried.run?.state, 'completed');
+  assert.equal(retried.run?.frozen?.planVersion, 'copy-plan/1', '单条重试沿用运行冻结的试验版本');
+  assert.deepEqual(retried.run?.plan, failedRun.run?.plan);
+  assert.equal(resumed.run?.frozen?.planVersion, undefined, '未勾选的运行续写时仍按旧格式');
 
   // 6b 仅推理 512 字是终态：真实本地类别落进脚本、运行错误和 API 视图。
   const reasoningRun = await startViralWriteRun(db, 'p', batch,

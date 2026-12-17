@@ -488,7 +488,7 @@ try {
     extract: input => delayed('extract', () => {
       const offset = Math.floor((input.startIndex - 1) / 6) * 2;
       return { productName: '云朵沙发 A100', category: '沙发', brand: '云朵家居', points: parallelTitles.slice(offset, offset + 2).map((title, index) => ({
-        title, fact: `座垫厚 ${12 + offset + index} 厘米`, evidenceQuote: `依据 ${offset + index}`, tileRefs: [`tile_${input.startIndex}`], limits: [], confidence: 'high',
+        title, fact: `座垫厚 ${12 + offset + index} 厘米`, evidenceQuote: `座垫厚 ${12 + offset + index}cm`, tileRefs: [`tile_${input.startIndex}`], limits: [], confidence: 'high',
       })) };
     }),
     organize: facts => {

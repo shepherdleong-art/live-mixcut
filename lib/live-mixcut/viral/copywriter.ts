@@ -26,6 +26,7 @@ import { platformVoiceLines, voiceLineText } from './common.ts';
 import { isDouyinTemplateCode, isViralPlatformUsable } from './platforms.ts';
 import { assignViralCopyFocus, copyPointsForPlatform } from './copy-focus.ts';
 import {
+  assignedVoiceParts,
   normalizeVoiceOverLine,
   relatedDouyinVoiceLines,
   VOICE_PLACEMENT_PRIORITY,
@@ -63,6 +64,7 @@ import {
 // ---------------------------------------------------------------------------
 
 export const VIRAL_COPY_PROMPT_VERSION = 'viral-copy-v9';
+export const LEGACY_COPY_PROMPT_VERSION = 'viral-copy-v8';
 /** 写作目标语速：每秒 4 个字（配音估算另按 4.1 字/秒，见 planner-types.ts）。 */
 export const COPY_CHARS_PER_SECOND = 4;
 export const COPY_MIN_CHARS = 20;
@@ -200,6 +202,8 @@ export interface ViralCopySegment {
 export interface ViralCopyWarning {
   code: string;
   message: string;
+  /** 审脚本表手动改稿后仍需复查的行号。 */
+  lineIndex?: number;
   /** 黄=建议顺手改；灰=知道即可。红问题直接判失败，不混进正常文案。 */
   level?: 'yellow' | 'gray';
 }
@@ -593,34 +597,6 @@ function independentVoiceHits(text: string, assignedLine: string | null, keys: r
     }
   }
   return hits;
-}
-
-/** 先抽出逐字引用，再切前后配音；同一段原声含多句话也只占一个口播镜头。 */
-function assignedVoiceParts(text: string, assignedLine: string | null) {
-  const parts: Array<{ text: string; assigned: boolean }> = [];
-  if (assignedLine && text.includes(assignedLine)) {
-    for (const [index, narration] of text.split(assignedLine).entries()) {
-      if (index > 0) parts.push({ text: assignedLine, assigned: true });
-      for (const sentence of splitBatchScriptSentences(narration)) {
-        parts.push({ text: sentence.textWithPunctuation, assigned: false });
-      }
-    }
-    return parts;
-  }
-  // 模型只改了标点时，继续支持按完整句子归一化匹配，并恢复素材原句。
-  const sentences = splitBatchScriptSentences(text);
-  const words = sentences.map(sentence => normalizeVoiceOverLine(sentence.text));
-  const expected = splitBatchScriptSentences(assignedLine ?? '').map(sentence => normalizeVoiceOverLine(sentence.text));
-  for (let index = 0; index < sentences.length;) {
-    if (assignedLine && expected.length && expected.every((word, offset) => word && word === words[index + offset])) {
-      parts.push({ text: assignedLine, assigned: true });
-      index += expected.length;
-    } else {
-      parts.push({ text: sentences[index]!.textWithPunctuation, assigned: false });
-      index += 1;
-    }
-  }
-  return parts;
 }
 
 /** 按句切行：一行约 18 字；段落标签转成配镜用的段落；口播台词整句不切。 */
@@ -1516,7 +1492,7 @@ function filterKeyOf(
   modelIdentity: unknown,
 ): string {
   return createHash('sha256').update(stableJsonValue({
-    promptVersion: VIRAL_COPY_PROMPT_VERSION,
+    promptVersion: isCopyPlanActive(input) ? VIRAL_COPY_PROMPT_VERSION : LEGACY_COPY_PROMPT_VERSION,
     modelIdentity,
     templateFingerprint,
     sellingPointRevision: input.sellingPointRevision ?? null,
@@ -1967,10 +1943,11 @@ export async function writeViralCopy(source: ViralCopyInput, deps: ViralCopyDeps
   const targetChars = targetCharsForDuration(input.durationSec);
   const bounds = charBoundsForTarget(targetChars);
   const templateFingerprint = templateFingerprintOf(input.template);
+  const promptVersion = planRequested ? VIRAL_COPY_PROMPT_VERSION : LEGACY_COPY_PROMPT_VERSION;
   const modelIdentity = {
     providerId: deps.model.id,
     model: deps.model.model,
-    promptVersion: douyin ? `${VIRAL_COPY_PROMPT_VERSION}-douyin` : VIRAL_COPY_PROMPT_VERSION,
+    promptVersion: douyin ? `${promptVersion}-douyin` : promptVersion,
   };
 
   let filterDegraded = false;
@@ -2325,11 +2302,13 @@ export interface ViralCopyRevalidateInput {
 }
 
 export interface ViralCopyRevalidateFlag {
+  fromPlan?: boolean;
   lineIndex: number;
   flag: ViralPlannerFlag;
 }
 
 export interface ViralCopyRevalidateResult {
+  actionRefs: NonNullable<ViralCopyResult['actionRefs']>;
   affectedLineIndexes: number[];
   flags: ViralCopyRevalidateFlag[];
   planWarnings: ViralCopyWarning[];
@@ -2358,6 +2337,7 @@ export function revalidateViralCopyLines(input: ViralCopyRevalidateInput): Viral
   const flags: ViralCopyRevalidateFlag[] = [];
   const planWarnings: ViralCopyWarning[] = [];
   const planBlocking: ViralCopyWarning[] = [];
+  const actionRefs: ViralCopyRevalidateResult['actionRefs'] = [];
 
   if (input.sellingPoints) {
     for (const line of lines) {
@@ -2382,6 +2362,7 @@ export function revalidateViralCopyLines(input: ViralCopyRevalidateInput): Viral
     const trustedVoice = assignedVoice && containsVoiceLine(segments, assignedVoice) ? [assignedVoice] : [];
     const check = checkViralCopyPlan({ plan: input.plan, segments,
       ...(trustedVoice.length ? { exemptVoiceLines: trustedVoice } : {}) });
+    for (const ref of check.actionRefs) actionRefs.push({ ...ref, text: segments[ref.segmentIndex]!.text });
     for (const issue of check.issues) {
       const warning = planWarningsOf([issue])[0]!;
       if (issue.severity === 'blocking') planBlocking.push({ ...warning, level: 'yellow' });
@@ -2391,7 +2372,7 @@ export function revalidateViralCopyLines(input: ViralCopyRevalidateInput): Viral
       for (const segmentIndex of targets) {
         const line = lines[segmentIndex];
         if (!line) continue;
-        flags.push({ lineIndex: line.index, flag: {
+        flags.push({ fromPlan: true, lineIndex: line.index, flag: {
           level: issue.severity === 'blocking' ? 'red' : 'yellow',
           kind: issue.code === 'evidence_mismatch' || issue.code === 'model_mismatch' ? 'basis'
             : issue.code === 'model_scope_missing' ? 'limit' : 'rule',
@@ -2453,6 +2434,7 @@ export function revalidateViralCopyLines(input: ViralCopyRevalidateInput): Viral
   }
   return {
     affectedLineIndexes,
+    actionRefs,
     flags,
     planWarnings,
     planBlocking,

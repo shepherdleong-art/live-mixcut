@@ -25,7 +25,7 @@ import {
   COPY_MAX_CALLS, ViralCopyError, copiesTooSimilar, revalidateViralCopyLines, writeViralCopy,
   type ViralCopyResult, type ViralCopySellingPoint, type ViralCopyTemplateInput,
 } from './copywriter.ts';
-import { COPY_PLAN_VERSION, assignCopyPlanTopic, copyPlanUsageFromCarried, type ViralCopyPlanFields } from './copy-plan.ts';
+import { COPY_PLAN_VERSION, assignCopyPlanTopic, copyPlanForReview, copyPlanUsageFromCarried, type ViralCopyPlanFields } from './copy-plan.ts';
 import type { ViralWritePlanItem } from './copy-run.ts';
 import { isViralMaterialSnapshot, readViralMaterialCatalog, type ViralMaterialItem } from './material-catalog.ts';
 import {
@@ -361,18 +361,10 @@ export function editViralCopyLine(db: Database.Database, projectId: string, batc
   const frozen = parseJson<FrozenWriteRun>(runRow?.frozenJson ?? '{}', {});
   const planItem = parseJson<ViralWritePlanItem[]>(runRow?.templatePlanJson ?? '[]', [])
     .find(item => item.copyIndex === copyIndex);
-  const planFields: ViralCopyPlanFields | null = planItem?.planVersion === COPY_PLAN_VERSION
-    && planItem.buyerQuestion && planItem.evidenceRefs && planItem.ending && planItem.coverage
-    ? {
-      planVersion: COPY_PLAN_VERSION,
-      primaryPointId: planItem.primaryPointId ?? planItem.buyerQuestion.pointId,
-      buyerQuestion: planItem.buyerQuestion, evidenceRefs: planItem.evidenceRefs,
-      candidateActions: planItem.candidateActions ?? [], ending: planItem.ending, coverage: planItem.coverage,
-    }
-    : null;
   const notesRow = db.prepare('SELECT notesJson FROM live_mixcut_viral_scripts WHERE id=?')
     .get(targetRows[0]!.id) as { notesJson: string } | undefined;
-  const notes = parseJson<{ voiceOver?: { line?: string; code?: string } | null }>(notesRow?.notesJson ?? '{}', {});
+  const notes = parseJson<Partial<ViralCopyPlanFields> & { voiceOver?: { line?: string } | null }>(notesRow?.notesJson, {});
+  const planFields = copyPlanForReview(planItem, notes);
   const platform = targetRows[0]!.platform as ViralPlatform;
   // 口播真实引用按冻结快照核对；旧冻结没有素材快照时才读当前目录。
   const platformMaterials = isViralMaterialSnapshot(frozen.materialSnapshot)
@@ -793,6 +785,7 @@ export async function supplementViralCopies(db: Database.Database, projectId: st
           questionId: item.result.buyerQuestion?.id,
           buyerQuestion: item.result.buyerQuestion,
           evidenceRefs: item.result.evidenceRefs,
+          candidateActions: item.planFields.candidateActions.filter(action => item.result.actionRefs?.some(ref => ref.candidateId === action.id)),
           actionRefs: item.result.actionRefs,
           ending: item.result.ending,
           planChecks: item.result.planChecks ?? [],

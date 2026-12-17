@@ -23,6 +23,14 @@ try {
   db.prepare("UPDATE script_providers SET apiKey='fixture' WHERE id='deepseek'").run();
   // 有公司模型配置、没有代理状态。应在读写稿件前返回同一原因，不能创建一批失败稿。
   const url = 'http://localhost/api/live-mixcut/viral/write-runs?projectId=p&batchId=b';
+  for (const planVersion of ['copy-plan/99', true, null]) {
+    const invalid = await POST(new NextRequest(url, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ providerId: 'deepseek', platformCounts: { 淘宝信息流: 1 }, planVersion }),
+    }));
+    assert.equal(invalid.status, 400);
+    assert.match((await invalid.json()).message, /不支持的写稿计划版本/);
+  }
   for (const action of ['start', 'continue', 'retry']) {
     const start = action === 'start';
     const response = await (start ? POST : PATCH)(new NextRequest(url, {
