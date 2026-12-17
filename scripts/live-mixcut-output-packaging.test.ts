@@ -64,25 +64,48 @@ try {
     ? Response.json({ output: { audio: { data: fs.readFileSync(voice).toString('base64') } } })
     : Response.json({ words: [{ word: '轻松擦洗', start: 0.1, end: 0.9 }] });
   const assetId = await registerManagedCopy(db, 'p', { sourcePath: file });
+  // 独立封面回归：补三份冻结素材（整体外观/全景体验/单人全景），已有分析带代表帧。
+  // 它们只进入冻结素材池，不改脚本公式；默认选封面与只读推荐都从同一批事实计算。
+  const wideOverallFile = path.join(root, 'wide-overall.mp4');
+  const wideExperienceFile = path.join(root, 'wide-experience.mp4');
+  const wideSingleFile = path.join(root, 'wide-single.mp4');
+  await runFfmpeg(['-f', 'lavfi', '-i', 'color=red:s=64x64:r=24:d=4', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', wideOverallFile]);
+  await runFfmpeg(['-f', 'lavfi', '-i', 'color=green:s=64x64:r=24:d=4', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', wideExperienceFile]);
+  await runFfmpeg(['-f', 'lavfi', '-i', 'color=yellow:s=64x64:r=24:d=4', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', wideSingleFile]);
+  const wideOverallAssetId = await registerManagedCopy(db, 'p', { sourcePath: wideOverallFile });
+  const wideExperienceAssetId = await registerManagedCopy(db, 'p', { sourcePath: wideExperienceFile });
+  const wideSingleAssetId = await registerManagedCopy(db, 'p', { sourcePath: wideSingleFile });
   const batchId = createBatchProduction(db, 'p', '统一包装和封面', undefined, { planningMode: 'formula' });
   registerFormulaAssetBinding(db, 'p', batchId, { assetId, sourcePath: 'G1_静物.mp4' });
+  registerFormulaAssetBinding(db, 'p', batchId, { assetId: wideOverallAssetId, sourcePath: 'S1_整体外观_全平台_无人出镜.mp4' });
+  registerFormulaAssetBinding(db, 'p', batchId, { assetId: wideExperienceAssetId, sourcePath: 'P2_全景_全平台_无人出镜.mp4' });
+  registerFormulaAssetBinding(db, 'p', batchId, { assetId: wideSingleAssetId, sourcePath: 'P4_全景_全平台_单人出镜.mp4' });
   await seedFormulaMaterialAnalysis({ db }, 'p', batchId);
+  const setCoverFrames = (id: string, frames: number[]) => {
+    const fingerprint = (db.prepare('SELECT contentFingerprint FROM live_mixcut_assets WHERE id=?').get(id) as { contentFingerprint: string }).contentFingerprint;
+    db.prepare(`UPDATE live_mixcut_formula_material_analysis
+      SET analysisJson=json_set(analysisJson, '$.coverFrameTimesUs', json(?)) WHERE projectId='p' AND contentFingerprint=?`)
+      .run(JSON.stringify(frames), fingerprint);
+  };
+  setCoverFrames(wideOverallAssetId, [0, 420_000, 1_100_000]);
+  setCoverFrames(wideExperienceAssetId, [360_000]);
+  setCoverFrames(wideSingleAssetId, [500_000]);
   const book = new ExcelJS.Workbook();
   book.addWorksheet('脚本').addRows([
     ['序号', '平台', '镜头数', '预估时长(s)', '画面分镜(逻辑镜号组合)', '脚本文案'], [12, '抖音', 1, 16, 'G1', '轻松擦洗。'],
   ]);
   const imported = await createFormulaImportSession(db, 'p', batchId, { kind: 'scripts', filename: '脚本.xlsx',
-    bytes: Buffer.from(await book.xlsx.writeBuffer()), expectedRevision: 1 });
-  confirmFormulaImportSession(db, 'p', batchId, imported.id, { expectedRevision: 1, excludedKeys: [] });
+    bytes: Buffer.from(await book.xlsx.writeBuffer()), expectedRevision: 4 });
+  confirmFormulaImportSession(db, 'p', batchId, imported.id, { expectedRevision: 4, excludedKeys: [] });
   const production = defaultFormulaProductionSettings();
   // This render contract explicitly exercises 9:16, independent of the UI default.
   production.outputPreset = '9x16';
   production.audio = { mode: 'narration', tts: { providerId: 'vapi-qwen3-tts', voice: 'Cherry', speed: 1 } };
   production.packaging = { mode: 'uniform', templateIds: ['overlay-minimal'] };
   production.cover = { mode: 'uniform', presetIds: ['cover-one'] };
-  const settings = await saveFormulaSettings(db, 'p', batchId, { expectedInputRevision: 2, expectedSettingsRevision: 0,
+  const settings = await saveFormulaSettings(db, 'p', batchId, { expectedInputRevision: 5, expectedSettingsRevision: 0,
     scriptsSessionId: imported.id, settings: { selections: [{ key: '1:2', copies: 2 }], bgm: { mode: 'none', trackIds: [] }, production } });
-  const request = await createFormulaGenerationRequest(db, 'p', batchId, { requestKey: 'packaging', settingsId: settings.saved!.id, expectedInputRevision: 2 });
+  const request = await createFormulaGenerationRequest(db, 'p', batchId, { requestKey: 'packaging', settingsId: settings.saved!.id, expectedInputRevision: 5 });
   // A queued request must not pick up a later edit to the project or preset library.
   db.prepare('DELETE FROM final_edit_title_presets WHERE id=?').run('cover-one');
   db.prepare('UPDATE live_mixcut_projects SET productName=? WHERE id=?').run('后来改名', 'p');
@@ -95,6 +118,46 @@ try {
     assert.equal(view.packaging.varsOverrides?.title, '实拍椅');
     assert.deepEqual(view.coverFraming, { scale: 1.4, offsetX: 0.2, offsetY: -0.1 }, '采用生成时冻结的预设构图');
     assert.equal(view.coverTitle?.styles.primary.color, '#123456', '保存预设完整样式供关闭包装时使用');
+    assert.equal(view.outputPreset, '9x16');
+    assert.equal(view.coverAssetId, wideOverallAssetId, '默认封面仍按原 heuristic 选整体外观');
+    assert.equal(view.coverTimeUs, 420_000, '默认封面仍取分析首个正数建议帧');
+    const recommendations = view.coverRecommendations;
+    assert(recommendations, 'arrangement GET carries read-only cover recommendations');
+    const available = recommendations.candidates.filter(candidate => candidate.available);
+    assert.deepEqual(available.slice(0, 2).map(candidate => candidate.assetId), [wideOverallAssetId, wideExperienceAssetId]);
+    assert.equal(available[0]?.timeUs, 420_000);
+    assert.match(available[0]?.reason ?? '', /整体外观/);
+    assert.equal(available[1]?.timeUs, 360_000);
+    assert.match(available[1]?.reason ?? '', /全景体验/);
+    const single = recommendations.candidates.find(candidate => candidate.assetId === wideSingleAssetId);
+    assert.equal(single?.available, true);
+    assert.match(single?.reason ?? '', /单人／人物使用标注，降权/);
+    assert(available.indexOf(single!) > available.indexOf(available[1]!), '单人全景体验排在干净整体外观/体验之后');
+    const noFrame = recommendations.candidates.find(candidate => candidate.assetId === assetId);
+    assert.equal(noFrame?.available, false, '无建议帧的在用素材不能被冒充可靠推荐');
+    assert.equal(noFrame?.timeUs, null);
+    assert.match(noFrame?.unavailableReason ?? '', /没有可用的封面建议帧/);
+  }
+  const readOnly = getBatchOutputArrangementView(db, 'p', batchId, views[1].planId);
+  assert.deepEqual(readOnly.coverRecommendations, views[1].coverRecommendations, '只读读取不改写推荐顺序或时间');
+  assert.deepEqual(readOnly.reviewContext, views[1].reviewContext, '推荐不进入审核上下文');
+  assert.equal(readOnly.reviewContext?.issueSetHash, views[1].reviewContext?.issueSetHash);
+  db.exec('SAVEPOINT cover_recommendation_manual');
+  try {
+    applyBatchOutputClipEdit(db, 'p', batchId, views[1].planId, { type: 'set_cover', assetId, timeUs: 500_000,
+      framing: { scale: 1.5, offsetX: 0.1, offsetY: 0 },
+      title: { ...views[1].coverTitle!, primary: '人工封面标题' },
+      expectedEditRevision: views[1].editRevision, expectedOutputVersionId: views[1].outputVersionId! });
+    const manual = getBatchOutputArrangementView(db, 'p', batchId, views[1].planId);
+    assert.equal(manual.coverAssetId, assetId, '人工挑选的封面不被推荐覆盖');
+    assert.equal(manual.coverTimeUs, 500_000);
+    assert.equal(manual.coverTitle?.primary, '人工封面标题');
+    assert.deepEqual(manual.coverFraming, { scale: 1.5, offsetX: 0.1, offsetY: 0 });
+    assert.deepEqual(manual.coverRecommendations, views[1].coverRecommendations, '推荐列表本身只读且不随人工封面回滚');
+    assert.equal(manual.outputPreset, '9x16', '推荐和人工封面都不改目标画幅');
+    assert.equal(manual.reviewContext?.editRevision, views[1].editRevision + 1, '人工封面仍走既有编辑/重检门禁');
+  } finally {
+    db.exec('ROLLBACK TO cover_recommendation_manual; RELEASE cover_recommendation_manual');
   }
   applyBatchOutputClipEdit(db, 'p', batchId, views[0].planId, { type: 'move_audio_clip', track: 'narration',
     clipId: views[0].audioPlan!.clips[0].id, timelineStartUs: 1_000_000,
@@ -221,7 +284,12 @@ try {
   assert.deepEqual(reassigned.packaging.pointCues, manual.packaging?.pointCues, '重分配样式不重新提取或改花字时序');
   assert.deepEqual(reassigned.clips, manual.clips);
   assert.deepEqual(reassigned.audioPlan, manual.audioPlan);
-  assert.deepEqual(getBatchOutputArrangementView(db, 'p', batchId, views[1].planId), views[1]);
+  const siblingAfterManualCover = getBatchOutputArrangementView(db, 'p', batchId, views[1].planId);
+  assert.deepEqual(siblingAfterManualCover.coverRecommendations, views[1].coverRecommendations, '改另一条成片的封面不改变推荐列表');
+  assert.deepEqual({ ...siblingAfterManualCover, poolAssets: undefined }, { ...views[1], poolAssets: undefined },
+    '修改一条成片的封面不改变同脚本另一份成片内容');
+  assert.deepEqual(siblingAfterManualCover.poolAssets.find(asset => asset.assetId === wideOverallAssetId)?.coverUsedByPlanIds,
+    [views[1].planId], '另一条成片仍使用自己的默认封面；批量池占用标记如实反映另一条的人工封面');
   presentationEdit({ type: 'restore_arrangement', snapshot: { ...manual,
     musicTrackId: manual.music.trackId, musicGainDb: manual.music.gainDb, musicFadeInSec: manual.music.fadeInSec,
     musicFadeOutSec: manual.music.fadeOutSec, musicDucking: manual.music.ducking, narrationGainDb: manual.narration.gainDb } });
@@ -290,6 +358,55 @@ try {
   assert.deepEqual(legacy.presentationLocks, { packaging: true, cover: true }, '旧成片已有编辑时默认保护，不推断用户是否只改过声音');
   assert.equal(applyBatchOutputClipEdit(db, 'p', randomBatch, legacyPlan, { type: 'reassign_presentation',
     expectedEditRevision: legacy.editRevision, expectedOutputVersionId: legacy.outputVersionId! }).changed, false);
+
+  // 3:4 独立封面：推荐是只读展示，真实渲染只看冻结封面输入；单封面与成片片头同源。
+  {
+    const { renderBatchOutputVersion, renderBatchOutputCover } = await import('../lib/live-mixcut/batch-renderer.ts');
+    const { resolveCoverContractHash } = await import('../lib/live-mixcut/cover-contract.ts');
+    db.exec('SAVEPOINT cover_3x4_render');
+    try {
+      const outputVersionId = views[1].outputVersionId!;
+      const stored = db.prepare('SELECT arrangementJson FROM live_mixcut_output_versions WHERE id=?').get(outputVersionId) as { arrangementJson: string };
+      const arrangement34 = JSON.parse(stored.arrangementJson) as Record<string, unknown>;
+      arrangement34.preset = '3:4';
+      arrangement34.cover = { ...(arrangement34.cover as Record<string, unknown>), framing: { scale: 1.25, offsetX: 0.12, offsetY: -0.08 } };
+      db.prepare('UPDATE live_mixcut_output_versions SET arrangementJson=? WHERE id=?').run(JSON.stringify(arrangement34), outputVersionId);
+      const view34 = getBatchOutputArrangementView(db, 'p', batchId, views[1].planId);
+      assert.equal(view34.outputPreset, '3x4');
+      assert.equal(view34.coverAssetId, wideOverallAssetId);
+      assert.equal(view34.coverTimeUs, 420_000);
+      assert.deepEqual(view34.coverFraming, { scale: 1.25, offsetX: 0.12, offsetY: -0.08 });
+      assert.deepEqual(view34.clips, views[1].clips, '推荐与换画幅不重写正片片段');
+      assert.deepEqual(view34.audioPlan, views[1].audioPlan, '推荐与换画幅不重写声音计划');
+      const hash34 = resolveCoverContractHash(db, outputVersionId);
+      const result = await renderBatchOutputVersion({ db, projectId: 'p', batchId, batchVersionId: request.batchVersionId,
+        planId: views[1].planId, outputVersionId });
+      assert.deepEqual([result.width, result.height, result.preset], [1080, 1440, '3:4']);
+      const coverMeta = await sharp(result.coverAbsolutePath).metadata();
+      assert.deepEqual([coverMeta.format, coverMeta.width, coverMeta.height], ['jpeg', 1080, 1440]);
+      const coverStats = await sharp(result.coverAbsolutePath).stats();
+      assert(coverStats.channels.some(channel => channel.stdev > 10), '3:4 封面实际渲染包装/标题，不是纯色底图');
+      const standalone = await renderBatchOutputCover({ db, projectId: 'p', batchId, batchVersionId: request.batchVersionId,
+        planId: views[1].planId, outputVersionId });
+      assert.equal(standalone.coverContractHash, hash34);
+      const standaloneMeta = await sharp(standalone.coverAbsolutePath).metadata();
+      assert.deepEqual([standaloneMeta.format, standaloneMeta.width, standaloneMeta.height], ['jpeg', 1080, 1440]);
+      const [videoCoverPixels, standalonePixels] = await Promise.all([
+        sharp(result.coverAbsolutePath).removeAlpha().raw().toBuffer(),
+        sharp(standalone.coverAbsolutePath).removeAlpha().raw().toBuffer(),
+      ]);
+      assert.deepEqual(standalonePixels, videoCoverPixels, '3:4 单独封面必须与成片片头像素一致，包含标题、构图和4%安全区之外的完整画面');
+      const standaloneAgain = await renderBatchOutputCover({ db, projectId: 'p', batchId, batchVersionId: request.batchVersionId,
+        planId: views[1].planId, outputVersionId });
+      assert.equal(standaloneAgain.coverContractHash, hash34, '未改封面输入时封面契约哈希稳定');
+      assert.equal(standaloneAgain.coverChecksum, standalone.coverChecksum, '未改封面输入时只重渲染同一封面像素');
+      assert.deepEqual(await sharp(standaloneAgain.coverAbsolutePath).removeAlpha().raw().toBuffer(), standalonePixels);
+      assert.equal(resolveCoverContractHash(db, outputVersionId), hash34, '渲染封面不改写封面输入或契约');
+      assert.equal(getBatchOutputArrangementView(db, 'p', batchId, views[1].planId).outputPreset, '3x4', '只渲染封面不改 outputPreset');
+    } finally {
+      db.exec('ROLLBACK TO cover_3x4_render; RELEASE cover_3x4_render');
+    }
+  }
 
   if (process.argv.includes('--render') || process.argv.includes('--cover-only')) {
     const { renderBatchOutputVersion, renderBatchOutputCover } = await import('../lib/live-mixcut/batch-renderer.ts');

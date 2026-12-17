@@ -388,6 +388,36 @@ try {
   assert.equal(firstRun.run?.frozen?.promptVersion, VIRAL_COPY_PROMPT_VERSION,
     '写稿行为变了要升提示词版本，旧缓存随之失效');
   assert.equal(firstRun.scripts[0]!.template.name, '云朵真皮沙发', '同子类目优先：先挑真皮沙发模板');
+  // 05：写稿计划冻结/回读——问题、主卖点、结构化原文、候选动作与结尾都随运行落库。
+  const firstFrozen = JSON.parse(frozenRow.frozenJson);
+  assert.equal(firstFrozen.structureVersion, 'viral-write-frozen/3');
+  assert.equal(firstFrozen.planVersion, 'copy-plan/1');
+  const firstPlan = firstRun.run!.plan[0]!;
+  assert.equal(firstPlan.planVersion, 'copy-plan/1');
+  assert.equal(firstPlan.primaryPointId, firstPlan.buyerQuestion!.pointId);
+  assert.match(firstPlan.buyerQuestion?.text ?? '', /到底怎么样/);
+  assert.equal(firstPlan.evidenceRefs?.[0]?.evidenceQuote, '详情页原文一');
+  assert(firstPlan.evidenceRefs?.[0]?.limits.some(limit => limit.kind === 'model' && limit.text.includes('荔枝纹')),
+    '卖点限定保留 kind/text，不再压平成字符串');
+  assert.deepEqual(firstPlan.candidateActions, [], '素材分析没有 02 动作证据时不伪造候选动作');
+  assert.equal(firstPlan.coverage?.complete, false);
+  assert(firstPlan.coverage?.reasons.some(reason => reason.includes('候选动作为空')));
+  assert.equal(firstRun.run?.frozen?.structureVersion, 'viral-write-frozen/3');
+  assert.equal(firstRun.run?.frozen?.materialSnapshotVersion, 'viral-material-snapshot/2');
+  const firstNotes = JSON.parse((db.prepare('SELECT notesJson FROM live_mixcut_viral_scripts WHERE id=?')
+    .get(firstRun.scripts[0]!.id) as { notesJson: string }).notesJson);
+  assert.equal(firstNotes.planVersion, 'copy-plan/1');
+  assert.equal(firstNotes.buyerQuestion.id, firstPlan.buyerQuestion!.id);
+  assert.equal(firstNotes.primaryPointId, firstPlan.primaryPointId);
+  assert.equal(firstNotes.questionId, firstPlan.buyerQuestion!.id);
+  assert.equal(firstNotes.evidenceRefs.length, 2);
+  assert.equal(firstNotes.ending.questionId, firstPlan.buyerQuestion!.id);
+  assert(Array.isArray(firstNotes.planChecks));
+  const firstDraftPayload = capturedDrafts[0] as Record<string, any>;
+  assert.equal(firstDraftPayload.planVersion, 'copy-plan/1');
+  assert.equal(firstDraftPayload.buyerQuestion.id, firstPlan.buyerQuestion!.id);
+  assert.equal(firstDraftPayload.evidenceRefs[0].evidenceQuote, '详情页原文一');
+  assert.equal(firstDraftPayload.candidateActions.length, 0);
   // P5：每个平台只拿它能用的口播台词（只认文件名 voLine）。
   assert.deepEqual(firstRun.run?.frozen?.voLinesByPlatform?.['淘宝信息流'], [VO_LINE, '随便说一句']);
   assert.deepEqual(firstRun.run?.frozen?.voLinesByPlatform?.['小红书'],
@@ -426,6 +456,9 @@ try {
   assert.equal(appendedRun.scripts[1].copyIndex, 2, '新生成的脚本顺延编号');
   assert.equal(appendedRun.scripts[1].template.name, '云朵功能沙发', '追加时优先避开已用模板');
   assert.equal(appendModel.counters.draft, 1, '只为新追加的 1 条调用首稿，不重写已有脚本');
+  const appendedPlan = appendedRun.run!.plan[0]!;
+  assert.notEqual(appendedPlan.primaryPointId, firstPlan.primaryPointId, '追加沿用旧稿已用主卖点，优先补未用问题');
+  assert.notEqual(appendedPlan.buyerQuestion?.id, firstPlan.buyerQuestion?.id);
 
   // 新追加失败时，原有已写好脚本也必须保留，且可手动删除任意一条。
   const failedAppend = await startViralWriteRun(db, 'p', batch,
@@ -451,6 +484,9 @@ try {
   assert.equal(afterDeleteAppend.scripts.length, 2);
   assert.equal(afterDeleteAppend.scripts[0].title, appendedRun.scripts[1].title, '未删除的旧脚本继续保留');
   assert.equal(afterDeleteAppend.scripts[1].title, draftVariant(3).title, '新追加的脚本排在后面');
+  const afterDeletePlan = afterDeleteAppend.run!.plan[0]!;
+  assert.notEqual(afterDeletePlan.primaryPointId, appendedPlan.primaryPointId,
+    '删除旧稿后释放问题/卖点占用，追加优先补未用');
 
   // 手动清空全部后，列表归零。
   const cleared = clearViralDrafts(db, 'p', batch, { runId: afterDeleteAppend.run!.id });
@@ -465,6 +501,11 @@ try {
   assert.deepEqual(secondRun.run?.counts, { total: 2, ready: 2, failed: 0, queued: 0, writing: 0 });
   assert.equal(secondRun.scripts.length, 2, '两条文案两行');
   assert.equal(secondRun.scripts[0].bodyText === secondRun.scripts[1].bodyText, false, '整批两条文案不重复');
+  const secondPlans = secondRun.run!.plan;
+  assert.equal(secondPlans.length, 2);
+  assert.equal(new Set(secondPlans.map(item => item.buyerQuestion?.id)).size, 2, '同批两条分配不同买家问题');
+  assert.equal(new Set(secondPlans.map(item => item.primaryPointId)).size, 2, '同批两条分配不同主卖点');
+  assert.equal(new Set(secondPlans.map(item => item.ending?.textNeed)).size, 2, '结尾意图分别收束各自问题');
   // 现在模板库有 2 条可用模板，第二条会用另一条真皮沙发模板；第一条必须命中缓存。
   assert(secondModel.counters.template_analysis <= 1, '同一模板第二次写不再拆解结构（缓存命中）');
   assert(secondModel.stats().maxInFlight <= 4, '默认从 4 路并发起步');

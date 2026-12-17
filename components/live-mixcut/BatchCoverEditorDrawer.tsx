@@ -8,8 +8,10 @@ import type { CoverFraming, TextStyle } from '@/lib/media-core/cover-types';
 import type { OutputPresetId } from '@/lib/final-edit/types';
 import type { FrozenBatchCoverTitleConfig } from '@/lib/live-mixcut/cover-title';
 import type { BatchOutputPoolAssetView } from '@/lib/live-mixcut/output-arrangement';
+import type { CoverRecommendationResult } from '@/lib/live-mixcut/formula/cover-recommendations';
 import { FINAL_EDIT_FPS } from '@/lib/media-core/render-contract';
 import BatchCoverDraftPreview from './BatchCoverDraftPreview';
+import BatchCoverRecommendations from './BatchCoverRecommendations';
 import BatchTextStyleEditor from './BatchTextStyleEditor';
 import BatchPackagingEditor from './BatchPackagingEditor';
 import BatchCoverPackagingPreview from './BatchCoverPackagingPreview';
@@ -43,6 +45,7 @@ interface BatchCoverEditorDrawerProps {
   scriptCoverTitle?: { primary: string; secondary: string };
   framing?: CoverFraming | null;
   outputPreset: OutputPresetId;
+  recommendations?: CoverRecommendationResult | null;
   packaging?: FinalEditPackagingConfig;
   packagingPreviewUrl?: string;
   version?: { editRevision: number; outputVersionId: string };
@@ -107,6 +110,7 @@ export default function BatchCoverEditorDrawer({
   scriptCoverTitle,
   framing,
   outputPreset,
+  recommendations,
   packaging,
   packagingPreviewUrl,
   version,
@@ -247,6 +251,18 @@ export default function BatchCoverEditorDrawer({
 
         <fieldset className={`${styles.coverDrawerBody} ${mergedStyles.unifiedBody}`} disabled={busy} aria-label="视频封面设置">
           <aside className={styles.coverSourcePanel}>
+            <BatchCoverRecommendations
+              recommendations={recommendations}
+              currentAssetId={draft.assetId}
+              currentTimeUs={selectedTimeUs}
+              disabled={busy}
+              compact
+              onChoose={({ assetId, timeUs }) => {
+                const asset = assets.find(item => item.assetId === assetId && !item.excluded);
+                if (!asset) return;
+                setDraft(current => ({ ...current, assetId, timeUs: clampTimeUs(timeUs, asset) }));
+              }}
+            />
             <h3>来源片段</h3>
             <div className={styles.coverSourceList}>
               {assets.map((asset) => (
