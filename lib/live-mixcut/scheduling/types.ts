@@ -11,10 +11,20 @@
  */
 import { FINAL_EDIT_FPS } from '../../media-core/render-contract.ts';
 import type { FormulaMaterialFolder } from '../formula/material-folders.ts';
-import type { TakePolicy, EditorialRulesVersion } from '../editorial/action-state-policy.ts';
+import type { TakePolicy, EditorialRulesVersion, LineNeedKind } from '../editorial/action-state-policy.ts';
 import type { VideoActionEvidence } from '../../media-core/action-evidence.ts';
 
-export const SCHEDULING_VERSION = 'formula-scheduling/8' as const;
+export const SCHEDULING_VERSION = 'formula-scheduling/9' as const;
+
+/**
+ * 04：按真实词级时间规划切点的独立规则版本。只有显式传入这个版本才启用；
+ * 旧输入、无可靠词、外部整篇均分、人工锁定、原声保护或缺口时保持旧行为/回退。
+ */
+export const CUT_FIT_VERSION = 'cut-fit/1' as const;
+export type CutFitVersion = typeof CUT_FIT_VERSION;
+export function isCutFitVersion(value: unknown): value is CutFitVersion {
+  return value === CUT_FIT_VERSION;
+}
 
 /** 收尾：最后一句声音之后，最后一个画面多放 0.75 秒。 */
 export const TAIL_US = 750_000;
@@ -114,6 +124,17 @@ export interface SchedulingLineTake {
   candidateId?: string | null;
   bindingId?: string | null;
   policy?: TakePolicy | null;
+  /** 04：逐句匹配的独立需求（主体/细节/动作/状态）；旧记录没有，切点规划只把它当关键词锚点线索。 */
+  need?: {
+    subject: string | null;
+    detail: string | null;
+    action: string | null;
+    kind?: LineNeedKind;
+    explicit?: boolean;
+    location?: string | null;
+    beforeStates?: string[];
+    afterStates?: string[];
+  } | null;
 }
 
 /** 排时间阶段发现的句级缺口；和 05 选片的 `lineGaps` 同构，补上时段不足这一类。 */
@@ -296,6 +317,34 @@ export interface TimelineWord {
   endUs: number;
 }
 
+/** 04：词级锚点：关键词在台词里的真实发声起止（相对本句配音音频开头）。 */
+export interface CutAnchor {
+  text: string;
+  startUs: number;
+  endUs: number;
+}
+
+/** 04：一句主镜在切点规划里的选择理由，供审片定位实际源窗与词级锚点。 */
+export interface CutDecision {
+  lineIndexes: number[];
+  logicalCode: string;
+  assetId: string;
+  candidateId: string | null;
+  sourceInUs: number;
+  sourceOutUs: number;
+  timelineStartFrame: number;
+  timelineEndFrame: number;
+  anchor: { text: string; startUs: number; endUs: number } | null;
+  doneUs: number | null;
+  /** 动作完成后保留的可见余量帧数（沿用现有 0.5 秒余量）。 */
+  holdFrames: number;
+  /** 与上一句共用同一原片连续画面时，上一句的行号；没有就是 null。 */
+  sharedFromLine: number | null;
+  /** 为补足配音多用原片的帧数（沿用现有 0.5 秒借用规则）。 */
+  borrowedFrames: number;
+  reason: string;
+}
+
 export type SchedulingMark =
   | { type: 'skipped-line'; lineIndex: number; logicalCode: string; basis: 'planned' | 'similar' }
   | { type: 'substitute'; replacedCode: string; from: SchedulingSubstitution['from']; assetId: string }
@@ -324,4 +373,7 @@ export interface TimelinePlan {
   warnings: string[];
   /** 02：新规则排出的时间轴（validate 要求每段非口播画面都有最终取段证明）；旧成片没有。 */
   editorialRulesVersion?: EditorialRulesVersion;
+  /** 04：只有实际启用切点规划并至少排出一镜时才带；全量回退旧规矩时保持旧输出形状。 */
+  cutFitVersion?: CutFitVersion;
+  cutDecisions?: CutDecision[];
 }
