@@ -12,8 +12,9 @@
 ## 分支、提交与工作树
 
 - 分支：`summary-c/baseline`
-- HEAD：`a52d823bc3515ab6ef06c92358e49ce5fbd35b0b`（`docs(prototype): 扩展卖点总结全流程原型与实施工单`）
-- 起点/集成分支：`integration/selling-point-summary-c`（记录时同为 `a52d823`；本页提交与证据见本分支最终提交）
+- 证据采集时 HEAD（改前代码）：`a52d823bc3515ab6ef06c92358e49ce5fbd35b0b`（`docs(prototype): 扩展卖点总结全流程原型与实施工单`）
+- 起点/集成分支：`integration/selling-point-summary-c`（采集时同为 `a52d823`）
+- 合并记录：证据提交 `adc63f4`（仅新增本页与 `editor-baseline/`）后，按指示合并 `integration/selling-point-summary-c` 最新 tip `de75a55`（含工单 02 实现提交 `7bebd94`、验收文档 `f528069` 等）得到合并提交 `3151959`；随后仅对本文档补充合并说明，不改代码/测试。**以上全部实测数据都在改前的 `a52d823` 上采集**；合并引入的生产代码不属于本基线验证范围，工单 12 应以合并后的集成分支复测。
 - 工作树：`I:\实拍混剪工作台-PUIKIN\.worktrees\summary-c-baseline`
 - 开始前 `git status --short --branch`：仅 `## summary-c/baseline`，干净。环境记录见
   [`editor-baseline/environment.txt`](editor-baseline/environment.txt)。
