@@ -1,5 +1,5 @@
 Status: ready-for-agent
-Execution: pending
+Execution: claimed
 Blocked by: 10
 
 # 生成设置、逐条进度与正式检查成片交接
