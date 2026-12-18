@@ -192,6 +192,8 @@ function buildLeanSchema(): string {
     triggers.push(...merged.triggers);
     tables.push(LUT_CATALOG_DDL);
     indexes.push(LUT_CATALOG_INDEX_DDL);
+    // 选题计划状态表（工单 08）：新装库由 v1 建表；已有 v1 库由 topic-plan-store 首次写库时非破坏性补建。
+    tables.push('${LIVE_MIXCUT_VIRAL_TOPIC_PLANS_TABLE_SQL}');
 
     // 32 位源码里最长的是触发器体；按 SQLite 默认上限没有风险，但空行必须收敛成单行分隔。
     const body = [
@@ -244,6 +246,23 @@ CREATE INDEX IF NOT EXISTS live_mixcut_formula_line_matches_request
 \`;
 
 export const FORMULA_SPEECH_OWNER_SQL = \`${speechOwner}\`;
+
+/**
+ * 选题计划状态表（工单 08）：每个任务+批次一行，JSON 文档 + 乐观锁 revision。
+ * 新装库由 v1 建表；已有 v1 库由 topic-plan-store 首次写库时按同一份 DDL 非破坏性补建
+ * （只读打开旧批次不建表、不改数据）。人群/场景/痛点/买家问题等只是计划 JSON，不写回商品事实。
+ */
+export const LIVE_MIXCUT_VIRAL_TOPIC_PLANS_TABLE_SQL = \`
+CREATE TABLE IF NOT EXISTS live_mixcut_viral_topic_plans (
+  projectId TEXT NOT NULL REFERENCES live_mixcut_projects(id) ON DELETE CASCADE,
+  batchId TEXT NOT NULL REFERENCES live_mixcut_productions(id) ON DELETE CASCADE,
+  revision INTEGER NOT NULL DEFAULT 0 CHECK(revision >= 0),
+  documentJson TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(documentJson)),
+  createdAt TEXT NOT NULL,
+  updatedAt TEXT NOT NULL,
+  PRIMARY KEY(projectId, batchId)
+);
+\`;
 
 export const LIVE_MIXCUT_SCHEMA_V1_SQL = \``;
     return `${header}\n${body}\`;\n`;
