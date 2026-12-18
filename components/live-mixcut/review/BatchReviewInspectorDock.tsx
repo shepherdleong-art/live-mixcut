@@ -545,8 +545,8 @@ export default function BatchReviewInspectorDock({
           />
         )}
         {(inspectorTab === 'packaging' || inspectorTab === 'cover') && <FormulaPresentationLocks
-          key={`${film.planId}:${arrangement.outputVersionId}`} view={arrangement} onEdit={onMediaEdit} />}
-        {inspectorTab === 'packaging' && <BatchPackagingEditor key={`${film.planId}:${arrangement.outputVersionId}`} view={arrangement} onJumpToCover={() => onJumpToCover(film.planId)}
+          key={`locks:${film.planId}:${arrangement.outputVersionId}`} view={arrangement} onEdit={onMediaEdit} />}
+        {inspectorTab === 'packaging' && <BatchPackagingEditor key={`editor:${film.planId}:${arrangement.outputVersionId}`} view={arrangement} onJumpToCover={() => onJumpToCover(film.planId)}
           onSave={(config, reextract) => onMediaEdit(film.planId, { type: 'set_packaging', config, reextract, expectedEditRevision: arrangement.editRevision, expectedOutputVersionId: arrangement.outputVersionId })} />}
         {/* TAB 1: 字幕 */}
         {inspectorTab === 'subtitle' && (

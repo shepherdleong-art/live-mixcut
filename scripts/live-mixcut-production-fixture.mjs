@@ -106,14 +106,28 @@ export async function createProductionFixture(options = {}) {
             // controls.gapLineMatch 打开时，含该标记的句子返回空候选，用来在真实生产 UI
             // 里复现「这句缺镜」；默认关闭，不影响其他用例。
             const materials = Array.isArray(prompt.materials) ? prompt.materials : [];
+            const v2 = prompt.structureVersion === 'formula-line-matching/2';
+            const issued = Array.isArray(prompt.candidates) ? prompt.candidates : [];
             calls.push({ kind: 'line_matching', model: payload.model, lines: prompt.script.lines,
-              materials: materials.map(item => item.code) });
-            answer = { lines: prompt.script.lines.map(line => ({
-              lineIndex: line.lineIndex,
-              candidates: controls.gapLineMatch && String(line.text).includes(controls.gapLineMatch) ? []
-                : materials.map(item => ({ code: item.code, score: 8, subject: null, detail: null,
-                  action: null, moment: null })),
-            })) };
+              materials: materials.map(item => item.code), structureVersion: prompt.structureVersion ?? 'legacy' });
+            if (v2) {
+              // 新规则（试跑开关）按 candidateId 作答：普通展示句不要求动作证明，
+              // 每个已发放候选都可判为 eligible，取段窗由服务端按 take-policy 计算。
+              answer = { lines: prompt.script.lines.map(line => ({
+                lineIndex: line.lineIndex,
+                need: { kind: 'display', explicit: false, subject: null, detail: null, action: null,
+                  location: null, beforeStates: [], afterStates: [] },
+                candidates: controls.gapLineMatch && String(line.text).includes(controls.gapLineMatch) ? []
+                  : issued.map(item => ({ candidateId: item.candidateId, score: 8, matchedFactIds: [] })),
+              })) };
+            } else {
+              answer = { lines: prompt.script.lines.map(line => ({
+                lineIndex: line.lineIndex,
+                candidates: controls.gapLineMatch && String(line.text).includes(controls.gapLineMatch) ? []
+                  : materials.map(item => ({ code: item.code, score: 8, subject: null, detail: null,
+                    action: null, moment: null })),
+              })) };
+            }
           } else if (prompt.kind === 'formula_judgment') {
             calls.push({ kind: 'judgment', model: payload.model, lines: prompt.script.lines,
               voiceOvers: prompt.voiceOvers, materials: prompt.materials.map(item => item.assetId) });
@@ -241,7 +255,8 @@ export async function createProductionFixture(options = {}) {
     assert(response.ok, `${url}: ${response.status}: ${JSON.stringify(value)}`);
     return value;
   }
-  async function prepareMixed({ productCode = 'PREVIEW05', scriptRows = [[1, '本地验收', 2, 6, 'VO1 G1', '坐得稳。\n轻松擦洗。']], copyCounts = [1], analyzeMaterials = true, audioMode = 'mixed', aiScripts = false } = {}) {
+  async function prepareMixed({ productCode = 'PREVIEW05', scriptRows = [[1, '本地验收', 2, 6, 'VO1 G1', '坐得稳。\n轻松擦洗。']], copyCounts = [1], analyzeMaterials = true, audioMode = 'mixed', aiScripts = false,
+    packagingMode = 'none', packagingTemplateIds = [], lutId = null, bgm = { mode: 'none', trackIds: [] }, platform = null } = {}) {
     const callsBefore = calls.length;
     const { project } = await request('/api/live-mixcut/projects', { storeCode: 'K店', productCode, editorName: '技术验收' });
     const base = `/api/live-mixcut/batches/${project.batchId}`;
@@ -299,9 +314,11 @@ export async function createProductionFixture(options = {}) {
     const key = inputs.scripts.rows[0].key;
     const saved = await request(`${base}/formula/settings${q}`, { expectedInputRevision: settings.inputRevision,
       expectedSettingsRevision: settings.saved?.revision ?? 0, scriptsSessionId: settings.scriptsSessionId,
-      settings: { selections: inputs.scripts.rows.map((row, index) => ({ key: row.key, copies: copyCounts[index] ?? 1 })), bgm: { mode: 'none', trackIds: [] },
+      settings: { selections: inputs.scripts.rows.map((row, index) => ({ key: row.key, copies: copyCounts[index] ?? 1 })), bgm,
+        ...(platform ? { platform } : {}),
         production: { outputPreset: '3x4', audio: { mode: audioMode, tts: { providerId: 'vapi-qwen3-tts', voice: 'Cherry', speed: 1 } },
-          packaging: { mode: 'none', templateIds: [] }, cover: { mode: 'default', presetIds: [] } },
+          ...(lutId ? { lutId } : {}),
+          packaging: { mode: packagingMode, templateIds: packagingTemplateIds }, cover: { mode: 'default', presetIds: [] } },
         timing: { mode: 'reference', scope: 'total', overrideDurationSec: null, speechMarginMs: 120 } } }, 'PUT');
     return { project, provider, base, q, key, settings: saved, assets: receipt.receipts,
       taskUrl: `${origin}/live-mixcut/${project.id}`, inputFiles: [vo, still] };
