@@ -59,6 +59,25 @@ export interface ScriptWriteNavigation {
   reviewRevision: number;
 }
 
+interface WriteScriptSettings {
+  counts: Record<string, number>;
+  durations: Record<string, number>;
+  copies: number;
+  trialBatchId: string | null;
+}
+
+const WRITE_SCRIPT_SETTINGS = new Map<string, WriteScriptSettings>();
+
+function readWriteScriptSettings(key: string): WriteScriptSettings {
+  const existing = WRITE_SCRIPT_SETTINGS.get(key);
+  if (existing) return { counts: { ...existing.counts }, durations: { ...existing.durations }, copies: existing.copies, trialBatchId: existing.trialBatchId };
+  return { counts: {}, durations: { ...VIRAL_DEFAULT_DURATIONS }, copies: 1, trialBatchId: null };
+}
+
+function patchWriteScriptSettings(key: string, patch: Partial<WriteScriptSettings>): void {
+  WRITE_SCRIPT_SETTINGS.set(key, { ...readWriteScriptSettings(key), ...patch });
+}
+
 export default function WriteScriptPanel({ projectId, batchId, readOnly, materialRevision, sellingPointSelection, selectionReady, aiModelId, onModelLock, onMaterialUsageChanged, onOpenMaterials, onWriteStart, onWriteEnd, onOpenReview, reviewRevision }: ScriptWriteNavigation & {
   projectId: string;
   batchId: string;
@@ -73,11 +92,17 @@ export default function WriteScriptPanel({ projectId, batchId, readOnly, materia
   /** 写文案进行中时锁住「AI 模型」，停了才能换。 */
   onModelLock?: (source: string, locked: boolean) => void;
 }) {
+  const settingsKey = `${projectId}:${batchId}`;
   const [overview, setOverview] = useState<Overview | null>(null);
-  const [counts, setCounts] = useState<Record<string, number>>({});
-  const [durations, setDurations] = useState<Record<string, number>>({ ...VIRAL_DEFAULT_DURATIONS });
-  const [trialBatchId, setTrialBatchId] = useState<string | null>(null);
-  const [copies, setCopies] = useState(1);
+  const [counts, setCounts] = useState<Record<string, number>>(() => readWriteScriptSettings(settingsKey).counts);
+  const [durations, setDurations] = useState<Record<string, number>>(() => readWriteScriptSettings(settingsKey).durations);
+  const [trialBatchId, setTrialBatchId] = useState<string | null>(() => readWriteScriptSettings(settingsKey).trialBatchId);
+  const [copies, setCopies] = useState(() => readWriteScriptSettings(settingsKey).copies);
+  // 工单 07：定位素材/切页会让脚本面板暂时卸载；平台限数/时长/份数与试跑勾选按任务+批次保留。
+  useEffect(() => { patchWriteScriptSettings(settingsKey, { counts }); }, [settingsKey, counts]);
+  useEffect(() => { patchWriteScriptSettings(settingsKey, { durations }); }, [settingsKey, durations]);
+  useEffect(() => { patchWriteScriptSettings(settingsKey, { copies }); }, [settingsKey, copies]);
+  useEffect(() => { patchWriteScriptSettings(settingsKey, { trialBatchId }); }, [settingsKey, trialBatchId]);
   const providerId = aiModelId;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');

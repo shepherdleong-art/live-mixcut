@@ -1750,6 +1750,12 @@ export function updateSellingPointChecks(db: Database.Database, projectId: strin
     const library = db.prepare('SELECT * FROM live_mixcut_viral_selling_point_libraries WHERE id=? AND projectId=?')
       .get(input.libraryId, projectId) as LibraryRow | undefined;
     if (!library) throw new BatchDomainError('not_found', '卖点库版本不存在');
+    const latestReady = db.prepare(`SELECT id, revision FROM live_mixcut_viral_selling_point_libraries
+      WHERE projectId=? AND status='ready' ORDER BY revision DESC LIMIT 1`)
+      .get(projectId) as { id: string; revision: number } | undefined;
+    if (!latestReady || latestReady.id !== library.id) {
+      throw new BatchDomainError('conflict', '历史版本只读：请切回最新版本后修改勾选，历史版本不改变当前写稿输入');
+    }
     if (latestReadyRevision(db, projectId) !== input.expectedRevision) {
       throw new BatchDomainError('conflict', '卖点库已更新，请刷新后重试');
     }

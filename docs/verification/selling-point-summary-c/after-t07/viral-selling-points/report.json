@@ -1,0 +1,126 @@
+{
+  "projectId": "6848ce7a-e4f4-41ac-a2a4-1564516651a9",
+  "batchId": "161f9bef-cca1-4ba1-aa4a-bd1764dee878",
+  "secondBatchId": "8980c052-cc57-40b8-bec4-f7d664a2036d",
+  "revisions": 5,
+  "libraries": 5,
+  "calls": [
+    {
+      "kind": "extract",
+      "pageIndex": 0,
+      "images": 3
+    },
+    {
+      "kind": "recheck"
+    },
+    {
+      "kind": "organize"
+    },
+    {
+      "kind": "extract",
+      "pageIndex": 0,
+      "images": 3
+    },
+    {
+      "kind": "extract",
+      "pageIndex": 1,
+      "images": 3
+    },
+    {
+      "kind": "recheck"
+    },
+    {
+      "kind": "organize"
+    },
+    {
+      "kind": "extract",
+      "pageIndex": 0,
+      "images": 3
+    },
+    {
+      "kind": "extract",
+      "pageIndex": 1,
+      "images": 3
+    },
+    {
+      "kind": "extract",
+      "pageIndex": 1,
+      "images": 3
+    },
+    {
+      "kind": "recheck"
+    },
+    {
+      "kind": "organize"
+    },
+    {
+      "kind": "extract",
+      "pageIndex": 0,
+      "images": 3
+    },
+    {
+      "kind": "extract",
+      "pageIndex": 1,
+      "images": 3
+    },
+    {
+      "kind": "recheck"
+    },
+    {
+      "kind": "organize"
+    },
+    {
+      "kind": "extract",
+      "pageIndex": 0,
+      "images": 3
+    },
+    {
+      "kind": "extract",
+      "pageIndex": 1,
+      "images": 3
+    },
+    {
+      "kind": "extract",
+      "pageIndex": 0,
+      "images": 3
+    },
+    {
+      "kind": "extract",
+      "pageIndex": 1,
+      "images": 3
+    },
+    {
+      "kind": "recheck"
+    },
+    {
+      "kind": "organize"
+    }
+  ],
+  "extractionIntents": [
+    {
+      "mode": "fresh"
+    },
+    {
+      "mode": "fresh"
+    },
+    {
+      "mode": "fresh"
+    },
+    {
+      "mode": "resume",
+      "runId": "90c24239-1d55-44c2-b9f8-f115f59762ed"
+    },
+    {
+      "mode": "fresh"
+    },
+    {
+      "mode": "fresh"
+    },
+    {
+      "mode": "fresh"
+    }
+  ],
+  "pageErrors": [],
+  "fixtureErrors": [],
+  "restartReadback": true
+}

@@ -3,12 +3,14 @@
 import type { ReactNode } from 'react';
 import SellingPointPanel from './SellingPointPanel';
 import type { ScriptWriteNavigation } from './WriteScriptPanel';
+import type { SellingPointLibraryLocateTarget } from './use-selling-point-library';
 
 /** 第一步脚本区的两种来源：导入脚本表（现有流程） / AI 写脚本（本功能）。 */
 export type ViralScriptSource = 'import' | 'viral';
 
 export default function ViralScriptPanel({ projectId, batchId, source, onSourceChange, readOnly, importView, navigation, onInputChanged,
-  materialRevision, aiModelId, onModelLock, onOpenMaterials, onManualAdd, manualAddBusy, active = true }: {
+  materialRevision, aiModelId, onModelLock, onOpenMaterials, onManualAdd, manualAddBusy, active = true,
+  onLocateMaterial, returnNonce }: {
   projectId: string;
   batchId: string;
   source: ViralScriptSource;
@@ -29,6 +31,10 @@ export default function ViralScriptPanel({ projectId, batchId, source, onSourceC
   manualAddBusy?: boolean;
   /** 当前「准备脚本」页签是否可见；不可见时不输出卖点库 DOM（组件仍挂载保留状态）。 */
   active?: boolean;
+  /** 卖点库定位到原素材库（第二步/受控面板），由外层任务页切到第一步并选中素材。 */
+  onLocateMaterial?: (target: SellingPointLibraryLocateTarget, source: 'preparation' | 'scripts' | 'control') => void;
+  /** 从素材库返回时递增：恢复卖点库原展开/筛选/滚动/平台/焦点，受控面板按需重开。 */
+  returnNonce?: number;
 }) {
   const choice = (value: ViralScriptSource, title: string) => {
     const selected = source === value;
@@ -51,7 +57,8 @@ export default function ViralScriptPanel({ projectId, batchId, source, onSourceC
     {source === 'import' ? importView : <>
       <SellingPointPanel active={active} variant="scripts" navigation={navigation} projectId={projectId} batchId={batchId} readOnly={readOnly}
         onOpenMaterials={onOpenMaterials}
-        materialRevision={materialRevision} aiModelId={aiModelId} onModelLock={onModelLock} onMaterialChanged={onInputChanged} />
+        materialRevision={materialRevision} aiModelId={aiModelId} onModelLock={onModelLock} onMaterialChanged={onInputChanged}
+        onLocateMaterial={onLocateMaterial} returnNonce={returnNonce} />
     </>}
   </div>;
 }
