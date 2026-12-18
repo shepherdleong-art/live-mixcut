@@ -1,0 +1,10 @@
+PASS unfinished production cannot publish
+PASS ready but unapproved latest edits cannot publish
+PASS UI exports playable latest reviewed media, paired cover and exact CSV
+PASS cross-batch same frozen identity advances v2 and moves both prior artifact paths
+PASS unapproved/stale edits and filesystem delivery failure preserve current pair and manifest
+PASS retry publishes v3, preserves old pair checksums and updates only current CSV
+PASS restart reads exact current pair; real export player advances and UI cover download matches
+PASS real current V2 formal export/version/archive: I:\实拍混剪工作台-PUIKIN\.worktrees\summary-c-baseline\outputs\verification\09-export
+DATASET=I:\实拍混剪工作台-PUIKIN\.worktrees\summary-c-baseline\t\live-mixcut-production-rZXJeA
+EXPORT=I:\实拍混剪工作台-PUIKIN\.worktrees\summary-c-baseline\t\live-mixcut-production-rZXJeA\storage\live-mixcut\exports\20261218-K店-EXPORT09-实拍混剪-技术验收\成片

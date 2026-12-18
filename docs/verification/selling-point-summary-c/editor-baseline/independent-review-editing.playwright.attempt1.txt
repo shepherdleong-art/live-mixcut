@@ -1,0 +1,57 @@
+node : (node:64124) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///I:/%E5%AE%9E%E6%8B%8D%E6%B7%B7%E5%89
+%AA%E5%B7%A5%E4%BD%9C%E5%8F%B0-PUIKIN/.worktrees/summary-c-baseline/lib/db.ts is not specified and it doesn't parse as 
+CommonJS.
+所在位置 行:4 字符: 1
++ node scripts/independent-review-editing.playwright.test.mjs *> "$ev/i ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: ((node:64124) [M...se as CommonJS.:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to I:\实拍混剪工作台-PUIKIN\.worktrees\summary-c-baseline\package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+node:internal/modules/run_main:123
+    triggerUncaughtException(
+    ^
+
+AssertionError [ERR_ASSERTION]: {"id":"12f7a8fa-3066-4929-8d33-91c0abb9f285","state":"failed","providerName":"本地制作验收","
+model":"fixture-model","total":2,"succeeded":0,"skipped":0,"errors":[{"bindingId":"3c05060a-33c9-4f43-8578-035d9dd229c6
+","stage":"speech","message":"原声识别失败：ffmpeg exited with code 4294967283: .100 libavfilter 9. 12.100 / 9. 12.100 libswsc
+ale 7. 5.100 / 7. 5.100 libswresample 4. 12.100 / 4. 12.100 libpostproc 57. 3.100 / 57. 3.100 Input #0, mov,mp4,m4a,3gp
+,3g2,mj2, from 'C:\\Users\\12089\\AppData\\Local\\Temp\\live-mixcut-production-RrInti\\storage\\live-mixcut"},{"binding
+Id":"853b3e82-9117-4b93-8c83-97c5a0f5a732","stage":"video","message":"模型分析失败：ffmpeg exited with code 4294967291: 5d9c0]
+ color_range:pc color_space:unknown color_primaries:unknown color_trc:unknown [Parsed_showinfo_2 @ 000001a55ff5d9c0] n:
+ 5 pts: 5 pts_time:1.25 duration: 1 duration_time:0.25 fmt:yuvj420p cl:left sar:1/1 s:720x960 i:P iskey:0 type:P checks
+um:D25C19DC plane_ch"},{"bindingId":"3c05060a-33c9-4f43-8578-035d9dd229c6","stage":"video","message":"模型分析失败：ffmpeg exi
+ted with code 4294967291: nfo_2 @ 00000196054b1140] color_range:pc color_space:unknown color_primaries:unknown color_tr
+c:unknown [Parsed_showinfo_2 @ 00000196054b1140] n: 5 pts: 5 pts_time:1.25 duration: 1 duration_time:0.25 fmt:yuvj420p 
+cl:left sar:1/1 s:720x960 i:P iskey:0 type:P checksu"}],"message":"部分素材尚未分析完成，可继续未完成项","bindingIds":["853b3e82-9117-4b9
+3-8c83-97c5a0f5a732","3c05060a-33c9-4f43-8578-035d9dd229c6"],"progress":{"analysisInputs":{"163d6aa1-08e1-4719-81cc-af4
+396caed74":"ready","9f1db06f-2ad8-428e-a1d9-9738e2abc39d":"ready"},"organize":{"total":2,"done":2,"failed":0},"video":{
+"total":2,"done":0,"failed":2},"review":{"total":0,"done":0,"failed":0},"boundary":{"coarse":{"total":0,"done":0,"faile
+d":0,"reused":0},"startReview":{"total":0,"done":0,"failed":0,"reused":0},"endReview":{"total":0,"done":0,"failed":0,"r
+eused":0},"final":{"total":0,"done":0,"failed":0,"reused":0}},"speech":{"total":2,"done":1,"failed":1,"noSpeech":0,"noA
+udio":1,"unconfigured":0},"classify":{"total":2,"done":0,"failed":0,"empty":0,"unknown":0,"manual":0}},"providers":{"vi
+sion":{"id":"f139fc36-f835-4312-bf0d-56b312508070","name":"本地制作验收","model":"fixture-model"},"boundary":{"id":"f139fc36-
+f835-4312-bf0d-56b312508070","name":"本地制作验收","model":"fixture-model","executionScope":"external"},"speech":{"configured
+":true,"name":"火山 Flash ASR","identity":{"adapterVersion":"volc-flash-asr/1","model":"volc.seedasr.auc","endpointHash":
+"c77a1bcfcd5a09e8d337f0f22e24c49dc46205e22772cc8427ad910c3f1f1d48"}}}}
++ actual - expected
+
++ 'failed'
+- 'completed'
+
+    at Object.prepareMixed (file:///I:/%E5%AE%9E%E6%8B%8D%E6%B7%B7%E5%89%AA%E5%B7%A5%E4%BD%9C%E5%8F%B0-PUIKIN/.worktree
+s/summary-c-baseline/scripts/live-mixcut-production-fixture.mjs:255:12)
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+    at async file:///I:/%E5%AE%9E%E6%8B%8D%E6%B7%B7%E5%89%AA%E5%B7%A5%E4%BD%9C%E5%8F%B0-PUIKIN/.worktrees/summary-c-bas
+eline/scripts/independent-review-editing.playwright.test.mjs:56:19 {
+  generatedMessage: false,
+  code: 'ERR_ASSERTION',
+  actual: 'failed',
+  expected: 'completed',
+  operator: 'strictEqual',
+  diff: 'simple'
+}
+
+Node.js v22.22.3

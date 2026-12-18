@@ -1,0 +1,5 @@
+PASS current V2 overlay-poster: 1080x1440 / 25fps / 160 frames with real cover, font and body packaging
+PASS current V2 overlay-journal: 1080x1440 / 25fps / 160 frames with real cover, font and body packaging
+PASS current V2 overlay-minimal: 1080x1440 / 25fps / 160 frames with real cover, font and body packaging
+PASS current V2 overlay-variety: 1080x1440 / 25fps / 160 frames with real cover, font and body packaging
+PASS production UI packaging, cover/font draft, persistence and four actual renders: I:\实拍混剪工作台-PUIKIN\.worktrees\summary-c-baseline\outputs\verification\08-packaging

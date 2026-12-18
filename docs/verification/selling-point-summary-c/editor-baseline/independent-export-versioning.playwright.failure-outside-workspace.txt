@@ -1,0 +1,51 @@
+node : node:internal/modules/run_main:123
+所在位置 行:7 字符: 1
++ node scripts/independent-export-versioning.playwright.test.mjs *> "$e ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (node:internal/modules/run_main:123:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    triggerUncaughtException(
+    ^
+
+AssertionError [ERR_ASSERTION]: {"id":"22f38518-40b8-4589-8552-24250b21f7bb","state":"failed","providerName":"本地制作验收","
+model":"fixture-model","total":2,"succeeded":0,"skipped":0,"errors":[{"bindingId":"03650522-8558-4071-80df-9b4e5aa43436
+","stage":"speech","message":"原声识别失败：ffmpeg exited with code 4294967283: 100 / 60. 16.100 libavdevice 60. 3.100 / 60. 3
+.100 libavfilter 9. 12.100 / 9. 12.100 libswscale 7. 5.100 / 7. 5.100 libswresample 4. 12.100 / 4. 12.100 libpostproc 5
+7. 3.100 / 57. 3.100 Input #0, mov,mp4,m4a,3gp,3g2,mj2, from 'I:\\scb-tmp-base\\live-mixcut-productio"},{"bindingId":"7
+32780cd-4057-4fa6-88a8-0bc9345d0095","stage":"video","message":"模型分析失败：ffmpeg exited with code 4294967291: fa580] color
+_range:pc color_space:unknown color_primaries:unknown color_trc:unknown [Parsed_showinfo_2 @ 00000215ce2fa580] n: 4 pts
+: 4 pts_time:1 duration: 1 duration_time:0.25 fmt:yuvj420p cl:left sar:1/1 s:720x960 i:P iskey:0 type:P checksum:650C33
+47 plane_check"},{"bindingId":"03650522-8558-4071-80df-9b4e5aa43436","stage":"video","message":"模型分析失败：ffmpeg exited wi
+th code 4294967291: nfo_2 @ 000001a121abb380] color_range:pc color_space:unknown color_primaries:unknown color_trc:unkn
+own [Parsed_showinfo_2 @ 000001a121abb380] n: 4 pts: 4 pts_time:1 duration: 1 duration_time:0.25 fmt:yuvj420p cl:left s
+ar:1/1 s:720x960 i:P iskey:0 type:B checksum:1"}],"message":"部分素材尚未分析完成，可继续未完成项","bindingIds":["732780cd-4057-4fa6-88a8
+-0bc9345d0095","03650522-8558-4071-80df-9b4e5aa43436"],"progress":{"analysisInputs":{"9cef4bf8-194b-496e-b31a-73f82e989
+ef8":"ready","20e53d5d-1e91-4ca2-80f0-16f395702e95":"ready"},"organize":{"total":2,"done":2,"failed":0},"video":{"total
+":2,"done":0,"failed":2},"review":{"total":0,"done":0,"failed":0},"boundary":{"coarse":{"total":0,"done":0,"failed":0,"
+reused":0},"startReview":{"total":0,"done":0,"failed":0,"reused":0},"endReview":{"total":0,"done":0,"failed":0,"reused"
+:0},"final":{"total":0,"done":0,"failed":0,"reused":0}},"speech":{"total":2,"done":1,"failed":1,"noSpeech":0,"noAudio":
+1,"unconfigured":0},"classify":{"total":2,"done":0,"failed":0,"empty":0,"unknown":0,"manual":0}},"providers":{"vision":
+{"id":"e36b48a6-c8d1-4d3e-9871-e0ef106b5197","name":"本地制作验收","model":"fixture-model"},"boundary":{"id":"e36b48a6-c8d1-4
+d3e-9871-e0ef106b5197","name":"本地制作验收","model":"fixture-model","executionScope":"external"},"speech":{"configured":true
+,"name":"火山 Flash ASR","identity":{"adapterVersion":"volc-flash-asr/1","model":"volc.seedasr.auc","endpointHash":"d0c3f
+2762b99aefc2472a71def3a72f96f54ef0fd865231312be53c937449c55"}}}}
++ actual - expected
+
++ 'failed'
+- 'completed'
+
+    at Object.prepareMixed (file:///I:/%E5%AE%9E%E6%8B%8D%E6%B7%B7%E5%89%AA%E5%B7%A5%E4%BD%9C%E5%8F%B0-PUIKIN/.worktree
+s/summary-c-baseline/scripts/live-mixcut-production-fixture.mjs:255:12)
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+    at async file:///I:/%E5%AE%9E%E6%8B%8D%E6%B7%B7%E5%89%AA%E5%B7%A5%E4%BD%9C%E5%8F%B0-PUIKIN/.worktrees/summary-c-bas
+eline/scripts/independent-export-versioning.playwright.test.mjs:207:17 {
+  generatedMessage: false,
+  code: 'ERR_ASSERTION',
+  actual: 'failed',
+  expected: 'completed',
+  operator: 'strictEqual',
+  diff: 'simple'
+}
+
+Node.js v22.22.3
