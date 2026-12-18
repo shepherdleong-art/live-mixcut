@@ -1125,8 +1125,9 @@ function buildView(db: Database.Database, projectId: string, batchId: string): V
     entryId: string; scriptCode: string; name: string; title: string; category: string; subCategory: string;
     platform: ViralPlatform | null;
   }>>([]);
+  // 供策划设置选择：列出该平台全部可用且未停用的模板（不因当前已指定某个模板而收窄成只剩它）。
   for (const platform of VIRAL_PLATFORMS) {
-    templatesByPlatform[platform] = allowedTemplatesForPlatform(platform, settings, ctx)
+    templatesByPlatform[platform] = ctx.templatesByPlatform[platform]
       .map(entry => ({
         entryId: entry.id, scriptCode: entry.scriptCode, name: entry.name, title: entry.title,
         category: entry.category, subCategory: entry.subCategory, platform: entry.platform,

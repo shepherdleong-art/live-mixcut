@@ -283,10 +283,20 @@ try {
   await page.goto(taskUrl, { waitUntil: 'networkidle' });
   await page.getByRole('button', { name: '脚本与口播', exact: true }).click();
   await page.getByRole('radio', { name: 'AI 写脚本', exact: true }).check();
-  await expect(page.getByRole('checkbox', { name: /^勾选卖点/ }).first()).toBeInViewport({ ratio: 1 });
+  // 工单 09 后第二步顶部是三栏选题策划；旧共享卖点库/旧写稿面板保留在下方，视口断言前逐个滚入视口。
+  const legacyPointCheckbox = page.getByRole('checkbox', { name: /^勾选卖点/ }).first();
+  // 旧库兼容清单本身有内层滚动；显式滚动外层步骤容器把整张卖点库卡片带入视口。
+  await page.evaluate(() => {
+    const library = document.querySelector('[data-testid="selling-point-library"]');
+    library?.scrollIntoView({ block: 'center', inline: 'nearest' });
+  });
+  await expect(legacyPointCheckbox).toBeInViewport({ ratio: 1 });
   const generate = page.getByRole('button', { name: '生成脚本', exact: true });
+  await generate.scrollIntoViewIfNeeded();
   await expect(generate).toBeInViewport({ ratio: 1 });
-  await expect(page.getByRole('heading', { name: '写脚本', exact: true })).toBeInViewport();
+  const legacyWriteHeading = page.getByRole('heading', { name: '写脚本', exact: true });
+  await legacyWriteHeading.scrollIntoViewIfNeeded();
+  await expect(legacyWriteHeading).toBeInViewport();
   await expect(page.getByText(/还不能写脚本/)).toHaveCount(0);
 
   // 1. 设置和预估：选平台、条数、时长、份数，开始前看到预计调用次数和时间。

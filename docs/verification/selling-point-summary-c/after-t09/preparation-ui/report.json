@@ -1,0 +1,79 @@
+{
+  "projectId": "8da71001-a54a-40e6-a223-64926c633008",
+  "batchId": "e856d88f-47b2-4879-8a7f-e8187e627df1",
+  "secondProjectId": "4176f82c-8bf5-4857-9720-5c0f5d26b77a",
+  "secondBatchId": "20cc6965-50b5-4d9e-9fd5-e6e34ebcac9d",
+  "calls": [
+    {
+      "kind": "extract",
+      "pageIndex": 0
+    },
+    {
+      "kind": "extract",
+      "pageIndex": 1
+    },
+    {
+      "kind": "recheck"
+    },
+    {
+      "kind": "organize"
+    },
+    {
+      "kind": "summarize"
+    },
+    {
+      "kind": "vision",
+      "sourceName": "直接展示.mp4"
+    },
+    {
+      "kind": "vision",
+      "sourceName": "大片_需代理.mp4"
+    },
+    {
+      "kind": "vision_failed",
+      "sourceName": "大片_需代理.mp4"
+    },
+    {
+      "kind": "vision",
+      "sourceName": "大片_需代理.mp4"
+    },
+    {
+      "kind": "vision",
+      "sourceName": "直接展示.mp4"
+    }
+  ],
+  "startPosts": 1,
+  "finalRun": {
+    "state": "completed",
+    "comparison": "completed",
+    "counts": {
+      "total": 2,
+      "done": 2,
+      "failed": 0,
+      "reused": 0,
+      "pending": 0,
+      "running": 0
+    },
+    "attempts": {
+      "extraction": 1,
+      "analysis": 2,
+      "comparison": 1
+    }
+  },
+  "pageErrors": [],
+  "fixtureErrors": [],
+  "viewports": [
+    "1440x900",
+    "1280x720"
+  ],
+  "screenshots": [
+    "ui-completed-1440x900.png",
+    "ui-needs-action-1440x900.png",
+    "ui-no-detail-completed-1440x900.png",
+    "ui-ready-1280x720.png",
+    "ui-ready-1440x900.png",
+    "ui-ready-to-start-1440x900.png",
+    "ui-running-1440x900.png",
+    "ui-running-details-1440x900.png"
+  ]
+}
