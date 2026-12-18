@@ -294,11 +294,21 @@ export interface ViralCopyEvidenceView {
   pendingReasons: string[];
 }
 
+/**
+ * 画面依据的显式标记：调用方不用再靠「hasFootage=null + materialCodes=[] + footageVerified=true」猜语义。
+ * - unknown：尚未完成对照、只有待核对/待对照/仅资料主题，或事实未被确定性命中；
+ * - verified_empty：确定性对照已完成且确认没有可用候选（缺镜）；
+ * - verified_candidates：确定性对照给出了可用候选（materialCodes 非空）。
+ */
+export type ViralFactFootageVerificationStatus = 'unknown' | 'verified_empty' | 'verified_candidates';
+
 export interface ViralFactFootageHint {
   hasFootage: boolean | null;
   materialCodes?: string[];
   /** true 表示来自确定性对照：只认 verified 候选，匹配不到时不按卖点标题做文本兜底。 */
   footageVerified?: boolean;
+  /** 显式标记（新快照必带）；旧快照没有该字段时调用方按旧字段 fail-closed 推断。 */
+  verificationStatus?: ViralFactFootageVerificationStatus;
 }
 
 interface ActionConcept { label: string; terms: readonly string[] }
@@ -1276,11 +1286,15 @@ export function viralFootageHintsForFacts(
   if (comparison.mode === 'legacy' || comparison.mode === 'no_library') return result;
   const checkedThemeIds = new Set(checkedSellingPointThemes(view).map(theme => theme.id));
   for (const point of view.points) {
-    result.set(point.id, comparison.status === 'complete'
-      ? { hasFootage: null, materialCodes: [], footageVerified: true }
-      : { hasFootage: null, materialCodes: [], footageVerified: true });
+    result.set(point.id, { hasFootage: null, materialCodes: [], footageVerified: true, verificationStatus: 'unknown' });
   }
   if (comparison.status !== 'complete') return result;
+  const states = new Map<string, { codes: Set<string>; missing: boolean; ambiguous: boolean }>();
+  const stateOf = (factId: string) => {
+    let state = states.get(factId);
+    if (!state) { state = { codes: new Set<string>(), missing: false, ambiguous: false }; states.set(factId, state); }
+    return state;
+  };
   for (const theme of comparison.themes) {
     if (theme.kind === 'info_only') continue;
     if (!checkedThemeIds.has(theme.themeId)) continue;
@@ -1290,36 +1304,52 @@ export function viralFootageHintsForFacts(
       if (requirement.status === 'matched') {
         const codes = unique(requirement.candidates.map(candidate => candidate.material.logicalCode));
         for (const factId of factIds) {
-          const current = result.get(factId);
-          if (!current) continue;
-          current.hasFootage = codes.length ? true : current.hasFootage;
-          current.materialCodes = unique([...(current.materialCodes ?? []), ...codes]);
+          if (!result.has(factId)) continue;
+          const state = stateOf(factId);
+          if (codes.length) for (const code of codes) state.codes.add(code);
+          else state.ambiguous = true;
+          if (codes.length) state.missing = false;
           resolvedFacts.add(factId);
         }
       } else if (requirement.status === 'missing') {
         for (const factId of factIds) {
-          const current = result.get(factId);
-          if (!current) continue;
-          if (current.hasFootage === null) current.hasFootage = false;
+          if (!result.has(factId)) continue;
+          const state = stateOf(factId);
+          if (state.codes.size === 0) state.missing = true;
           resolvedFacts.add(factId);
         }
       } else {
-        for (const factId of factIds) resolvedFacts.add(factId);
+        // uncertain/pending：证据未定，保持 unknown，不当作缺镜也不当作有候选。
+        for (const factId of factIds) if (result.has(factId)) stateOf(factId).ambiguous = true;
       }
     }
     const themeCodes = unique(theme.candidates.map(candidate => candidate.material.logicalCode));
     for (const factId of theme.factIds) {
-      const current = result.get(factId);
-      if (!current) continue;
+      if (!result.has(factId)) continue;
       if (resolvedFacts.has(factId)) continue;
       if (theme.status === 'matched' || theme.status === 'partial') {
         if (themeCodes.length) {
-          current.hasFootage = true;
-          current.materialCodes = unique([...(current.materialCodes ?? []), ...themeCodes]);
-        }
+          const state = stateOf(factId);
+          for (const code of themeCodes) state.codes.add(code);
+          state.missing = false;
+        } else stateOf(factId).ambiguous = true;
       } else if (theme.status === 'missing') {
-        current.hasFootage = false;
+        const state = stateOf(factId);
+        if (state.codes.size === 0) state.missing = true;
+      } else {
+        stateOf(factId).ambiguous = true;
       }
+    }
+  }
+  for (const point of view.points) {
+    const state = states.get(point.id);
+    const codes = state ? [...state.codes] : [];
+    if (codes.length) {
+      result.set(point.id, { hasFootage: true, materialCodes: codes, footageVerified: true, verificationStatus: 'verified_candidates' });
+    } else if (state?.missing && !state.ambiguous) {
+      result.set(point.id, { hasFootage: false, materialCodes: [], footageVerified: true, verificationStatus: 'verified_empty' });
+    } else {
+      result.set(point.id, { hasFootage: null, materialCodes: [], footageVerified: true, verificationStatus: 'unknown' });
     }
   }
   return result;

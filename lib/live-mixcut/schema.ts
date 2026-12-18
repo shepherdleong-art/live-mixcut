@@ -16,7 +16,9 @@ import {
   type SchemaUpgradeBackupManifest,
   type SchemaUpgradeDiskSpaceProbe,
 } from '../schema-upgrade/backup.ts';
-import { FORMULA_SPEECH_OWNER_SQL, LIVE_MIXCUT_SCHEMA_V1_SQL } from './schema-v1-sql.ts';
+import {
+  FORMULA_SPEECH_OWNER_SQL, LIVE_MIXCUT_SCHEMA_V1_SQL, LIVE_MIXCUT_VIRAL_TOPIC_PLANS_TABLE_SQL,
+} from './schema-v1-sql.ts';
 import {
   applyLegacyCompaction,
   countTableRows,
@@ -38,6 +40,29 @@ export const LIVE_MIXCUT_MIGRATIONS: ReadonlyArray<{ version: number; sql: strin
 
 /** 历史迁移的最大版本号：来源库 1..24 都走同一条收敛路径。 */
 export const LEGACY_MIGRATION_MAX_VERSION = 24;
+
+/**
+ * v1 精简结构在历史演进中追加进来的表（不在 CORE_TABLES 锚点内，但新装库的 v1 会建）。
+ * 早期 v1 库可能缺这些表；由集中式兼容层按同一份 DDL 幂等补建，业务 store 不再执行 DDL。
+ */
+export const LIVE_MIXCUT_V1_COMPAT_TABLES: ReadonlyArray<{ table: string; sql: string }> = [
+  { table: 'live_mixcut_viral_topic_plans', sql: LIVE_MIXCUT_VIRAL_TOPIC_PLANS_TABLE_SQL },
+];
+
+/**
+ * v1 结构的非破坏性兼容补建：只 `CREATE TABLE IF NOT EXISTS` 缺失的 v1 表，
+ * 不改已有表/行/版本表，也不新增迁移版本；重复调用幂等。返回本次补建的表名。
+ * 由 `ensureBatchSchemaReady` 在 `current` 分支统一调用（打开旧 v1 库时、首写之前即与 fresh 结构一致）。
+ */
+export function ensureLiveMixcutV1Compat(db: Database.Database): string[] {
+  const created: string[] = [];
+  for (const compat of LIVE_MIXCUT_V1_COMPAT_TABLES) {
+    if (legacyTableExists(db, compat.table)) continue;
+    db.exec(compat.sql);
+    created.push(compat.table);
+  }
+  return created;
+}
 
 const MIGRATION_TABLE = LIVE_MIXCUT_MIGRATION_TABLE;
 
@@ -298,17 +323,20 @@ export async function ensureBatchSchemaReady(options: EnsureLiveMixcutSchemaOpti
   }
   if (history.kind === 'current') {
     try {
-      // 已有精简库不会重放建表 SQL。仅替换旧的「整条选片完成」限制，保留所有阶段和任务。
-      const owner = db.prepare(`SELECT sql FROM sqlite_master WHERE type='trigger'
-        AND name='live_mixcut_formula_speech_owner'`).get() as { sql: string } | undefined;
-      if (!owner || (!owner.sql.includes('$.lineGaps') && owner.sql.includes("json_extract(x.resultJson,'$.status')='selected'"))) {
-        db.transaction(() => {
+      // 已有精简库不会重放建表 SQL：
+      // 1) 集中式 v1 兼容补建（早期 v1 库缺失的追加表，如选题计划表）；
+      // 2) 仅替换旧的「整条选片完成」限制，保留所有阶段和任务。
+      db.transaction(() => {
+        ensureLiveMixcutV1Compat(db);
+        const owner = db.prepare(`SELECT sql FROM sqlite_master WHERE type='trigger'
+          AND name='live_mixcut_formula_speech_owner'`).get() as { sql: string } | undefined;
+        if (!owner || (!owner.sql.includes('$.lineGaps') && owner.sql.includes("json_extract(x.resultJson,'$.status')='selected'"))) {
           db.exec('DROP TRIGGER IF EXISTS live_mixcut_formula_speech_owner');
           db.exec(FORMULA_SPEECH_OWNER_SQL);
-        }).immediate();
-      }
+        }
+      }).immediate();
     } catch {
-      return unavailable('migration_failed', '实拍混剪原声归属校验更新失败，请重新启动工作台。', targetVersion,
+      return unavailable('migration_failed', '实拍混剪 v1 兼容补建或原声归属校验更新失败，请重新启动工作台。', targetVersion,
         { appliedVersions: applied });
     }
     return { state: 'current', appliedVersions: applied, targetVersion };

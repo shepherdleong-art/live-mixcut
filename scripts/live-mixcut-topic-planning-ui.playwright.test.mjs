@@ -471,9 +471,9 @@ try {
     await expect(panel.getByTestId(`plan-row-audience-${plan.id}`)).toContainText('AI 自动分配（创作假设）');
   }
   await expect(panel.getByTestId('planning-counts')).toContainText('共 4 条选题');
-  await expect(panel.getByTestId('planning-counts')).toContainText('已就绪 3 条');
+  await expect(panel.getByTestId('planning-counts')).toContainText('已就绪 4 条');
   await expect(panel.getByTestId(`plan-row-readiness-${p1.id}`)).toHaveText('已就绪（有实拍候选）');
-  await expect(panel.getByTestId(`plan-row-readiness-${p4.id}`)).toHaveText('缺镜/无可用画面');
+  await expect(panel.getByTestId(`plan-row-readiness-${p4.id}`)).toHaveText('可写（仅文字依据，无实拍演示）');
   await expect(panel.getByTestId(`plan-row-reasons-${p4.id}`)).toContainText(/缺镜|按压|没有/);
   await panel.getByTestId(`plan-row-${p1.id}`).click();
   const detail = panel.getByTestId('planning-detail');
@@ -508,23 +508,26 @@ try {
   assert.equal(await panel.locator('video').count(), 0, '策划页不伪造播放入口');
   assert.equal(await page.getByTestId('draft-fulltext').count(), 0, '准备脚本阶段不展示完整新稿');
 
-  // 不可用计划（p4）：右栏明确原因；写稿范围排除；改选选中也未就绪禁用。
+  // 缺镜但已核验文字事实可用（p4）：右栏明确「仅文字依据、无实拍演示」原因；可写；不提供候选、不冒充演示。
   await panel.getByTestId(`plan-row-${p4.id}`).click();
-  await expect(panel.getByTestId('planning-detail-blocked-reason')).toBeVisible();
-  await expect(panel.getByTestId('planning-detail-blocked-reason')).toContainText(/手按压床沿展示防撞处理|缺镜|没有/);
+  await expect(panel.getByTestId('planning-detail-blocked-reason')).toHaveCount(0);
+  await expect(panel.getByTestId('planning-detail-text-only-note')).toBeVisible();
+  await expect(panel.getByTestId('planning-detail-text-only-note')).toContainText(/仅文字依据|无实拍演示/);
+  await expect(panel.getByTestId('planning-detail-text-only-note')).toContainText(/缺镜|按压|没有/);
   await expect(panel.getByTestId('planning-candidates-empty')).toContainText(/暂无已验证候选镜头|补拍|文字/);
   assert.equal(await panel.getByTestId('planning-candidate-M03-0').count(), 0, '未验证/缺镜不提供候选');
   // 工单 10 已把真实写稿入口绑定到 09 的「AI 写脚本」：全部就绪范围下按钮可用；
-  // 选中不可用计划（selected 范围）时仍必须禁用并说明原因。
+  // 选中缺镜但仅文字依据可写的计划（selected 范围）同样可写，提示里标明无实拍演示。
   await expect(panel.getByTestId('planning-write-hint')).toContainText('已绑定');
   await expect(panel.getByTestId('planning-write-script')).toBeEnabled();
   await panel.getByTestId('planning-write-scope').selectOption('selected');
-  await expect(panel.getByTestId('planning-write-script')).toBeDisabled();
-  await expect(panel.getByTestId('planning-write-disabled-reason')).toContainText('当前选中的选题未就绪');
+  await expect(panel.getByTestId('planning-write-script')).toBeEnabled();
+  await expect(panel.getByTestId('planning-write-hint')).toContainText('仅文字依据 1 条');
   await panel.getByTestId('planning-write-scope').selectOption('ready');
 
   // AI 写脚本：受控桥接处理器（window 事件）可覆盖默认入口；点击只交接已就绪计划 id/修订，不出正文/不显示假进度。
-  await expect(panel.getByTestId('planning-write-hint')).toContainText('3 条已就绪计划');
+  await expect(panel.getByTestId('planning-write-hint')).toContainText('4 条已就绪计划');
+  await expect(panel.getByTestId('planning-write-hint')).toContainText('其中仅文字依据 1 条');
   const callsBeforeHandoff = fixtureCalls.length;
   const writesBeforeHandoff = requests.filter(item => item.method !== 'GET' && (item.path.includes('/write-runs') || item.path.includes('/viral/review') || item.path.includes('/formula/generation'))).length;
   await page.evaluate(({ projectId, batchId }) => {
@@ -543,8 +546,11 @@ try {
   assert.equal(handed[0].revision, view.revision);
   assert.equal(handed[0].projectId, p);
   assert.equal(handed[0].batchId, b);
-  assert.deepEqual(handed[0].planIds, [p1.id, p2.id, p3.id], '交接全部已就绪计划，排除不可用 p4');
+  assert.deepEqual(handed[0].planIds, [p1.id, p2.id, p3.id, p4.id], '交接全部已就绪计划（含缺镜但仅文字依据可写的 p4）');
   assert.equal(handed[0].plans[0].readiness, 'ready');
+  const handedP4 = handed[0].plans.find(plan => plan.planId === p4.id);
+  assert.equal(handedP4.readiness, 'text_only', 'p4 以仅文字依据交接');
+  assert.equal(handedP4.evidenceStatus, 'unavailable', '保留真实画面证据状态（缺镜），不伪造成有镜头');
   assert.equal('bodyText' in handed[0].plans[0], false, '交接请求不含正文');
   assert.equal(JSON.stringify(handed[0]).includes('bodyText'), false);
   assert.equal(fixtureCalls.length, callsBeforeHandoff, '写稿交接不得调用策划模型');
@@ -792,7 +798,7 @@ try {
     const next = await readPlan();
     return next.plans.find(plan => plan.id === p1.id).stale;
   }, { timeout: 15_000 }).toBe(false);
-  await expect(currentPanel.getByTestId('planning-counts')).toContainText('已就绪 3 条');
+  await expect(currentPanel.getByTestId('planning-counts')).toContainText('已就绪 4 条');
 
   // F2) 从右栏候选定位素材库并返回：恢复选中计划/右栏滚动/焦点；不改计划/不调模型。
   await currentPanel.getByTestId(`plan-row-${p1.id}`).click();

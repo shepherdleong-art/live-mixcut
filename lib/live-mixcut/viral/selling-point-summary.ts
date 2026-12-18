@@ -12,10 +12,10 @@
  * 时不能只挑一个。全部校验通过后才发布新版本；失败保留旧版本。
  */
 import { randomUUID } from 'node:crypto';
+import { type ViralSellingPointLimit } from './selling-point-rules.ts';
 import {
-  ABSOLUTE_WORDS, CERT_WORDS, EFFICACY_WORDS, MATERIAL_WORDS,
-  type ViralSellingPointLimit,
-} from './selling-point-rules.ts';
+  CLAIM_WORD_SOURCE, MODEL_TOKEN_SOURCE, numericUnitClaimsOf,
+} from './copy-rules.ts';
 
 export const VIRAL_SELLING_POINT_SUMMARY_VERSION = 'viral-selling-point-summary/1' as const;
 
@@ -118,12 +118,6 @@ const MAX_PRODUCT_SUMMARY_LENGTH = 300;
 const MAX_THEME_TITLE_LENGTH = 120;
 const MAX_THEME_DETAIL_LENGTH = 1200;
 const MAX_REQUIREMENT_LENGTH = 240;
-
-const CLAIM_WORD_SOURCE = [MATERIAL_WORDS, CERT_WORDS, EFFICACY_WORDS, ABSOLUTE_WORDS]
-  .map(pattern => pattern.source).join('|');
-// 型号/配置类编号：字母开头、含数字（XC2A、XC1B-A、A100、PS060、XQ15A）；12cm、3D 等不算。
-const MODEL_TOKEN_SOURCE = '[A-Za-z]{1,12}[-_]?\\d{1,8}[A-Za-z0-9]*(?:-[A-Za-z0-9]+)*';
-const NUMERIC_UNIT_SOURCE = '(\\d+(?:\\.\\d+)?)\\s*(厘米|毫米|千克|公斤|小时|分钟|米|cm|mm|kg|m|g|斤|根|层|年|档|%|％|秒)';
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null;
@@ -230,28 +224,6 @@ function validateClaimText(text: string, basis: string, label: string): string |
   return null;
 }
 
-function canonicalUnit(unit: string): string {
-  const lower = unit.toLowerCase();
-  if (unit === '厘米') return 'cm';
-  if (unit === '毫米') return 'mm';
-  if (unit === '千克' || unit === '公斤') return 'kg';
-  if (unit === '小时') return 'h';
-  if (unit === '分钟') return 'min';
-  if (unit === '米') return 'm';
-  if (unit === '％') return '%';
-  return lower;
-}
-
-function numericUnitClaims(text: string): Array<{ value: string; unit: string }> {
-  const pattern = new RegExp(NUMERIC_UNIT_SOURCE, 'gi');
-  const claims: Array<{ value: string; unit: string }> = [];
-  for (const match of text.matchAll(pattern)) {
-    const number = Number(match[1]);
-    claims.push({ value: Number.isFinite(number) ? String(number) : String(match[1]), unit: canonicalUnit(String(match[2])) });
-  }
-  return claims;
-}
-
 /**
  * 同一主题内同一单位出现多个不同数字（不同款、配置或资料冲突）时，摘要不得只写其中一个：
  * 要么并列写清各自数字（模型校验还会核对文字在事实原文里），要么完全不写这些数字。
@@ -259,13 +231,13 @@ function numericUnitClaims(text: string): Array<{ value: string; unit: string }>
 function checkNumericConflicts(themeText: string, members: readonly ViralSellingPointSummaryMember[], title: string): string | null {
   const byUnit = new Map<string, Set<string>>();
   for (const member of members) {
-    for (const claim of numericUnitClaims(memberBasisText(member))) {
+    for (const claim of numericUnitClaimsOf(memberBasisText(member))) {
       const values = byUnit.get(claim.unit) ?? new Set<string>();
       values.add(claim.value);
       byUnit.set(claim.unit, values);
     }
   }
-  const draftClaims = numericUnitClaims(themeText);
+  const draftClaims = numericUnitClaimsOf(themeText);
   for (const [unit, values] of byUnit) {
     if (values.size <= 1) continue;
     const mentioned = new Set(draftClaims.filter(claim => claim.unit === unit).map(claim => claim.value));

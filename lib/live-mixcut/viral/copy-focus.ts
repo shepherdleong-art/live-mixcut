@@ -9,16 +9,44 @@ export function copyPointsForPlatform(points: readonly ViralCopySellingPoint[],
   const usableCodes = new Set(materials.filter(item =>
     !item.voiceOver && item.missing.length === 0 && isViralPlatformUsable(item.platforms, platform))
     .map(item => item.logicalCode));
-  return points.map(point => ({
-    ...point,
-    // 旧快照只有全平台的布尔值。它能证明缺镜头，不能证明当前平台有镜头。
-    hasFootage: point.materialCodes
-      ? (point.materialCodes.length
+  return points.map(point => {
+    // 新快照带显式验证标记：不再从 null/空数组猜语义。
+    if (point.verificationStatus === 'unknown') {
+      return { ...point, hasFootage: null, materialCodes: [], footageVerified: true };
+    }
+    if (point.verificationStatus === 'verified_empty') {
+      return { ...point, hasFootage: false, materialCodes: [], footageVerified: true };
+    }
+    if (point.verificationStatus === 'verified_candidates') {
+      const scoped = (point.materialCodes ?? []).filter(code => usableCodes.has(code));
+      return scoped.length
+        ? { ...point, hasFootage: true, materialCodes: scoped, footageVerified: true }
+        : { ...point, hasFootage: false, materialCodes: [], footageVerified: true, verificationStatus: 'verified_empty' as const };
+    }
+    // 旧快照没有 verificationStatus：沿用旧推断（fail-closed，不冒充当前平台有镜头）。
+    if (point.materialCodes) {
+      const hasFootage = point.materialCodes.length
         ? point.materialCodes.some(code => usableCodes.has(code))
         // 空数组 + 显式 null 表示确定性对照尚不确定（待对照/待确认），不能冒充缺镜；旧数据仍是 false。
-        : point.hasFootage === null || point.hasFootage === undefined ? null : false)
-      : point.hasFootage === false ? false : null,
-  }));
+        : (point.hasFootage === null || point.hasFootage === undefined ? null : false);
+      const status: 'unknown' | 'verified_empty' | 'verified_candidates' = point.materialCodes.length
+        ? (hasFootage ? 'verified_candidates' : 'verified_empty')
+        : (hasFootage === null ? 'unknown' : 'verified_empty');
+      return {
+        ...point,
+        hasFootage,
+        verificationStatus: status,
+      };
+    }
+    // 旧快照只有全平台的布尔值。它能证明缺镜头，不能证明当前平台有镜头。
+    const hasFootage = point.hasFootage === false ? false : null;
+    const status: 'unknown' | 'verified_empty' = hasFootage === false ? 'verified_empty' : 'unknown';
+    return {
+      ...point,
+      hasFootage,
+      verificationStatus: status,
+    };
+  });
 }
 
 /** 同批先覆盖不同卖点，同样少用时按模板内容与卖点的相关度挑选。 */

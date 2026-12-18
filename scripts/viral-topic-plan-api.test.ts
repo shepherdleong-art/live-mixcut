@@ -252,7 +252,7 @@ try {
     "SELECT 1 FROM sqlite_master WHERE type='table' AND name='live_mixcut_viral_topic_plans'").get());
 
   // =========================================================================
-  // 1. 既有 v1 库缺新表：GET 纯只读不建表；首次写库按需补建；权限与 503 映射
+  // 1. 既有 v1 库缺新表：统一门禁先由集中 schema 兼容层补建；GET 不写任何计划行；权限与 503 映射
   // =========================================================================
   db.exec('DROP TABLE IF EXISTS live_mixcut_viral_topic_plans');
   assert.equal(tableExists(), false);
@@ -269,7 +269,9 @@ try {
   assert.ok(initial.models?.some(model => model.id === 'qwen'));
   assert.ok(initial.templatesByPlatform['淘宝信息流']?.some(entry => entry.entryId === 'tpl-a'));
   assert.equal(initial.templatesByPlatform['淘宝信息流']?.some(entry => entry.entryId === 'tpl-dj'), false);
-  assert.equal(tableExists(), false, '缺少新表的既有 v1 库：GET 只读不读也不建表');
+  assert.equal(tableExists(), true, '统一门禁的集中 v1 兼容补建在首写前已建表（与 fresh v1 结构一致）');
+  assert.equal((db.prepare('SELECT COUNT(*) AS n FROM live_mixcut_viral_topic_plans').get() as { n: number }).n, 0,
+    '补建只建表，不写任何计划行/修订');
 
   // 缺参数 / 未知批次
   const missingParams = await planRoute.GET(new NextRequest(base));
@@ -292,7 +294,7 @@ try {
   assert.equal(saved.status, 200);
   const savedBody = await readJson<MutationBody>(saved);
   assert.equal(savedBody.view.revision, 1);
-  assert.equal(tableExists(), true, '首次写库按需补建新表');
+  assert.equal(tableExists(), true, '写库时表已由集中兼容层建好（store 不再执行 DDL）');
   assert.equal(savedBody.view.settings.copies, 2);
   assert.equal(savedBody.view.settings.voiceMode, 'narration');
   assert.deepEqual(savedBody.view.settings.platformCounts, { 淘宝信息流: 2, 抖音: 0, 小红书: 0, 详情页: 0 });

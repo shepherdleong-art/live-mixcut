@@ -307,7 +307,7 @@ export function SellingPointLibraryView({
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <button type="button" className="flex min-w-0 flex-wrap items-center gap-1 text-left"
               aria-expanded={expanded} aria-controls={bodyId}
-              aria-label={`${expanded ? '收起' : '展开'}核心卖点主题 ${row.title}（${row.statusLabel}）`}
+              aria-label={`${expanded ? '收起' : '展开'}${row.themeKind === 'core' ? '核心卖点主题' : '仅资料主题'} ${row.title}（${row.statusLabel}）`}
               data-focus-key={`theme:${row.themeId}`} data-testid={`library-theme-toggle-${row.themeId}`}
               onClick={() => controller.toggleThemeExpanded(row.themeId)}>
               <span aria-hidden className="w-3 shrink-0 text-xs text-ink-secondary">{expanded ? '▾' : '▸'}</span>
@@ -618,7 +618,7 @@ export function SellingPointLibraryView({
           <button type="button" className="ml-2 hover:underline" onClick={() => { controller.setFilter('all'); controller.setSearch(''); }}>显示全部</button>
         </p>}
         {model.visibleInfoOnlyThemes.length > 0 && <div aria-label="仅资料主题" data-testid="selling-point-info-only">
-          <p className="mb-1 text-xs font-medium text-ink-secondary">仅资料（不参与画面覆盖率与缺镜分母；不单独立题）</p>
+          <p className="mb-1 text-xs font-medium text-ink-secondary">仅资料（不参与画面覆盖率与缺镜分母；不单独立题）<span className="ml-1 font-normal text-ink-tertiary">展开也不计入「已展开核心主题」批量范围</span></p>
           <ul aria-label="仅资料主题列表" className="space-y-2">
             {model.visibleInfoOnlyThemes.map((row, index) => renderTheme(row, index))}
           </ul>

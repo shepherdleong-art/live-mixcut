@@ -50,7 +50,7 @@ export const LIBRARY_FILTER_OPTIONS: ReadonlyArray<{ value: SellingPointLibraryF
 export const LIBRARY_BATCH_SCOPES: ReadonlyArray<{ value: SellingPointBatchScope; label: string }> = [
   { value: 'core', label: '全部核心卖点' },
   { value: 'filtered', label: '当前筛选结果' },
-  { value: 'expanded', label: '已展开主题' },
+  { value: 'expanded', label: '已展开核心主题' },
   { value: 'info_only', label: '仅资料' },
 ];
 
@@ -368,7 +368,10 @@ export function resolveSellingPointBatchScope(model: SellingPointLibraryModel, e
   const core = factsOf(model.coreThemes);
   const filtered = factsOf(model.visibleThemes);
   const filteredInfoOnly = model.visibleThemes.some(theme => theme.themeKind === 'info_only');
-  const expanded = factsOf(model.themes.filter(theme => expandedThemeIds.has(theme.themeId)));
+  // 「已展开核心主题」只统计核心主题；仅资料有独立范围（info_only），展开它们不能悄悄混入核心批量。
+  const expandedThemes = model.themes.filter(theme => expandedThemeIds.has(theme.themeId) && theme.themeKind === 'core');
+  const expanded = factsOf(expandedThemes);
+  const expandedInfoOnlyCount = model.themes.filter(theme => expandedThemeIds.has(theme.themeId) && theme.themeKind === 'info_only').length;
   const infoOnly = factsOf(model.infoOnlyThemes);
   return {
     core: {
@@ -385,8 +388,8 @@ export function resolveSellingPointBatchScope(model: SellingPointLibraryModel, e
     },
     expanded: {
       factIds: expanded,
-      label: '已展开主题',
-      description: `当前已展开的 ${expanded.length} 项事实`,
+      label: '已展开核心主题',
+      description: `已展开的核心主题共 ${expanded.length} 项事实（排除仅资料 ${model.infoOnlyFactIds.length} 项${expandedInfoOnlyCount > 0 ? `，已展开的仅资料主题 ${expandedInfoOnlyCount} 个不计入` : ''}）`,
       includesInfoOnly: false,
     },
     info_only: {

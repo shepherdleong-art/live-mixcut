@@ -636,6 +636,15 @@ try {
   await restoreInitial();
   // 仅资料范围：只动 f6，不混入核心全选
   await openIfNeeded(themeToggle('th-info'));
+  // 最终审查修复（finding 2）：仅资料主题也展开时，「已展开核心主题」仍只含核心主题（3 项），不含 f6；
+  // 描述数量与实际作用范围一致，且明确排除仅资料；仅资料范围仍可独立勾选。
+  await expect(themeToggle('th-info')).toHaveAttribute('aria-label', /仅资料主题/);
+  await page.getByLabel('批量勾选范围').selectOption('expanded');
+  await expect(page.getByTestId('selling-point-scope-current')).toContainText('将作用于 3 项事实');
+  await expect(page.getByTestId('selling-point-scope-current')).toContainText('排除仅资料 1 项');
+  await expect(page.getByTestId('selling-point-scope-current')).toContainText('已展开的仅资料主题 1 个不计入');
+  await expect(page.getByTestId('selling-point-scope-check')).toContainText('全选该范围（3 项事实）');
+  await expect(page.getByTestId('selling-point-info-only')).toContainText('展开也不计入「已展开核心主题」批量范围');
   await page.getByLabel('批量勾选范围').selectOption('info_only');
   await expect(page.getByTestId('selling-point-scope-current')).toContainText('将作用于 1 项事实');
   await page.getByTestId('selling-point-scope-check').click();
