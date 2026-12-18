@@ -176,6 +176,16 @@ export async function prepareViralDraftGeneration(db: Database.Database, project
   const ids = new Set(input.scriptIds);
   const selected = rows.filter(row => ids.has(row.id));
   if (!ids.size || selected.length !== ids.size) throw new BatchDomainError('conflict', '所选脚本已变化，请返回审脚本表重新勾选');
+  const emptyBody = selected.find(row => !String(row.bodyText ?? '').trim());
+  if (emptyBody) {
+    throw new BatchDomainError('conflict',
+      `第 ${emptyBody.copyIndex} 条脚本文案为空，请先补全并保存，再进入生成设置`);
+  }
+  const emptyTitle = selected.find(row => !String(row.title ?? '').trim());
+  if (emptyTitle) {
+    throw new BatchDomainError('conflict',
+      `第 ${emptyTitle.copyIndex} 条脚本标题为空，请先补全并保存，再进入生成设置`);
+  }
   let review = readViralReviewView(db, projectId, batchId);
   const priorityRowIds = [...ids];
   // 旧的预排可能只有备用编号。完整匹配可按稿件、素材与模型命中缓存。

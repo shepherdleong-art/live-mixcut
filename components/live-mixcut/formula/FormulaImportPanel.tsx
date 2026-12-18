@@ -15,6 +15,9 @@ import ManualScriptDialog from './ManualScriptDialog';
 import type { FormulaScriptAppendReceipt } from '@/lib/live-mixcut/formula/script-append';
 import ViralDraftReview, { type ViralDraftSelection, type WritingRequest } from '../viral/ViralDraftReview';
 import ViralScriptPanel, { type ViralScriptSource } from '@/components/live-mixcut/viral/ViralScriptPanel';
+import TopicWriteProgressPanel from '@/components/live-mixcut/viral/TopicWriteProgressPanel';
+import type { TopicWriteRequest } from '@/components/live-mixcut/viral/topic-write-bridge';
+import type { ViralTopicWriteOverview } from '@/lib/live-mixcut/viral/topic-write';
 import AiModelBar, { useAiModelChoice } from '@/components/live-mixcut/AiModelBar';
 import type { SellingPointLibraryLocateTarget } from '@/components/live-mixcut/viral/use-selling-point-library';
 
@@ -79,9 +82,28 @@ export default function FormulaImportPanel({ projectId, batchId, step, onSummary
   const scriptSource = chosenSource ?? (session || inputs?.scripts ? 'import' : 'viral');
   const [writing, setWriting] = useState<WritingRequest | null>(null);
   const [viralDraft, setViralDraft] = useState<ViralDraftSelection | null>(null);
+  // 工单 10：按选题写稿的进度/确认范围/完成提示（不伪造进度，只按服务端回包）。
+  const [topicWriteBanner, setTopicWriteBanner] = useState('');
+  const [topicWritePending, setTopicWritePending] = useState(false);
+  const [topicWriteRefresh, setTopicWriteRefresh] = useState(0);
+  const [topicConfirm, setTopicConfirm] = useState<{
+    request: TopicWriteRequest;
+    existing: Array<{ copyIndex: number; planId: string | null; title: string; buyerQuestion: string;
+      audienceName: string; manualEdited: boolean; state: string }>;
+    manualCount: number;
+    resolve: (choice: { mode: 'append' | 'replace'; confirmManual: boolean } | null) => void;
+  } | null>(null);
+  const [topicConfirmMode, setTopicConfirmMode] = useState<'append' | 'replace'>('append');
+  const [topicConfirmManual, setTopicConfirmManual] = useState(false);
   const draftFormId = 'draft-settings-' + batchId;
   // 「脚本与口播」内部三个页签：准备脚本 / 审脚本表 / 生成设置。
   const [scriptTab, setScriptTab] = useState<'prepare' | 'review' | 'settings'>('prepare');
+  const batchIdRef = useRef(batchId);
+  const scriptTabRef = useRef(scriptTab);
+  const stepRef = useRef(step);
+  useEffect(() => { batchIdRef.current = batchId; }, [batchId]);
+  useEffect(() => { scriptTabRef.current = scriptTab; }, [scriptTab]);
+  useEffect(() => { stepRef.current = step; }, [step]);
   // 切回生成设置时重新读取共享勾选：页签保持挂载，不能沿用上次进入时的旧选择。
   const [scriptsVisited, setScriptsVisited] = useState(false);
   if (step === 1 && !scriptsVisited) setScriptsVisited(true);
@@ -96,6 +118,96 @@ export default function FormulaImportPanel({ projectId, batchId, step, onSummary
     setReviewNonce(value => value + 1);
     setScriptTab('review');
   }, []);
+  /**
+   * 工单 10：绑定给 09 策划页「AI 写脚本」的真实写稿入口。
+   * 仅点击才 POST；冻结当前选题修订/快照/模型/份数；不给正文、不预生成。
+   * 已有稿时先弹确认范围（保留或覆盖所选计划；人工修改需额外确认）；
+   * 完成且仍在准备脚本页时才自动进入审脚本表，用户已离开/切批只提示不抢焦点。
+   */
+  const runTopicWrite = useCallback(async (request: TopicWriteRequest,
+    plan: { mode: 'append' | 'replace'; confirmManual: boolean }): Promise<string> => {
+    if (!aiModelId) throw new Error('请先选择「AI 模型」再写稿');
+    setTopicWritePending(true); setTopicWriteRefresh(value => value + 1); setError(''); setMessage('');
+    try {
+      const query = new URLSearchParams({ projectId, batchId });
+      const response = await fetch(`/api/live-mixcut/viral/topic-plan/write-runs?${query}`, {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          planIds: request.planIds, expectedRevision: request.revision, providerId: aiModelId,
+          mode: plan.mode,
+          ...(plan.mode === 'replace' ? { confirmOverwrite: true } : {}),
+          ...(plan.mode === 'replace' && plan.confirmManual ? { confirmManualOverwrite: true } : {}),
+        }),
+      });
+      const body = await response.json().catch(() => ({})) as ViralTopicWriteOverview & { message?: string };
+      if (!response.ok) throw new Error(body.message || '按选题写稿失败，请重试');
+      const overview = body;
+      const executed = overview.run?.state ?? null;
+      const ready = overview.counts?.plansReady ?? 0;
+      const failed = overview.counts?.plansFailed ?? 0;
+      const stillHere = batchIdRef.current === request.batchId && stepRef.current === 1 && scriptTabRef.current === 'prepare';
+      const auto = executed === 'completed' && ready > 0;
+      if (auto && stillHere) {
+        setScriptSource('viral'); setTopicWriteBanner('');
+        openReview();
+        setMessage(overview.notice || `已写好 ${ready} 条${failed ? `，${failed} 条失败可单条重试` : ''}；已进入审脚本表。`);
+        return `已把 ${request.planIds.length} 条选题计划写稿完成（成功 ${ready}${failed ? ` / 失败 ${failed} 可单条重试` : ''}）；已自动打开「审脚本表」。`;
+      }
+      const summary = overview.notice ? `${overview.notice} ` : '';
+      setTopicWriteBanner(`${summary}${auto ? `写稿完成：成功 ${ready} 条${failed ? `，失败 ${failed} 条可重试` : ''}。`
+        : executed === 'cancelled' ? '写稿已停止，已写好的保留，可继续或重试。'
+          : executed === 'failed' ? `写稿全部失败（${failed} 条），已保留旧稿与计划，可重试失败项。`
+            : `写稿状态：${executed ?? '未知'}。`} 可查看「审脚本表」或写稿进度。`);
+      return auto ? `写稿完成（成功 ${ready} 条）；已提示可查看「审脚本表」（当前已离开准备脚本，不强跳页面）。`
+        : executed === 'cancelled' ? '写稿已停止（未强跳页面）；已写好的保留，可继续写。'
+          : executed === 'failed' ? `写稿失败（${failed} 条，可在写稿进度中重试失败项）。`
+            : `已提交 ${request.planIds.length} 条选题计划写稿（${executed ?? '完成'}）。`;
+    } finally {
+      setTopicWritePending(false);
+      setTopicWriteRefresh(value => value + 1);
+    }
+  }, [projectId, batchId, aiModelId, openReview]);
+  const handleTopicWriteScripts = useCallback(async (request: TopicWriteRequest): Promise<string> => {
+    if (request.projectId !== projectId || request.batchId !== batchId) {
+      throw new Error('写稿请求与当前批次不一致，已忽略');
+    }
+    if (!request.planIds.length) throw new Error('没有已就绪的选题计划可写稿');
+    if (!aiModelId) throw new Error('请先选择「AI 模型」再写稿');
+    let existing: Array<{ copyIndex: number; planId: string | null; title: string; buyerQuestion: string;
+      audienceName: string; manualEdited: boolean; state: string }> = [];
+    try {
+      const query = new URLSearchParams({ projectId, batchId });
+      const response = await fetch(`/api/live-mixcut/viral/topic-plan/write-runs?${query}`, { cache: 'no-store' });
+      if (response.ok) {
+        const overview = await response.json() as ViralTopicWriteOverview;
+        existing = (overview.plans ?? [])
+          .filter(plan => plan.state === 'ready' && plan.planId && request.planIds.includes(plan.planId))
+          .map(plan => ({ copyIndex: plan.copyIndex, planId: plan.planId, title: plan.title,
+            buyerQuestion: plan.buyerQuestion, audienceName: plan.audienceName,
+            manualEdited: plan.manualEdited, state: plan.state }));
+      }
+    } catch { /* 读取已有稿失败按无已有稿处理；POST 后端仍会做覆盖保护 */ }
+    if (!existing.length) return await runTopicWrite(request, { mode: 'append', confirmManual: false });
+    const manualCount = existing.filter(item => item.manualEdited).length;
+    setTopicConfirmMode('append'); setTopicConfirmManual(false);
+    const choice = await new Promise<{ mode: 'append' | 'replace'; confirmManual: boolean } | null>(resolve => {
+      setTopicConfirm({ request, existing, manualCount, resolve });
+    });
+    if (!choice) return '已取消本次写稿（保留全部已有稿与计划选择，未调用模型）。';
+    return await runTopicWrite(request, choice);
+  }, [projectId, batchId, aiModelId, runTopicWrite]);
+  useEffect(() => {
+    if (!topicConfirm) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      const current = topicConfirm;
+      setTopicConfirm(null);
+      current.resolve(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [topicConfirm]);
   /**
    * 从生成设置跳去处理素材时记住回来要读哪条稿。
    * 处理完返回仍打开生成设置，勾选和未保存设置都还在。
@@ -383,6 +495,16 @@ export default function FormulaImportPanel({ projectId, batchId, step, onSummary
       {step === 1 && busy && <p role="status" className="text-sm text-ink-secondary">正在处理…</p>}
       {step === 1 && error && <p role="alert" className="text-sm text-fail">{error}</p>}
       {step === 1 && message && <p role="status" className="text-sm text-ok">{message}</p>}
+      {step === 1 && topicWriteBanner && <div role="status" data-testid="topic-write-banner"
+        className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-accent/30 bg-accent/5 p-2 text-xs text-ink">
+        <span className="break-words">{topicWriteBanner}</span>
+        <button type="button" className="btn-secondary text-xs" data-testid="topic-write-banner-open"
+          onClick={() => { setScriptSource('viral'); openReview(); }}>查看审脚本表</button>
+      </div>}
+      {topicWritePending && <p role="status" data-testid="topic-write-submitting"
+        className="shrink-0 rounded-lg border border-accent/30 bg-accent/5 p-2 text-xs text-ink">
+        正在按选题写稿：进度与逐计划状态来自服务端（切页或刷新不会重发请求，也不会重复计费）。
+      </p>}
 
       {step === 1 && scriptTab !== 'settings' && <AiModelBar choice={aiModel} locked={aiLocked} compact />}
       {/* 两步都保持挂载：从生成设置跳到素材处理再回来，未保存的勾选和设置仍在。 */}
@@ -440,6 +562,7 @@ export default function FormulaImportPanel({ projectId, batchId, step, onSummary
       }} projectId={projectId} batchId={batchId} source={scriptSource} onSourceChange={setScriptSource} readOnly={readOnly}
         materialRevision={inputs?.revision ?? 0} onInputChanged={load} aiModelId={aiModelId} onModelLock={setModelLock} onOpenMaterials={onOpenMaterials}
         onLocateMaterial={handleLibraryLocate} returnNonce={libraryReturnNonce}
+        onWriteScripts={handleTopicWriteScripts}
         manualAddBusy={!inputs || busy}
         onManualAdd={() => {
           if (readOnly || !inputs || busy) return;
@@ -532,6 +655,9 @@ export default function FormulaImportPanel({ projectId, batchId, step, onSummary
         {rows.length > 20 && <button type="button" className="btn-secondary mt-3" onClick={() => setShowAll(value => !value)}>{showAll ? '收起' : `查看全部 ${rows.length} 条`}</button>}
       </div>}
         </>} />}
+        {scriptSource === 'viral' && <TopicWriteProgressPanel projectId={projectId} batchId={batchId}
+          aiModelId={aiModelId} active={step === 1 && scriptTab === 'prepare'}
+          refreshNonce={topicWriteRefresh} onOpenReview={openReview} />}
       </div></div>
       <div hidden={step !== 1 || scriptTab !== 'review'} className={step === 1 && scriptTab === 'review' ? 'flex flex-col md:min-h-0 md:flex-1 md:overflow-hidden' : 'hidden'}>
       {scriptsVisited && (scriptSource === 'viral' ? <ViralDraftReview projectId={projectId} batchId={batchId}
@@ -583,6 +709,59 @@ export default function FormulaImportPanel({ projectId, batchId, step, onSummary
       {manualOpen && inputs && !readOnly && <ManualScriptDialog projectId={projectId} batchId={batchId}
         expectedRevision={inputs.revision} readOnly={readOnly}
         onRefreshRevision={refreshRevision} onCancel={() => setManualOpen(false)} onAppended={handleAppendSuccess} />}
+      {topicConfirm && <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4">
+        <div role="dialog" aria-modal="true" aria-labelledby="topic-write-confirm-title" data-testid="topic-write-confirm"
+          className="w-full max-w-xl space-y-2 rounded-xl border border-hairline bg-surface p-4 shadow-xl">
+          <h2 id="topic-write-confirm-title" className="text-base font-semibold text-ink">确认本次写稿范围</h2>
+          <p className="text-xs text-ink-secondary">
+            所选 {topicConfirm.request.planIds.length} 条选题中已有以下稿件。请明确保留旧稿还是覆盖所选计划的已有稿；
+            取消不删稿、不改勾选、不调用模型。
+          </p>
+          <ul className="max-h-44 space-y-1 overflow-y-auto text-xs" data-testid="topic-write-confirm-existing">
+            {topicConfirm.existing.map(item => <li key={`${item.copyIndex}-${item.planId}`} data-testid={`topic-write-confirm-item-${item.copyIndex}`}>
+              第 {item.copyIndex} 条 · {item.audienceName || '未绑定人群'} · {item.buyerQuestion || '（无问题）'}
+              · 标题「{item.title || '（空）'}」{item.manualEdited ? ' · 已人工修改' : ''}
+            </li>)}
+          </ul>
+          <fieldset className="space-y-1 text-xs">
+            <legend className="text-sm font-medium text-ink">覆盖范围</legend>
+            <label className="flex items-start gap-2">
+              <input type="radio" name="topic-write-overwrite-mode" value="append" autoFocus
+                data-testid="topic-write-mode-append" checked={topicConfirmMode === 'append'}
+                onChange={() => setTopicConfirmMode('append')} />
+              <span><b>保留全部已有稿，只补缺失/失败/已改的计划</b><br />
+                相同输入已完成的稿不重复请求模型、不计费；计划快照改过的追加新稿，不覆盖人工修改。</span>
+            </label>
+            <label className="flex items-start gap-2">
+              <input type="radio" name="topic-write-overwrite-mode" value="replace"
+                data-testid="topic-write-mode-replace" checked={topicConfirmMode === 'replace'}
+                onChange={() => setTopicConfirmMode('replace')} />
+              <span><b>覆盖所选计划的已有稿（新稿成功后替换旧稿）</b><br />
+                失败或取消时旧稿保留；只影响所选计划，不重置其他计划/稿件。</span>
+            </label>
+          </fieldset>
+          {topicConfirmMode === 'replace' && topicConfirm.manualCount > 0 && <label
+            className="flex items-start gap-2 rounded-lg border border-warn/30 bg-warn/5 p-2 text-xs text-warn">
+            <input type="checkbox" data-testid="topic-write-confirm-manual" checked={topicConfirmManual}
+              onChange={event => setTopicConfirmManual(event.target.checked)} />
+            <span>我已知晓：所选计划中有 {topicConfirm.manualCount} 条稿件被人工修改过，覆盖会替换这些人工修改。</span>
+          </label>}
+          {topicConfirmMode === 'replace' && topicConfirm.manualCount > 0 && !topicConfirmManual && <p
+            className="text-xs text-warn" data-testid="topic-write-manual-hint">覆盖人工修改的稿件前需要勾选确认。</p>}
+          <div className="flex flex-wrap justify-end gap-2 pt-1">
+            <button type="button" className="btn-secondary" data-testid="topic-write-confirm-cancel"
+              onClick={() => { const current = topicConfirm; setTopicConfirm(null); current.resolve(null); }}>取消</button>
+            <button type="button" className="btn-primary" data-testid="topic-write-confirm-ok"
+              disabled={topicConfirmMode === 'replace' && topicConfirm.manualCount > 0 && !topicConfirmManual}
+              onClick={() => {
+                const current = topicConfirm;
+                const choice = { mode: topicConfirmMode, confirmManual: topicConfirmMode === 'replace' && topicConfirmManual };
+                setTopicConfirm(null);
+                current.resolve(choice);
+              }}>确认并开始写稿</button>
+          </div>
+        </div>
+      </div>}
       {step === 1 && progress}
     </section>
   );

@@ -1001,7 +1001,7 @@ export default function TopicPlanningPanel({
     return found ? (found.name.includes(found.model) ? found.name : `${found.name} · ${found.model}`) : aiModelId;
   }, [view, aiModelId]);
 
-  const writeHandler = onWriteScripts ?? resolveTopicWriteHandler(projectId, batchId);
+  const writeHandler = resolveTopicWriteHandler(projectId, batchId) ?? onWriteScripts;
   const readyCount = view ? planningReadyCount(view) : 0;
   const activeRunSource = runPoll ?? view?.suggestionRun ?? null;
   const runActive = Boolean(activeRunSource && activeRunSource.effectiveState === 'running' && !activeRunSource.interrupted);
@@ -1025,8 +1025,10 @@ export default function TopicPlanningPanel({
     setWriting(true); setWriteError(''); setWriteNotice(''); setActionError('');
     try {
       const request = buildTopicWriteRequest({ view: current, selectedPlanId: uiRef.current.selectedPlanId, scope: uiRef.current.writeScope });
-      await writeHandler(request);
-      setWriteNotice(`已把 ${request.planIds.length} 条选题计划（修订 ${request.revision}）交接给写稿入口；本页不生成正文，也不显示模拟进度。`);
+      const notice = await writeHandler(request);
+      setWriteNotice(typeof notice === 'string' && notice.trim()
+        ? notice
+        : `已把 ${request.planIds.length} 条选题计划（修订 ${request.revision}）交接给写稿入口；本页不生成正文，也不显示模拟进度。`);
     } catch (error) {
       setWriteError(`写稿交接失败：${errMsg(error)}`);
     } finally { setWriting(false); }

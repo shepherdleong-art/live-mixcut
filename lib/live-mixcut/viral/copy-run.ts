@@ -862,20 +862,34 @@ export function readViralWriteProgress(db: Database.Database, projectId: string,
 /** 审稿时只读本次运行的文字和状态，轮询无需重算素材或加载镜头候选。 */
 export function readViralDraftReview(db: Database.Database, projectId: string, batchId: string) {
   const run = readViralWriteProgress(db, projectId, batchId);
-  const rows = run ? db.prepare(`SELECT id,copyIndex,ordinal,platform,status,title,bodyText,notesJson,errorMessage,updatedAt
+  const runRow = run ? db.prepare('SELECT frozenJson,templatePlanJson FROM live_mixcut_viral_write_runs WHERE id=?')
+    .get(run.id) as { frozenJson: string; templatePlanJson: string } | undefined : undefined;
+  const frozenMeta = runRow ? parseJson<{ source?: string; topicPlanRevision?: number }>(runRow.frozenJson, {}) : {};
+  const rows = run ? db.prepare(`SELECT id,copyIndex,ordinal,platform,status,title,bodyText,notesJson,errorMessage,callCount,updatedAt
     FROM live_mixcut_viral_scripts WHERE runId=? AND deleted=0 ORDER BY copyIndex,ordinal`).all(run.id) as
     Array<Pick<ViralWriteScriptView, 'id' | 'copyIndex' | 'ordinal' | 'platform'
-      | 'status' | 'title' | 'bodyText' | 'errorMessage' | 'updatedAt'> & { notesJson: string }> : [];
-  const scripts = rows.map(({ notesJson, ...row }) => ({
-    ...row,
-    warnings: parseJson<{ warnings?: ViralWriteScriptView['warnings'] }>(notesJson, {}).warnings ?? [],
-  }));
+      | 'status' | 'title' | 'bodyText' | 'errorMessage' | 'updatedAt'> & { notesJson: string; callCount: number }> : [];
+  const scripts = rows.map(({ notesJson, callCount, ...row }) => {
+    const notes = parseJson<DraftNotes & { manualEdited?: boolean; canUndoRewrite?: boolean }>(notesJson, {});
+    return {
+      ...row,
+      callCount: Number(callCount ?? 0),
+      warnings: parseJson<{ warnings?: ViralWriteScriptView['warnings'] }>(notesJson, {}).warnings ?? [],
+      manualEdited: notes.manualEdited === true,
+      canUndoRewrite: Boolean((notes as { rewritePrevious?: unknown }).rewritePrevious),
+      topicPlanId: typeof notes.topicPlanId === 'string' ? notes.topicPlanId : null,
+      topicPlanRevision: typeof notes.topicPlanRevision === 'number' ? notes.topicPlanRevision : null,
+      attempts: Number(notes.attempts ?? 0) || 0,
+    };
+  });
   const confirmed = Boolean(run && db.prepare('SELECT 1 FROM live_mixcut_viral_confirmations WHERE runId=?').get(run.id));
   return {
     run: run && { id: run.id, state: run.state, counts: run.counts, stats: run.stats, callCount: run.callCount,
       message: run.message },
     scripts,
     confirmed,
+    source: frozenMeta.source === 'topic-plan' ? 'topic-plan' as const : null,
+    topicPlanRevision: typeof frozenMeta.topicPlanRevision === 'number' ? frozenMeta.topicPlanRevision : null,
   };
 }
 
@@ -883,17 +897,30 @@ type DraftNotes = Partial<ViralCopyPlanFields> & {
   voiceOver?: ViralVoiceSlot | null;
   warnings?: ViralCopyWarning[];
   planChecks?: ViralCopyWarning[];
+  manualEdited?: boolean;
+  manualEditedAt?: string;
+  topicPlanId?: string;
+  topicPlanRevision?: number;
+  topicInputFingerprint?: string;
+  attempts?: number;
+  rewritePrevious?: unknown;
 };
 
 /** 保存待确认的全文，同一条文案的份次共用正文与配镜输入。 */
 export function editViralDraft(db: Database.Database, projectId: string, batchId: string, input: {
-  runId: string; scriptId: string; expectedUpdatedAt: string; text: string;
+  runId: string; scriptId: string; expectedUpdatedAt: string; text: string; title?: string;
 }): ReturnType<typeof readViralDraftReview> {
   const text = input.text.replace(/\r\n?/g, '\n');
   if (!text.trim()) throw new BatchDomainError('invalid_input', '脚本文案不能为空');
   if (text.length > 32_767) throw new BatchDomainError('invalid_input', '脚本文案不能超过 32,767 字');
   if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(text)) {
     throw new BatchDomainError('invalid_input', '文案里有不能保存的控制字符');
+  }
+  const nextTitle = input.title === undefined ? undefined : input.title.replace(/\r\n?/g, '\n').trim();
+  if (nextTitle !== undefined) {
+    if (!nextTitle) throw new BatchDomainError('invalid_input', '标题不能为空');
+    if (nextTitle.length > 200) throw new BatchDomainError('invalid_input', '标题不能超过 200 字');
+    if (/[\u0000-\u001f]/.test(nextTitle)) throw new BatchDomainError('invalid_input', '标题里有不能保存的控制字符');
   }
   db.transaction(() => {
     assertFormulaBatch(db, projectId, batchId, true);
@@ -903,11 +930,11 @@ export function editViralDraft(db: Database.Database, projectId: string, batchId
     if (db.prepare('SELECT 1 FROM live_mixcut_viral_confirmations WHERE runId=?').get(run.id)) {
       throw new BatchDomainError('conflict', '脚本已确认，请刷新后在审脚本表修改');
     }
-    const target = db.prepare(`SELECT copyIndex,bodyText,linesJson,updatedAt FROM live_mixcut_viral_scripts
+    const target = db.prepare(`SELECT copyIndex,title,bodyText,linesJson,updatedAt FROM live_mixcut_viral_scripts
       WHERE id=? AND runId=? AND status='ready' AND deleted=0`).get(input.scriptId, run.id) as
-      Pick<ScriptRow, 'copyIndex' | 'bodyText' | 'linesJson' | 'updatedAt'> | undefined;
+      Pick<ScriptRow, 'copyIndex' | 'title' | 'bodyText' | 'linesJson' | 'updatedAt'> | undefined;
     if (!target) throw new BatchDomainError('not_found', '这条稿已不在当前审脚本表，请刷新后重试');
-    if (text === target.bodyText) return;
+    if (text === target.bodyText && (nextTitle === undefined || nextTitle === target.title)) return;
     if (target.updatedAt !== input.expectedUpdatedAt) {
       throw new BatchDomainError('conflict', '这条稿已在其他窗口更新，请刷新后重新编辑');
     }
@@ -938,7 +965,7 @@ export function editViralDraft(db: Database.Database, projectId: string, batchId
     const copies = db.prepare(`SELECT id,notesJson,platform FROM live_mixcut_viral_scripts
       WHERE runId=? AND copyIndex=? AND status='ready' AND deleted=0`).all(run.id, target.copyIndex) as
       Pick<ScriptRow, 'id' | 'notesJson' | 'platform'>[];
-    const update = db.prepare('UPDATE live_mixcut_viral_scripts SET bodyText=?,linesJson=?,notesJson=?,updatedAt=? WHERE id=?');
+    const update = db.prepare('UPDATE live_mixcut_viral_scripts SET title=?,bodyText=?,linesJson=?,notesJson=?,updatedAt=? WHERE id=?');
     const linesJson = JSON.stringify(lines);
     const planItem = parseJson<ViralWritePlanItem[]>(run.templatePlanJson, []).find(item => item.copyIndex === target.copyIndex);
     const notes = parseJson<DraftNotes>(copies[0]!.notesJson, {});
@@ -955,6 +982,10 @@ export function editViralDraft(db: Database.Database, projectId: string, batchId
     });
     for (const row of copies) {
       let notesJson = voiceNotesAfterEdit(row.notesJson, text);
+      // 人工修改（正文或标题）标记随稿持久化：后续重新写稿/覆盖范围保护据此识别手改稿。
+      notesJson = JSON.stringify({
+        ...parseJson<DraftNotes>(notesJson, {}), manualEdited: true, manualEditedAt: updatedAt,
+      });
       if (checked) {
         const current = parseJson<DraftNotes>(notesJson, {});
         const oldCodes = new Set(current.planChecks?.map(warning => warning.code));
@@ -969,7 +1000,7 @@ export function editViralDraft(db: Database.Database, projectId: string, batchId
         notesJson = JSON.stringify({ ...current, planChecks, warnings: [...retained, ...planChecks],
           actionRefs: checked.actionRefs, ending: { ...current.ending, text: lines.at(-1)?.text ?? '' } });
       }
-      update.run(text, linesJson, notesJson, updatedAt, row.id);
+      update.run(nextTitle ?? target.title, text, linesJson, notesJson, updatedAt, row.id);
     }
   }).immediate();
   return readViralDraftReview(db, projectId, batchId);
