@@ -73,6 +73,15 @@ const fixture = http.createServer(async (request, response) => {
         detail: prompt.facts.length === 1 ? '座垫厚 12cm。' : '座垫厚 12cm，内芯采用小 Q 簧。',
         factIds: prompt.facts.map(fact => fact.id),
       }] };
+    } else if (prompt.task === 'summarize_product_selling_points') {
+      const groupIds = prompt.groups.map(group => group.id);
+      answer = {
+        productSummary: '这款沙发采用加厚坐垫与小 Q 簧内芯。',
+        themes: [{
+          title: '加厚坐垫与小 Q 簧内芯', detail: '座垫厚 12cm，内芯采用小 Q 簧。', kind: 'core', groupIds,
+          visibleRequirements: [{ text: '查看座垫厚度与内芯结构', groupIds }],
+        }],
+      };
     } else {
       throw new Error(`未知任务：${prompt.task}`);
     }

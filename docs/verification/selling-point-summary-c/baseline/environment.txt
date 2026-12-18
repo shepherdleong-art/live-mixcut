@@ -1,0 +1,17 @@
+﻿date_utc: 2026-12-18T03:09:55.7194710Z
+branch: summary-c/t02
+head: 4e504a184fb5bb3c40a1835ec3c0327647a9a135
+head_subject: chore(issue-02): claim summary-c ticket 02 implementation
+base_integration_tip: a52d823bc3515ab6ef06c92358e49ce5fbd35b0b
+status:
+## summary-c/t02 ?? docs/verification/selling-point-summary-c/
+os: Microsoft Windows NT 10.0.19045.0
+powershell: 5.1.19041.6456
+node: v22.22.3
+npm: 10.9.8
+git: git version 2.53.0.windows.1
+whoami: linshimuye\12089
+node_modules_junction: True
+packaging_node_modules_junction: True
+packaging_runtime_junction: True
+env_LIVE_MIXCUT_DATA_ROOT_present: True
