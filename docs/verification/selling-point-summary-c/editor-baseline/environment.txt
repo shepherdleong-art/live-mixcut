@@ -1,0 +1,17 @@
+date=2026-12-18T11:16:43.4110943+08:00
+cwd=I:\实拍混剪工作台-PUIKIN\.worktrees\summary-c-baseline
+branch=summary-c/baseline
+head=a52d823bc3515ab6ef06c92358e49ce5fbd35b0b
+status:
+## summary-c/baseline
+?? docs/verification/selling-point-summary-c/
+node=v22.22.3
+npm=10.9.8
+git=git version 2.53.0.windows.1
+os=Microsoft Windows NT 10.0.19045.0
+ps=5.1.19041.6456
+node_modules_target=I:\实拍混剪工作台-PUIKIN\node_modules
+packaging_node_modules_target=I:\实拍混剪工作台-PUIKIN\packaging\node_modules
+packaging_runtime_target=I:\实拍混剪工作台-PUIKIN\packaging\runtime
+env_LIVE_MIXCUT_DATA_ROOT_present=True
+env_CREATIVE_STUDIO_DATA_ROOT_present=False
