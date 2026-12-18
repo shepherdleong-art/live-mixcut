@@ -1,5 +1,5 @@
 Status: ready-for-agent
-Execution: pending
+Execution: claimed
 Blocked by: 05
 
 # 准备素材页的双导入入口与进度反馈
