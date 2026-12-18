@@ -21,6 +21,7 @@ import {
   createViralExtractLimiter,
   mapViralExtractJobs,
   mapWithViralExtractRetry,
+  runViralExtractRetry,
   viralExtractErrorInfo,
   type ViralExtractConcurrencyOptions,
   type ViralExtractRetryOptions,
@@ -41,6 +42,21 @@ import {
   parseViralRecheckBatchResponse, planViralRecheckBatches, verifyViralRecheckQuote,
   viralRecheckCacheKey, type ViralRecheckBatchModelInput, type ViralRecheckCacheEntry, type ViralRecheckItemInput,
 } from './recheck-batch.ts';
+import {
+  buildSellingPointSummary, parseStoredSellingPointSummary, validateSellingPointSummaryDraft,
+} from './selling-point-summary.ts';
+import type {
+  ResolvedSellingPointSummaryDraft, ViralSellingPointSummary, ViralSellingPointSummaryDraft,
+  ViralSellingPointSummaryGroupSource, ViralSellingPointSummaryInputGroup, ViralSellingPointTheme,
+  ViralVisibleRequirement,
+} from './selling-point-summary.ts';
+
+export { VIRAL_SELLING_POINT_SUMMARY_VERSION } from './selling-point-summary.ts';
+export type {
+  ViralSellingPointSummary, ViralSellingPointTheme, ViralVisibleRequirement, ViralSellingPointThemeKind,
+  ViralSellingPointSummaryDraft, ViralSellingPointSummaryThemeDraft, ViralSellingPointSummaryRequirementDraft,
+  ViralSellingPointSummaryInputGroup,
+} from './selling-point-summary.ts';
 
 /** 每次看图调用最多带几张切片；和提取预估用同一个常量，失败重试更便宜。 */
 const TILE_BATCH_SIZE = VIRAL_EXTRACT_TILES_PER_CALL;
@@ -53,6 +69,8 @@ const HEARTBEAT_MS = 15_000;
 const ORGANIZE_MAX_ATTEMPTS = 3;
 const ORGANIZE_BATCH_THRESHOLD = 25;
 const ORGANIZE_BATCH_SIZE = 20;
+/** 归纳输出不合格时最多带反馈重试三次；三次仍不合格不发布，旧版本继续可用。 */
+const SUMMARY_MAX_ATTEMPTS = 3;
 
 export interface ViralSellingPointModelIdentity {
   id: string;
@@ -118,6 +136,16 @@ export interface ViralSellingPointVisionModel {
   recheckBatch?(input: ViralRecheckBatchModelInput): Promise<unknown>;
   /** 全局整理成核心卖点＋详解。 */
   organize(input: { facts: ViralPointFact[]; signal: AbortSignal; feedback?: string }): Promise<ViralOrganizedPoint[]>;
+  /**
+   * 跨组归纳成一句产品概括、核心卖点主题、可见画面要求和仅资料分类（只读已有文字，不读图）。
+   * 旧适配器可以不提供；提供时每次提取/显式补摘要都要经过它，校验不通过不发布新版本。
+   */
+  summarize?(input: {
+    groups: ViralSellingPointSummaryInputGroup[];
+    productContext: string;
+    signal: AbortSignal;
+    feedback?: string;
+  }): Promise<ViralSellingPointSummaryDraft>;
 }
 
 export type ViralExtractRunState = 'running' | 'completed' | 'failed' | 'cancelled';
@@ -210,6 +238,8 @@ export interface ViralSellingPointLibraryView {
   model: ViralSellingPointModelIdentity | null;
   pointCount: number;
   report: ViralLibraryReport;
+  /** 本版本的产品概括/主题/可见要求；旧库或未归纳时为 null（只读浏览，不自动补）。 */
+  summary: ViralSellingPointSummary | null;
 }
 
 export interface ViralLibraryReport {
@@ -224,6 +254,8 @@ export interface ViralLibraryReport {
     evidenceGate: 'passed' | 'skipped' | 'failed';
   }>;
   failureReason?: string;
+  /** 工单 02：跨组归纳的产品概括、主题、可见要求和资料分类；只存在于新版本。 */
+  summary?: ViralSellingPointSummary;
 }
 
 export interface ViralSellingPointView {
@@ -237,6 +269,8 @@ export interface ViralSellingPointView {
   limits: ViralSellingPointLimit[];
   checked: boolean;
   pageIndexes: number[];
+  /** 详情页证据位置：第几页的哪张整页切片；旧记录没有时按页给空 tileRef。 */
+  evidenceRefs: Array<{ pageIndex: number; tileRef: string }>;
   riskLevel: 'low' | 'high';
   evidenceGate: 'passed' | 'skipped' | 'failed';
 }
@@ -249,6 +283,8 @@ export interface ViralSellingPointsView {
   libraries: ViralSellingPointLibraryView[];
   /** 选中的版本；默认最新可用版本。 */
   library: ViralSellingPointLibraryView | null;
+  /** 当前选中版本的归纳摘要；旧库无摘要为 null，可正常浏览事实。 */
+  summary: ViralSellingPointSummary | null;
   points: ViralSellingPointView[];
   run: ViralExtractRunView | null;
   resume: ViralExtractResumeView;
@@ -418,8 +454,12 @@ function runFromRow(row: RunRow): ViralExtractRunView {
 
 function libraryFromRow(row: LibraryRow, pointCount: number): ViralSellingPointLibraryView {
   const model = parseIdentity(parseJson<Record<string, unknown>>(row.modelJson, {}));
+  const report = parseJson<ViralLibraryReport>(row.reportJson, {});
+  const summary = parseStoredSellingPointSummary(report.summary);
+  if (summary) report.summary = summary;
+  else delete report.summary;
   return { id: row.id, revision: row.revision, status: row.status, createdAt: row.createdAt,
-    model, pointCount, report: parseJson<ViralLibraryReport>(row.reportJson, {}) };
+    model, pointCount, report, summary };
 }
 
 function pointsOf(db: Database.Database, libraryId: string, report: ViralLibraryReport): ViralSellingPointView[] {
@@ -428,11 +468,15 @@ function pointsOf(db: Database.Database, libraryId: string, report: ViralLibrary
   const meta = report.pointMeta ?? {};
   return rows.map(row => {
     const pointMeta = meta[row.id];
+    const pageIndexes = pointMeta?.pageIndexes ?? [];
+    const evidenceRefs = pointMeta?.evidenceRefs?.length ? pointMeta.evidenceRefs
+      : pageIndexes.map(pageIndex => ({ pageIndex, tileRef: '' }));
     return {
       id: row.id, ordinal: row.ordinal, title: row.title, factText: row.factText, detail: row.detail, evidence: row.evidence,
       limits: sortSellingPointLimits(parseJson<ViralSellingPointLimit[]>(row.limitsJson, [])),
       checked: row.checked === 1,
-      pageIndexes: pointMeta?.pageIndexes ?? [],
+      pageIndexes,
+      evidenceRefs,
       riskLevel: pointMeta?.riskLevel ?? 'low',
       evidenceGate: pointMeta?.evidenceGate ?? 'skipped',
     };
@@ -494,6 +538,7 @@ export function readSellingPointsView(db: Database.Database, projectId: string, 
   if (libraryId && !selectedRow) throw new BatchDomainError('not_found', '卖点库版本不存在');
   const library = selectedRow ? libraryFromRow(selectedRow, counts.get(selectedRow.id) ?? 0) : null;
   const points = selectedRow ? pointsOf(db, selectedRow.id, library!.report) : [];
+  const summary = library?.summary ?? null;
   const latestRunRow = readRunRows(db, projectId, 1)[0];
   const sourceFingerprint = detailPageSourceFingerprint(db, projectId);
   const resume = inspectResume(db, projectId, images, sourceFingerprint, resumeModel ?? null).resume;
@@ -503,6 +548,7 @@ export function readSellingPointsView(db: Database.Database, projectId: string, 
     sourceFingerprint,
     libraries,
     library,
+    summary,
     points,
     run: latestRunRow ? runFromRow(latestRunRow) : null,
     resume,
@@ -520,6 +566,61 @@ export function readSellingPointProgress(db: Database.Database, projectId: strin
 function assertProject(db: Database.Database, projectId: string): void {
   const project = db.prepare('SELECT id FROM live_mixcut_projects WHERE id=? AND deletedAt IS NULL').get(projectId);
   if (!project) throw new BatchDomainError('not_found', '任务不存在');
+}
+
+function summaryGroupSourcesFromExtraction(organized: readonly ViralOrganizedPoint[],
+  facts: readonly ViralPointFact[]): ViralSellingPointSummaryGroupSource[] {
+  const byId = new Map(facts.map(fact => [fact.id, fact]));
+  return organized.map((group, index) => {
+    const members = group.factIds.map(id => byId.get(id)).filter((fact): fact is ViralPointFact => Boolean(fact));
+    const limits = sortSellingPointLimits([...new Map(members.flatMap(member => member.limits)
+      .map(limit => [`${limit.kind}\u0000${limit.text}`, limit] as const)).values()]);
+    return {
+      input: { id: `G${index + 1}`, title: group.title.trim(), factIds: members.map(member => member.id), limits },
+      members: members.map(member => ({
+        title: member.title, fact: member.fact, evidenceQuote: member.evidenceQuote, limits: member.limits,
+      })),
+    };
+  });
+}
+
+function summaryProductContextOf(pages: ViralLibraryReport['pages']): string {
+  return [...new Set((pages ?? []).map(page => [page.productName, page.category, page.brand].filter(Boolean).join(' '))
+    .filter(Boolean))].join('\n');
+}
+
+/**
+ * 调用全局归纳并逐项校验：漏项、越界、重复引用、未核验数字/功效/型号、数字冲突未并列写清，
+ * 都带反馈重试；三次仍不合格抛出失败，不发布新版本。每次真实模型调用都计入调用数。
+ */
+async function summarizeGroupsWithModel(model: ViralSellingPointVisionModel,
+  groups: readonly ViralSellingPointSummaryGroupSource[], productContext: string, signal: AbortSignal,
+  limiter: ReturnType<typeof createViralExtractLimiter>, retryOptions: ViralExtractRetryOptions,
+  onCall: () => void): Promise<ResolvedSellingPointSummaryDraft> {
+  const summarize = model.summarize;
+  if (!summarize) throw new BatchDomainError('invalid_input', '当前模型不支持卖点归纳');
+  let feedback: string | undefined;
+  let lastIssue = '模型没有返回可用的卖点归纳';
+  for (let attempt = 1; attempt <= SUMMARY_MAX_ATTEMPTS; attempt += 1) {
+    signal.throwIfAborted();
+    const draft = await runViralExtractRetry(limiter, retryOptions, signal, async () => {
+      try {
+        return await summarize.call(model, {
+          groups: groups.map(group => group.input), productContext, signal,
+          ...(feedback ? { feedback } : {}),
+        });
+      } finally {
+        onCall();
+      }
+    });
+    const validated = validateSellingPointSummaryDraft(draft, groups, productContext);
+    if (validated.ok) return validated.value;
+    lastIssue = validated.issue;
+    feedback = `上次输出未通过检查：${validated.issue}。请返回完整结果：只用给定组编号 G1…，每个组恰好进入一个主题；`
+      + '标题/详解/产品概括/可见画面要求里的数字、材质、认证、功效和型号只能来自所属事实的原文；'
+      + '核心主题必须有可见画面要求，仅资料主题不得有；同一主题内同一单位数字不一致时要并列写清各自条件或全不写。';
+  }
+  throw new BatchDomainError('invalid_input', `卖点归纳未通过检查：${lastIssue}`);
 }
 
 export interface StartExtractionResult {
@@ -1193,6 +1294,16 @@ async function runExtraction(db: Database.Database, projectId: string, started: 
       updateRun();
     });
     signal.throwIfAborted();
+    let resolvedSummary: ResolvedSellingPointSummaryDraft | null = null;
+    if (typeof model.summarize === 'function') {
+      const summaryGroups = summaryGroupSourcesFromExtraction(organized, facts);
+      resolvedSummary = await summarizeGroupsWithModel(model, summaryGroups, productContext, signal, limiter, retryOptions,
+        () => {
+          counts.modelCalls += 1;
+          updateRun();
+        });
+      signal.throwIfAborted();
+    }
     for (const [index, point] of eligible.entries()) {
       const factId = facts[index]!.id;
       const groupIndex = organized.findIndex(group => group.factIds.includes(factId));
@@ -1214,6 +1325,15 @@ async function runExtraction(db: Database.Database, projectId: string, started: 
     const libraryId = started.libraryId;
     const savedPoints = savePoints(db, projectId, libraryId, organized, eligible, pageIdentities, pageTiles, pageInfo,
       started.sourceFingerprint, sellingPointModelIdentityOf(model), counts, pointMeta);
+    let summary: ViralSellingPointSummary | null = null;
+    if (resolvedSummary) {
+      if (savedPoints.length !== organized.length) {
+        throw new BatchDomainError('conflict', '卖点整理结果与事实数量不一致，未发布卖点库');
+      }
+      summary = buildSellingPointSummary(resolvedSummary, savedPoints.map(saved => [saved.id]), {
+        model: sellingPointModelIdentityOf(model), generatedAt: nowIso(),
+      });
+    }
     counts.organizedPoints = savedPoints.length;
     counts.usablePoints = eligible.length;
     const report: ViralLibraryReport = {
@@ -1225,6 +1345,7 @@ async function runExtraction(db: Database.Database, projectId: string, started: 
       }),
       counts: { ...counts },
       pointMeta,
+      ...(summary ? { summary } : {}),
     };
     db.transaction(() => {
       const libraryUpdate = db.prepare(
@@ -1613,4 +1734,129 @@ export function updateSellingPointChecks(db: Database.Database, projectId: strin
     }
   }).immediate();
   return readSellingPointsView(db, projectId, input.libraryId, input.modelIdentity ?? null);
+}
+
+/**
+ * 写稿/选题可安全消费的已勾选事实：只返回 checked 的独立事实，带原文、限定、限定类型和证据位置。
+ * 返回副本，调用方改返回值不会反写卖点库；未勾选事实不会因主题标题/详解/产品概括回流。
+ */
+export function checkedSellingPointFacts(view: Pick<ViralSellingPointsView, 'points'>): ViralSellingPointView[] {
+  return view.points.filter(point => point.checked).map(point => ({
+    ...point,
+    limits: point.limits.map(limit => ({ ...limit })),
+    evidenceRefs: point.evidenceRefs.map(ref => ({ ...ref })),
+  }));
+}
+
+/**
+ * 写稿可消费的主题：只有其引用的全部事实都已勾选才算完全选中并返回。
+ * 部分勾选的主题整组不进入写稿上下文，避免未勾选同组事实被摘要标题/详解/可见要求带回。
+ */
+export function checkedSellingPointThemes(view: Pick<ViralSellingPointsView, 'points' | 'summary'>): ViralSellingPointTheme[] {
+  const summary = view.summary;
+  if (!summary) return [];
+  const pointById = new Map(view.points.map(point => [point.id, point]));
+  return summary.themes
+    .filter(theme => theme.factIds.length > 0 && theme.factIds.every(factId => pointById.get(factId)?.checked === true))
+    .map(theme => ({
+      ...theme,
+      factIds: [...theme.factIds],
+      visibleRequirements: theme.visibleRequirements.map(requirement => ({
+        ...requirement, factIds: [...requirement.factIds],
+      })),
+    }));
+}
+
+export interface ViralSellingPointWriteContext {
+  /** 只含已勾选事实；每条独立带限定、原文和证据位置。 */
+  facts: ViralSellingPointView[];
+  /** 只含全部引用事实都已勾选的主题；部分勾选主题整组不进入写稿上下文。 */
+  themes: ViralSellingPointTheme[];
+  /** 仅当本版本全部事实都已勾选时返回产品概括，避免一句话概括提到未勾选细节。 */
+  productSummary: string | null;
+}
+
+/** 供 04/08 写稿与选题读取的唯一安全入口；只读、无副作用，不回写商品事实或摘要。 */
+export function sellingPointWriteContext(view: Pick<ViralSellingPointsView, 'points' | 'summary'>): ViralSellingPointWriteContext {
+  const facts = checkedSellingPointFacts(view);
+  const themes = checkedSellingPointThemes(view);
+  const allChecked = view.points.length > 0 && facts.length === view.points.length;
+  return { facts, themes, productSummary: allChecked ? view.summary?.productSummary ?? null : null };
+}
+
+/** 03 首轮视觉请求用：扁平列出所有可追溯的可见画面要求（带所属主题和事实引用）。 */
+export function listSellingPointVisibleRequirements(summary: ViralSellingPointSummary | null | undefined):
+Array<ViralVisibleRequirement & { themeId: string; themeTitle: string }> {
+  return (summary?.themes ?? []).flatMap(theme => theme.visibleRequirements.map(requirement => ({
+    id: requirement.id, text: requirement.text, factIds: [...requirement.factIds],
+    themeId: theme.id, themeTitle: theme.title,
+  })));
+}
+
+export interface SummarizeSellingPointLibraryOptions {
+  libraryId: string;
+  expectedRevision: number;
+  signal?: AbortSignal;
+  retry?: ViralExtractRetryOptions;
+}
+
+/**
+ * 显式给已有版本补/换跨组归纳（只读已有事实文字，不重读详情页图片、不重提卖点）。
+ * - 只改目标版本的 reportJson.summary，不触碰 live_mixcut_viral_selling_points 的 factText/limits/checked；
+ * - 失败（模型异常、超时、中断、三次校验不过）时数据库完全不变，旧的摘要/勾选/事实继续可用；
+ * - 从不被 readSellingPointsView 自动调用，必须由调用方在用户明确操作时发起。
+ */
+export async function summarizeSellingPointLibrary(db: Database.Database, projectId: string,
+  input: SummarizeSellingPointLibraryOptions, model: ViralSellingPointVisionModel | null): Promise<ViralSellingPointsView> {
+  if (processLifecycle.shuttingDown) throw new BatchDomainError('conflict', '实拍服务正在退出，请重启后继续归纳卖点');
+  const identity = model ? sellingPointModelIdentityOf(model) : null;
+  assertProject(db, projectId);
+  if (!model || typeof model.summarize !== 'function') {
+    throw new BatchDomainError('invalid_input', '请选择支持卖点归纳的 AI 模型');
+  }
+  input.signal?.throwIfAborted();
+  const viewBefore = readSellingPointsView(db, projectId, input.libraryId, identity);
+  if (viewBefore.revision !== input.expectedRevision) {
+    throw new BatchDomainError('conflict', '卖点库已更新，请刷新后重试');
+  }
+  const library = viewBefore.library;
+  if (!library || library.status !== 'ready') throw new BatchDomainError('conflict', '卖点库尚未就绪，不能归纳卖点');
+  const points = viewBefore.points;
+  if (!points.length) throw new BatchDomainError('invalid_input', '卖点库还没有可归纳的事实');
+  const originalReportJson = (db.prepare(
+    'SELECT reportJson FROM live_mixcut_viral_selling_point_libraries WHERE id=? AND projectId=?',
+  ).get(input.libraryId, projectId) as { reportJson: string }).reportJson;
+  const productContext = summaryProductContextOf(library.report.pages);
+  const groups: ViralSellingPointSummaryGroupSource[] = points.map((point, index) => ({
+    input: { id: `G${index + 1}`, title: point.title, factIds: [`F${index + 1}`], limits: point.limits },
+    members: [{
+      title: point.title, fact: point.factText || point.detail, evidenceQuote: point.evidence, limits: point.limits,
+    }],
+  }));
+  const signal = input.signal ?? new AbortController().signal;
+  const resolved = await summarizeGroupsWithModel(model, groups, productContext, signal,
+    createViralExtractLimiter(), input.retry ?? {}, () => {});
+  const summary = buildSellingPointSummary(resolved, points.map(point => [point.id]), {
+    model: identity, generatedAt: nowIso(),
+  });
+  db.transaction(() => {
+    assertProject(db, projectId);
+    const current = db.prepare(
+      `SELECT reportJson, status FROM live_mixcut_viral_selling_point_libraries WHERE id=? AND projectId=?`,
+    ).get(input.libraryId, projectId) as { reportJson: string; status: string } | undefined;
+    if (!current || current.status !== 'ready') throw new BatchDomainError('conflict', '卖点库已更新，请刷新后重试');
+    if (latestReadyRevision(db, projectId) !== input.expectedRevision) {
+      throw new BatchDomainError('conflict', '卖点库已更新，请刷新后重试');
+    }
+    if (current.reportJson !== originalReportJson) {
+      throw new BatchDomainError('conflict', '卖点库已更新，请刷新后重试');
+    }
+    const report = parseJson<ViralLibraryReport>(current.reportJson, {});
+    report.summary = summary;
+    const result = db.prepare(
+      `UPDATE live_mixcut_viral_selling_point_libraries SET reportJson=? WHERE id=? AND projectId=? AND status='ready'`,
+    ).run(JSON.stringify(report), input.libraryId, projectId);
+    if (result.changes !== 1) throw new BatchDomainError('conflict', '卖点库已更新，请刷新后重试');
+  }).immediate();
+  return readSellingPointsView(db, projectId, input.libraryId, identity);
 }
