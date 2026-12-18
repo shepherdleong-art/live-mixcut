@@ -48,11 +48,11 @@ export async function createProductionFixture(options = {}) {
   mediaCommand(['-f', 'lavfi', '-i', 'sine=frequency=440:duration=2:sample_rate=48000', '-ac', '1', '-c:a', 'pcm_s16le', voiceWav]);
   const calls = [];
   const errors = [];
-  const pendingJudgments = [], pendingVision = [], pendingColumns = [];
-  const controls = { failAsr: false, failTtsMatch: null, holdJudgment: false, holdVision: false, holdColumns: false,
+  const pendingJudgments = [], pendingTts = [], pendingVision = [], pendingColumns = [];
+  const controls = { failAsr: false, failTtsMatch: null, holdTtsMatch: null, holdJudgment: false, holdJudgmentMatch: null, holdVision: false, holdColumns: false,
     // 工单 07：让包含这个标记的文案句拿不到候选，用来在真实生产 UI 里造一句缺口。
-    gapLineMatch: null, pendingJudgments,
-    release() { for (const list of [pendingJudgments, pendingVision, pendingColumns]) for (const resolve of list.splice(0)) resolve(); } };
+    gapLineMatch: null, pendingJudgments, pendingTts,
+    release() { for (const list of [pendingJudgments, pendingTts, pendingVision, pendingColumns]) for (const resolve of list.splice(0)) resolve(); } };
   const fixture = https.createServer({ cert: fs.readFileSync(cert), key: fs.readFileSync(key) }, async (request, response) => {
     try {
       const chunks = [];
@@ -131,7 +131,12 @@ export async function createProductionFixture(options = {}) {
           } else if (prompt.kind === 'formula_judgment') {
             calls.push({ kind: 'judgment', model: payload.model, lines: prompt.script.lines,
               voiceOvers: prompt.voiceOvers, materials: prompt.materials.map(item => item.assetId) });
-            if (controls.holdJudgment) await new Promise(resolve => { pendingJudgments.push(resolve); });
+            // holdJudgmentMatch：只挂起提示里包含该标记的那一条（用于「另一条仍在后台配镜时继续编辑」）；
+            // 默认 null，与布尔 holdJudgment 一样在 release() 时统一放行。
+            if (controls.holdJudgment
+              || (controls.holdJudgmentMatch && JSON.stringify(prompt).includes(controls.holdJudgmentMatch))) {
+              await new Promise(resolve => { pendingJudgments.push(resolve); });
+            }
             answer = { similar: prompt.voiceOvers.some(item => item.logicalCode === 'VO1') ? [{ lineIndex: 0, logicalCode: 'VO1' }] : [],
               bestVo: null, related: prompt.script.lines.map(line => ({ lineIndex: line.lineIndex, assetIds: prompt.materials.map(item => item.assetId) })) };
           } else if (prompt.kind === 'viral_template_analysis') {
@@ -196,6 +201,9 @@ export async function createProductionFixture(options = {}) {
           return;
         }
         calls.push({ kind: 'tts', text: payload.input, voice: payload.voice });
+        if (controls.holdTtsMatch && payload.input.includes(controls.holdTtsMatch)) {
+          await new Promise(resolve => { pendingTts.push(resolve); });
+        }
         response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ output: { audio: { data: fs.readFileSync(voiceWav).toString('base64') } } }));
       } else if (request.url === '/v1/audio/transcriptions') {
         const form = await new Request('https://127.0.0.1/transcription', { method: 'POST', headers: request.headers, body: bytes }).formData();

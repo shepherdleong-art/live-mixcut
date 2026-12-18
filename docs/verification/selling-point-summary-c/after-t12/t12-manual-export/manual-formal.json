@@ -1,0 +1,98 @@
+{
+  "formal": {
+    "video": {
+      "id": "cd805922-badc-4070-b51b-9f177f8ab0b9",
+      "outputVersionId": "f6cbe5c6-6778-4208-948d-001b49d7a275",
+      "kind": "video",
+      "relativePath": "live-mixcut\\exports\\20261219-K店-T12MAN-实拍混剪-手动稿正式导出\\成片\\T12MAN-脚本1-第01份-无包装.mp4",
+      "checksum": "sha256:e036b5a6881ef1e4da1a1b82618733be3c7fbc650f03f8d87aa0bd71a295771c",
+      "createdAt": "2026-12-18T18:31:42.220Z"
+    },
+    "cover": {
+      "id": "55b6fccd-4f75-495b-9e72-434d87e34c0a",
+      "outputVersionId": "f6cbe5c6-6778-4208-948d-001b49d7a275",
+      "kind": "cover",
+      "relativePath": "live-mixcut\\exports\\20261219-K店-T12MAN-实拍混剪-手动稿正式导出\\成片\\T12MAN-脚本1-第01份-无包装-封面.jpg",
+      "checksum": "sha256:0a5283e479064599b425877b37b7bff9d0644182262a8ae8181ea5f01ed2af18",
+      "createdAt": "2026-12-18T18:31:42.220Z"
+    }
+  },
+  "probe": {
+    "index": 0,
+    "codec_name": "h264",
+    "codec_long_name": "H.264 / AVC / MPEG-4 AVC / MPEG-4 part 10",
+    "profile": "Main",
+    "codec_type": "video",
+    "codec_tag_string": "avc1",
+    "codec_tag": "0x31637661",
+    "width": 1080,
+    "height": 1440,
+    "coded_width": 1088,
+    "coded_height": 1440,
+    "closed_captions": 0,
+    "film_grain": 0,
+    "has_b_frames": 2,
+    "sample_aspect_ratio": "1:1",
+    "display_aspect_ratio": "3:4",
+    "pix_fmt": "yuv420p",
+    "level": 40,
+    "color_range": "tv",
+    "color_space": "bt470bg",
+    "chroma_location": "left",
+    "field_order": "progressive",
+    "refs": 4,
+    "is_avc": "true",
+    "nal_length_size": "4",
+    "id": "0x1",
+    "r_frame_rate": "25/1",
+    "avg_frame_rate": "25/1",
+    "time_base": "1/12800",
+    "start_pts": 0,
+    "start_time": "0.000000",
+    "duration_ts": 45568,
+    "duration": "3.560000",
+    "bit_rate": "81269",
+    "bits_per_raw_sample": "8",
+    "nb_frames": "89",
+    "nb_read_frames": "89",
+    "extradata_size": 55,
+    "disposition": {
+      "default": 1,
+      "dub": 0,
+      "original": 0,
+      "comment": 0,
+      "lyrics": 0,
+      "karaoke": 0,
+      "forced": 0,
+      "hearing_impaired": 0,
+      "visual_impaired": 0,
+      "clean_effects": 0,
+      "attached_pic": 0,
+      "timed_thumbnails": 0,
+      "captions": 0,
+      "descriptions": 0,
+      "metadata": 0,
+      "dependent": 0,
+      "still_image": 0
+    },
+    "tags": {
+      "language": "und",
+      "handler_name": "VideoHandler",
+      "vendor_id": "[0][0][0][0]",
+      "encoder": "Lavc60.31.102 h264_nvenc"
+    }
+  },
+  "audioSampleRate": "48000",
+  "subtitleCues": [
+    {
+      "id": "narration:0:word:0",
+      "sourceSegmentId": "narration:0",
+      "startUs": 100000,
+      "endUs": 1900000,
+      "text": "无详情页手动稿审片改字，准备正式导出。",
+      "timingSource": "aligned"
+    }
+  ],
+  "settingsReadiness": "manual",
+  "planId": "a5f88726-f0ec-44cb-9b01-ee55559afaca"
+}
