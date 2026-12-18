@@ -1,7 +1,7 @@
 {
-  "source": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\summary-c-t12\\.t12tmp\\t\\t12-legacy-restore-wYfvIw\\source\\data\\workbench.db",
-  "work": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\summary-c-t12\\.t12tmp\\t\\t12-legacy-restore-wYfvIw\\drill-work",
-  "startedAt": "2026-12-18T17:28:02.794Z",
+  "source": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\summary-c-t12\\.temp-t12\\t12-legacy-restore-VdPac3\\source\\data\\workbench.db",
+  "work": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\summary-c-t12\\.temp-t12\\t12-legacy-restore-VdPac3\\drill-work",
+  "startedAt": "2026-12-18T17:42:54.071Z",
   "before": {
     "bytes": 1327104,
     "totals": {
@@ -54,7 +54,7 @@
       "lutsImported": 0,
       "lutsReused": 0
     },
-    "fileBackupPath": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\summary-c-t12\\.t12tmp\\t\\t12-legacy-restore-wYfvIw\\drill-work\\data\\workbench.db.pre-v2-lean.2026-12-18T17-28-02-819Z.bak",
+    "fileBackupPath": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\summary-c-t12\\.temp-t12\\t12-legacy-restore-VdPac3\\drill-work\\data\\workbench.db.pre-v2-lean.2026-12-18T17-42-54-096Z.bak",
     "seconds": 0.1,
     "versionsAfter": [
       1
@@ -86,7 +86,7 @@
   },
   "restore": {
     "backupBytes": 1327104,
-    "backupFile": "workbench.db.pre-v2-lean.2026-12-18T17-28-02-819Z.bak",
+    "backupFile": "workbench.db.pre-v2-lean.2026-12-18T17-42-54-096Z.bak",
     "integrity": [
       {
         "integrity_check": "ok"
@@ -116,6 +116,6 @@
       "bodyLength": 15
     }
   },
-  "finishedAt": "2026-12-18T17:28:02.927Z",
-  "drillStdout": "  \"migrationMetadata\": 1,\n  \"other\": 0\n },\n \"after\": {\n  \"all\": 84,\n  \"business\": 79,\n  \"appConfig\": 4,\n  \"usage\": 0,\n  \"migrationMetadata\": 1,\n  \"other\": 0\n },\n \"state\": \"ready\",\n \"seconds\": 0.1,\n \"versionsAfter\": [\n  1\n ],\n \"backup\": \"workbench.db.pre-v2-lean.2026-12-18T17-28-02-819Z.bak\",\n \"restoredTasks\": 1,\n \"restoredScripts\": 1\n}"
+  "finishedAt": "2026-12-18T17:42:54.204Z",
+  "drillStdout": "  \"migrationMetadata\": 1,\n  \"other\": 0\n },\n \"after\": {\n  \"all\": 84,\n  \"business\": 79,\n  \"appConfig\": 4,\n  \"usage\": 0,\n  \"migrationMetadata\": 1,\n  \"other\": 0\n },\n \"state\": \"ready\",\n \"seconds\": 0.1,\n \"versionsAfter\": [\n  1\n ],\n \"backup\": \"workbench.db.pre-v2-lean.2026-12-18T17-42-54-096Z.bak\",\n \"restoredTasks\": 1,\n \"restoredScripts\": 1\n}"
 }

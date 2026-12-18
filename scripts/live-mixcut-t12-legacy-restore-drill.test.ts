@@ -83,8 +83,8 @@ try {
   // 还原出的就是旧库（仍带旧迁移历史，未被就地升级），作为演练产物独立可读。
   const restored = new Database(path.join(work, 'restore', 'data', 'workbench.db'), { readonly: true, fileMustExist: true });
   try {
-    const restoredVersions = restored.prepare('SELECT version FROM live_mixcut_schema_migrations ORDER BY version')
-      .all().map(row => row.version);
+    const restoredVersions = (restored.prepare('SELECT version FROM live_mixcut_schema_migrations ORDER BY version')
+      .all() as Array<{ version: number }>).map(row => row.version);
     assert.deepEqual(restoredVersions, report.before.versions, 'restored .bak is the untouched old schema version set');
     const restoredProjects = restored.prepare('SELECT count(*) AS n FROM live_mixcut_projects').get() as { n: number };
     assert.equal(restoredProjects.n, 1);
