@@ -1,5 +1,5 @@
 Status: ready-for-agent
-Execution: pending
+Execution: claimed
 Blocked by: 02, 03, 04
 
 # 一次启动并行准备，按条衔接分析和最终对照
