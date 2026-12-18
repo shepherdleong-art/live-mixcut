@@ -1,0 +1,165 @@
+﻿
+> live-mixcut@0.1.0 lint
+> eslint
+
+
+I:\实拍混剪工作台-PUIKIN\.worktrees\summary-c-t04\components\live-mixcut\review\BatchUnifiedReviewWorkspace.tsx
+  516:5  error  Error: Calling setState synchronously within an effect can trigger cascading renders
+
+Effects are intended to synchronize state between React and external systems such as manually updating the DOM, state management libraries, or other platform APIs. In general, the body of an effect should do one or both of the following:
+* Update external systems with the latest state from React.
+* Subscribe for updates from some external system, calling setState in a callback function when external state changes.
+
+Calling setState synchronously within an effect body causes cascading renders that can hurt performance, and is not recommended. (https://react.dev/learn/you-might-not-need-an-effect).
+
+I:\实拍混剪工作台-PUIKIN\.worktrees\summary-c-t04\components\live-mixcut\review\BatchUnifiedReviewWorkspace.tsx:516:5
+  514 |     auditionNonceRef.current += 1;
+  515 |     timelinePlaybackRef.current?.pause?.();
+> 516 |     setMatchDraft(null);
+      |     ^^^^^^^^^^^^^ Avoid calling setState() directly within an effect
+  517 |     setMatchNotice(`A/B 预演已停止：${reason}`);
+  518 |   }, [matchDraft, films, arrangements]);
+  519 |  react-hooks/set-state-in-effect
+
+I:\实拍混剪工作台-PUIKIN\.worktrees\summary-c-t04\components\live-mixcut\viral\DetailPageSection.tsx
+  108:9  warning  Using `<img>` could result in slower LCP and higher bandwidth. Consider using `<Image />` from `next/image` or a custom image loader to automatically optimize images. This may incur additional usage or cost from your provider. See: https://nextjs.org/docs/messages/no-img-element  @next/next/no-img-element
+
+I:\实拍混剪工作台-PUIKIN\.worktrees\summary-c-t04\components\live-mixcut\viral\SellingPointPanel.tsx
+  110:9  warning  Using `<img>` could result in slower LCP and higher bandwidth. Consider using `<Image />` from `next/image` or a custom image loader to automatically optimize images. This may incur additional usage or cost from your provider. See: https://nextjs.org/docs/messages/no-img-element  @next/next/no-img-element
+
+I:\实拍混剪工作台-PUIKIN\.worktrees\summary-c-t04\docs\verification\auto-publication-fix\debug\publish-loop.mjs
+  26:8  warning  'edit' is assigned a value but never used  @typescript-eslint/no-unused-vars
+
+I:\实拍混剪工作台-PUIKIN\.worktrees\summary-c-t04\experiments\mixcut-01-replay\replay.ts
+   13:3   warning  'formulaLineNeedsAction' is defined but never used   @typescript-eslint/no-unused-vars
+   51:7   warning  'MODEL_IDENTITY' is assigned a value but never used  @typescript-eslint/no-unused-vars
+  426:63  warning  'index' is defined but never used                    @typescript-eslint/no-unused-vars
+
+I:\实拍混剪工作台-PUIKIN\.worktrees\summary-c-t04\experiments\proxy-10bit-benchmark\player.tsx
+   5:35  error  Unexpected any. Specify a different type                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          @typescript-eslint/no-explicit-any
+  21:3   error  Error: Cannot reassign variables declared outside of the component/hook
+
+Variable `position` is declared outside of the component/hook. Reassigning this value during render is a form of side effect, which can cause unpredictable behavior depending on when the component happens to re-render. If this variable is used in rendering, use useState instead. Otherwise, consider updating it in an effect. (https://react.dev/reference/rules/components-and-hooks-must-be-pure#side-effects-must-run-outside-of-render).
+
+I:\实拍混剪工作台-PUIKIN\.worktrees\summary-c-t04\experiments\proxy-10bit-benchmark\player.tsx:21:3
+  19 | function Player(){
+  20 |   const [sec,set]=React.useState(0);
+> 21 |   position=sec;
+     |   ^^^^^^^^ `position` cannot be reassigned
+  22 |   return <Preview {...props} playheadSec={sec} onSeek={set}/>;
+  23 | }
+  24 | createRoot(document.querySelector('#root')!).render(<Player/>);  react-hooks/globals
+  29:16  error  Unexpected any. Specify a different type                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          @typescript-eslint/no-explicit-any
+
+I:\实拍混剪工作台-PUIKIN\.worktrees\summary-c-t04\experiments\proxy-10bit-benchmark\timeline.mjs
+  50:15  warning  'item' is assigned a value but never used  @typescript-eslint/no-unused-vars
+
+I:\实拍混剪工作台-PUIKIN\.worktrees\summary-c-t04\experiments\vg30\abc-review.mjs
+  14:8  warning  'ids' is assigned a value but never used  @typescript-eslint/no-unused-vars
+
+I:\实拍混剪工作台-PUIKIN\.worktrees\summary-c-t04\experiments\vg30\editor-stats.mjs
+  1:19  warning  'read' is defined but never used  @typescript-eslint/no-unused-vars
+
+I:\实拍混剪工作台-PUIKIN\.worktrees\summary-c-t04\experiments\vg30\grid.mjs
+  7:7  warning  'read' is assigned a value but never used  @typescript-eslint/no-unused-vars
+
+I:\实拍混剪工作台-PUIKIN\.worktrees\summary-c-t04\experiments\vg30\multi-stats.mjs
+  1:13  warning  'notes' is defined but never used  @typescript-eslint/no-unused-vars
+  1:19  warning  'read' is defined but never used   @typescript-eslint/no-unused-vars
+
+I:\实拍混剪工作台-PUIKIN\.worktrees\summary-c-t04\experiments\vg30\score.mjs
+  45:28  warning  'i' is defined but never used  @typescript-eslint/no-unused-vars
+
+I:\实拍混剪工作台-PUIKIN\.worktrees\summary-c-t04\lib\live-mixcut\formula\execution-gate.ts
+  6:43  warning  '_db' is defined but never used  @typescript-eslint/no-unused-vars
+
+I:\实拍混剪工作台-PUIKIN\.worktrees\summary-c-t04\lib\live-mixcut\formula\review-guidance.ts
+  359:10  warning  'sortedUnique' is defined but never used  @typescript-eslint/no-unused-vars
+
+I:\实拍混剪工作台-PUIKIN\.worktrees\summary-c-t04\lib\live-mixcut\formula\schedule-store.ts
+  23:83  warning  'output' is defined but never used  @typescript-eslint/no-unused-vars
+
+I:\实拍混剪工作台-PUIKIN\.worktrees\summary-c-t04\lib\live-mixcut\viral\copywriter.ts
+  44:3  warning  'endingLineSatisfied' is defined but never used  @typescript-eslint/no-unused-vars
+  45:3  warning  'isBlockingPlanIssue' is defined but never used  @typescript-eslint/no-unused-vars
+  54:8  warning  'ViralCopyPlanIssue' is defined but never used   @typescript-eslint/no-unused-vars
+
+I:\实拍混剪工作台-PUIKIN\.worktrees\summary-c-t04\lib\live-mixcut\viral\material-catalog.ts
+  147:38  warning  '_unused' is defined but never used  @typescript-eslint/no-unused-vars
+
+I:\实拍混剪工作台-PUIKIN\.worktrees\summary-c-t04\lib\live-mixcut\viral\recheck-batch.ts
+  110:10  warning  'stableText' is defined but never used               @typescript-eslint/no-unused-vars
+  348:7   warning  'NEGATION_TERMS' is assigned a value but never used  @typescript-eslint/no-unused-vars
+
+I:\实拍混剪工作台-PUIKIN\.worktrees\summary-c-t04\lib\media-core\adapters\video-analysis.ts
+  613:9  warning  'stepUs' is assigned a value but never used  @typescript-eslint/no-unused-vars
+
+I:\实拍混剪工作台-PUIKIN\.worktrees\summary-c-t04\scripts\live-mixcut-boundary-review.test.ts
+   31:11  warning  'registerFormulaAssetBinding' is assigned a value but never used               @typescript-eslint/no-unused-vars
+   32:37  warning  'readFormulaMaterialProgress' is assigned a value but never used               @typescript-eslint/no-unused-vars
+   32:96  warning  'cancelFormulaMaterialAnalysis' is assigned a value but never used             @typescript-eslint/no-unused-vars
+   34:11  warning  'readFormulaMaterialView' is assigned a value but never used                   @typescript-eslint/no-unused-vars
+   35:11  warning  'formulaMaterialAnalysisGap' is assigned a value but never used                @typescript-eslint/no-unused-vars
+   35:39  warning  'pickFormulaUsableRange' is assigned a value but never used                    @typescript-eslint/no-unused-vars
+   35:63  warning  'readFormulaMaterialAnalysis' is assigned a value but never used               @typescript-eslint/no-unused-vars
+   38:11  warning  'captureFormulaGenerationMaterialSnapshot' is assigned a value but never used  @typescript-eslint/no-unused-vars
+   39:11  warning  'buildFormulaSchedulingMaterials' is assigned a value but never used           @typescript-eslint/no-unused-vars
+   40:11  warning  'assignFormulaVoice' is assigned a value but never used                        @typescript-eslint/no-unused-vars
+   41:11  warning  'arrangeFormulaTime' is assigned a value but never used                        @typescript-eslint/no-unused-vars
+  122:12  warning  'modelFor' is defined but never used                                           @typescript-eslint/no-unused-vars
+  149:18  warning  'analyze' is defined but never used                                            @typescript-eslint/no-unused-vars
+  154:12  warning  'seedSpeech' is defined but never used                                         @typescript-eslint/no-unused-vars
+  168:18  warning  'waitFor' is defined but never used                                            @typescript-eslint/no-unused-vars
+
+I:\实拍混剪工作台-PUIKIN\.worktrees\summary-c-t04\scripts\live-mixcut-line-matching.test.ts
+  586:9   warning  'US' is assigned a value but never used   @typescript-eslint/no-unused-vars
+  650:64  error    Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  711:64  error    Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  748:64  error    Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  803:64  error    Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  841:64  error    Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  887:64  error    Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+
+I:\实拍混剪工作台-PUIKIN\.worktrees\summary-c-t04\scripts\live-mixcut-preview-proxy-performance.test.ts
+  38:7  warning  'US' is assigned a value but never used  @typescript-eslint/no-unused-vars
+
+I:\实拍混剪工作台-PUIKIN\.worktrees\summary-c-t04\scripts\live-mixcut-preview-proxy.test.ts
+  264:9  warning  'diskInput' is assigned a value but never used  @typescript-eslint/no-unused-vars
+
+I:\实拍混剪工作台-PUIKIN\.worktrees\summary-c-t04\scripts\live-mixcut-unified-narration-pipeline.test.ts
+  55:66  warning  'readFormulaScheduleStage' is assigned a value but never used  @typescript-eslint/no-unused-vars
+
+I:\实拍混剪工作台-PUIKIN\.worktrees\summary-c-t04\scripts\pukin-batch3-e2e-generate.manual.mjs
+  62:13  warning  'body' is assigned a value but never used  @typescript-eslint/no-unused-vars
+
+I:\实拍混剪工作台-PUIKIN\.worktrees\summary-c-t04\scripts\video-analysis-frames.test.ts
+  46:15  warning  'i' is assigned a value but never used  @typescript-eslint/no-unused-vars
+
+I:\实拍混剪工作台-PUIKIN\.worktrees\summary-c-t04\scripts\viral-copy-single-pass.test.ts
+  523:55   error  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  523:104  error  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  524:30   error  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  556:55   error  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  585:60   error  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  586:70   error  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  624:60   error  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  639:60   error  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  713:67   error  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+
+I:\实拍混剪工作台-PUIKIN\.worktrees\summary-c-t04\scripts\viral-recheck-batching.test.ts
+   44:20  error  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   78:46  error  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   79:68  error  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   81:51  error  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   81:99  error  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   91:46  error  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  152:85  error  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  153:46  error  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  154:86  error  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  180:46  error  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  181:86  error  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  206:46  error  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+
+✖ 75 problems (31 errors, 44 warnings)
+
+

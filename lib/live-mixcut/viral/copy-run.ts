@@ -30,6 +30,7 @@ import {
 import { readSellingPointsView } from './selling-points.ts';
 import { normalizeSellingPointLimits } from './selling-point-rules.ts';
 import { readViralComparisonsView, type ViralComparisonModelIdentity } from './comparisons.ts';
+import { viralFootageHintsForFacts, type ViralFactFootageHint } from './selling-point-comparison.ts';
 import {
   readViralTemplateStyleCache, readViralTemplateSubCategories, recommendViralTemplates, writeViralTemplateStyleCache,
   type ViralTemplateEntryView, type ViralTemplateRecommendResult,
@@ -421,29 +422,43 @@ function collectSetup(db: Database.Database, projectId: string, batchId: string,
   const pointsView = readSellingPointsView(db, projectId);
   // 06 的卖点↔镜头对照结果（按卖点库和素材内容缓存）：有结果时告诉提示词哪些卖点没镜头。
   let footageByPoint: Map<string, string[]> | undefined;
+  let footageHints: Map<string, ViralFactFootageHint> | undefined;
+  let targetedFootage = false;
   const relatedVoiceLines = new Map<string, string[]>();
-  if (modelIdentity) {
-    try {
-      const comparisons = readViralComparisonsView(db, projectId, batchId, { model: modelIdentity });
-      if (comparisons.sellingPointMaterials.result && !comparisons.sellingPointMaterials.stale) {
+  try {
+    const comparisons = readViralComparisonsView(db, projectId, batchId, { model: modelIdentity });
+    const comparison = comparisons.sellingPointComparison;
+    if (comparison.mode === 'targeted' || comparison.mode === 'info_only') {
+      // 方案 C：有 02 摘要/03 定向证据时只认确定性对照；旧文本模型匹配结果不得回流为写稿依据。
+      targetedFootage = true;
+      footageHints = comparison.mode === 'targeted' ? viralFootageHintsForFacts(pointsView, comparison) : undefined;
+    } else if (comparisons.sellingPointMaterials.result && !comparisons.sellingPointMaterials.stale) {
+      if (modelIdentity) {
         footageByPoint = new Map(comparisons.sellingPointMaterials.result.matches.map(match =>
           [match.pointId, match.materialCodes]));
       }
-      if (comparisons.voiceLineReview.result && !comparisons.voiceLineReview.stale) {
-        for (const { line, pointId, requiresDecision } of comparisons.voiceLineReview.result.lines) {
-          if (!pointId || requiresDecision) continue;
-          const lines = relatedVoiceLines.get(pointId) ?? [];
-          lines.push(line);
-          relatedVoiceLines.set(pointId, lines);
-        }
-      }
-    } catch {
-      // 对照结果只是提示词的加分项；读不到就按「不知道有没有镜头」继续，不阻断写文案。
     }
+    if (comparisons.voiceLineReview.result && !comparisons.voiceLineReview.stale) {
+      for (const { line, pointId, requiresDecision } of comparisons.voiceLineReview.result.lines) {
+        if (!pointId || requiresDecision) continue;
+        const lines = relatedVoiceLines.get(pointId) ?? [];
+        lines.push(line);
+        relatedVoiceLines.set(pointId, lines);
+      }
+    }
+  } catch {
+    // 对照结果只是提示词的加分项；读不到就按「不知道有没有镜头」继续，不阻断写文案。
   }
   const checkedPoints: ViralCopySellingPoint[] = pointsView.points.filter(point => point.checked)
     .map(point => {
       const limits = normalizeSellingPointLimits(point.limits);
+      const hint = footageHints?.get(point.id);
+      const hasFootage = targetedFootage
+        ? hint?.hasFootage ?? null
+        : footageByPoint ? Boolean(footageByPoint.get(point.id)?.length) : null;
+      const materialCodes = targetedFootage
+        ? [...(hint?.materialCodes ?? [])]
+        : footageByPoint ? footageByPoint.get(point.id) ?? [] : undefined;
       return {
       id: point.id,
       title: point.title,
@@ -454,8 +469,9 @@ function collectSetup(db: Database.Database, projectId: string, batchId: string,
       evidence: point.evidence,
       limits: limits.map(limit => ({ kind: limit.kind, text: limit.text })),
       applicableModels: limits.filter(limit => limit.kind === 'model').map(limit => limit.text),
-      hasFootage: footageByPoint ? Boolean(footageByPoint.get(point.id)?.length) : null,
-      materialCodes: footageByPoint ? footageByPoint.get(point.id) ?? [] : undefined,
+      hasFootage,
+      materialCodes,
+      ...(targetedFootage ? { footageVerified: true } : {}),
       relatedVoiceLines: relatedVoiceLines.get(point.id),
       };
     });

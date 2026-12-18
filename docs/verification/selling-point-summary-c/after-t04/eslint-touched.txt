@@ -1,0 +1,12 @@
+﻿
+I:\实拍混剪工作台-PUIKIN\.worktrees\summary-c-t04\lib\live-mixcut\viral\copywriter.ts
+  44:3  warning  'endingLineSatisfied' is defined but never used  @typescript-eslint/no-unused-vars
+  45:3  warning  'isBlockingPlanIssue' is defined but never used  @typescript-eslint/no-unused-vars
+  54:8  warning  'ViralCopyPlanIssue' is defined but never used   @typescript-eslint/no-unused-vars
+
+I:\实拍混剪工作台-PUIKIN\.worktrees\summary-c-t04\lib\live-mixcut\viral\material-catalog.ts
+  147:38  warning  '_unused' is defined but never used  @typescript-eslint/no-unused-vars
+
+✖ 4 problems (0 errors, 4 warnings)
+
+

@@ -454,3 +454,19 @@ function planFor(pointId: string, over: Partial<ViralCopyPlanFields> = {}): Vira
   assert.equal(released.needsReplan, false, '干净改稿不无故标红');
   assert.equal(bad.needsReplan, true);
 }
+
+// 04：确定性对照给出的候选清单（包括空数组）优先；为空的已验证候选不得退回按卖点标题匹配素材文字标签。
+{
+  const verifiedEmpty = candidateActionsFromMaterials(MATERIALS, '淘宝信息流', {
+    id: 'point-x', title: '半青皮', materialCodes: [], footageVerified: true, hasFootage: false,
+  });
+  assert.deepEqual(verifiedEmpty, [], '已验证候选为空时，不能拿素材标签里的半青皮字样凑候选动作');
+  const verifiedHit = candidateActionsFromMaterials(MATERIALS, '淘宝信息流', {
+    id: 'point-x', title: '半青皮', materialCodes: ['M84'], footageVerified: true, hasFootage: true,
+  });
+  assert.deepEqual(verifiedHit.map(action => action.id), ['M84:a1'], '只消费确定性对照给出的候选编号');
+  const legacyFallback = candidateActionsFromMaterials(MATERIALS, '淘宝信息流', {
+    id: 'point-x', title: '半青皮', hasFootage: null,
+  });
+  assert.deepEqual(legacyFallback.map(action => action.id), ['M84:a1'], '旧数据没有 footageVerified 时保留原兼容行为');
+}

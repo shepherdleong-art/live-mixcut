@@ -553,6 +553,172 @@ try {
   assert.equal(exhaustedCalls, 3);
   assert.equal(db.prepare("SELECT 1 FROM live_mixcut_viral_comparisons WHERE modelIdentityJson LIKE '%exhausted%'").get(), undefined);
 
+  // 16. 工单 04：有 02 摘要的版本走确定性画面证据对照；旧文本模型对照不再用于卖点匹配，旧接口字段保持兼容。
+  {
+    const { saveFormulaMaterialSellingPointEvidence } = await import('../lib/live-mixcut/formula/material-analysis.ts');
+    const evidenceModule = await import('../lib/live-mixcut/formula/material-selling-point-evidence.ts');
+    const targetModelCalls: string[] = [];
+    const targetModel: TextJsonModel = {
+      id: 'target-text', name: '目标文本模型', model: 'target-text/1',
+      async complete({ userPrompt }: { systemPrompt: string; userPrompt: string; signal: AbortSignal }) {
+        targetModelCalls.push(String((JSON.parse(userPrompt) as { task?: string }).task));
+        return { lines: [] };
+      },
+    };
+    const targetBatch = createBatchProduction(db, 'p', '定向确定性对照', undefined, { planningMode: 'formula' });
+    const targetAsset = await video('target-m84.mp4', 'navy', 3);
+    const targetBinding = registerFormulaAssetBinding(db, 'p', targetBatch, { assetId: targetAsset,
+      sourcePath: '素材/M84_产品卖点展示_床头置物_小红书_单人出镜_放入绘本.mp4' });
+    assert.equal(targetBinding.logicalCode, 'M84');
+    saveFormulaMaterialAnalysis(db, 'p', {
+      contentFingerprint: targetBinding.contentFingerprint, analysis: analysisOf('手把绘本放入床头置物槽'),
+      provider: { id: 'fixture-vision', name: '假画面', model: 'fixture-vision/1' },
+    });
+    const targetLibId = 'lib-target-summary';
+    const nowIso = new Date().toISOString();
+    const targetSummary = {
+      version: 'viral-selling-point-summary/1',
+      productSummary: '床头可放绘本，质保资料另列。',
+      generatedAt: nowIso,
+      model: { id: 'sp-model', name: '卖点模型', model: 'sp/1' },
+      themes: [
+        {
+          id: 'th-target-bed', ordinal: 0, title: '床头能置物', detail: '手从床头放入或取走小物', kind: 'core',
+          factIds: ['f-target-bed'],
+          visibleRequirements: [{
+            id: 'req-target-put', text: '手从床头置物处放入绘本，拍清放入动作和所用位置', factIds: ['f-target-bed'],
+          }],
+        },
+        { id: 'th-target-info', ordinal: 1, title: '质保资料', detail: '质保对象与范围', kind: 'info_only', factIds: ['f-target-info'], visibleRequirements: [] },
+      ],
+    };
+    const targetReport = {
+      sourceFingerprint: 'fixture-target',
+      pages: [{ pageIndex: 0, filename: '详情.jpg', width: 1200, height: 2000, tileCount: 1,
+        productName: '云朵床', category: '家具', brand: '测试' }],
+      summary: targetSummary,
+    };
+    db.prepare(`INSERT INTO live_mixcut_viral_selling_point_libraries
+      (id,projectId,revision,sourceFingerprint,modelJson,status,reportJson,createdAt) VALUES (?,?,?,?,?,?,?,?)`)
+      .run(targetLibId, 'p', 3, 'fixture-target', '{}', 'ready', JSON.stringify(targetReport), nowIso);
+    const insertTargetPoint = db.prepare(`INSERT INTO live_mixcut_viral_selling_points
+      (id,libraryId,ordinal,title,factText,detail,evidence,limitsJson,checked,createdAt) VALUES (?,?,?,?,?,?,?,?,?,?)`);
+    insertTargetPoint.run('f-target-bed', targetLibId, 0, '床头置物', '床头置物板可放绘本', '手放入绘本', '详情页原文', '[]', 1, nowIso);
+    insertTargetPoint.run('f-target-info', targetLibId, 1, '质保资料', '质保三年', '资料', '详情页原文', '[]', 1, nowIso);
+    const targetContext = evidenceModule.buildSellingPointVisionContext({
+      libraryId: targetLibId, libraryRevision: 3, summary: targetSummary as never,
+    });
+    const targetRequest = evidenceModule.sellingPointVisionRequest(targetContext, {
+      id: 'fixture-vision', model: 'fixture-vision/1',
+      imageCapacity: { maxImages: 10, maxEncodedBytes: 20 * 1024 * 1024 },
+    });
+    const frames = Array.from({ length: 10 }, (_, index) => ({ index: index + 1, timeUs: index * 300_000 }));
+    const normalized = evidenceModule.normalizeSellingPointVisionEvidence([{
+      requirementId: 'req-target-put', status: 'supported', seen: true, evidenceFrames: [3, 4],
+      subject: '绘本', part: '床头置物处', direction: '放入', observedAction: '手把绘本放入床头置物槽',
+      result: '绘本放好', reason: '图3-4 手将绘本放入床头置物槽', uncertainReasons: [],
+    }], { request: targetRequest, frames });
+    saveFormulaMaterialSellingPointEvidence(db, 'p', {
+      contentFingerprint: targetBinding.contentFingerprint,
+      set: { version: 'material-selling-point-evidence-set/1', entries: [normalized] },
+    });
+
+    const targetView = comparisons.readViralComparisonsView(db, 'p', targetBatch, {
+      libraryId: targetLibId, platform: '小红书', model: fixedModel,
+    });
+    assert.equal(targetView.comparisonVersion, 'viral-selling-point-comparison/1');
+    assert.equal(targetView.sellingPointComparison.mode, 'targeted');
+    assert.equal(targetView.sellingPointComparison.status, 'complete');
+    assert.equal(targetView.sellingPointComparison.themes[0]?.status, 'matched');
+    assert.equal(targetView.sellingPointComparison.themes[0]?.statusLabel, '有镜头');
+    assert.equal(targetView.sellingPointComparison.themes[1]?.status, 'info_only');
+    assert.equal(targetView.sellingPointComparison.themes[1]?.statusLabel, '仅资料');
+    assert.equal(targetView.sellingPointComparison.counts.themes.visible, 1);
+    assert.equal(targetView.sellingPointComparison.counts.themes.infoOnly, 1);
+    assert.equal(targetView.sellingPointComparison.counts.requirements.visible, 1);
+    assert.equal(targetView.points.find(point => point.pointId === 'f-target-bed')?.count, 1);
+    assert.equal(targetView.points.find(point => point.pointId === 'f-target-bed')?.examples[0]?.logicalCode, 'M84');
+    assert.equal(targetView.points.find(point => point.pointId === 'f-target-info')?.count, 0);
+    assert.equal(targetView.needsFootage.length, 0, '仅资料事实不进入补拍/缺镜');
+    assert.deepEqual(targetView.sellingPointMaterials.result?.matches.find(match => match.pointId === 'f-target-bed')?.materialCodes, ['M84']);
+    assert.equal(targetView.sellingPointMaterials.stale, false);
+
+    // 「重新对照」在定向模式下只做确定性读模型 +（如有口播）独立口播对照；不调用文本模型猜卖点匹配、不写旧对照缓存。
+    const targetRefresh = await comparisons.refreshViralComparisons(db, 'p', targetBatch, {
+      libraryId: targetLibId, model: targetModel, signal: new AbortController().signal,
+    });
+    assert.equal(targetRefresh.state, 'completed');
+    assert.match(targetRefresh.message, /对照完成/);
+    assert.match(targetRefresh.message, /有镜头 1 项/);
+    assert.equal(targetModelCalls.length, 0, '没有口播台词时不调用文本模型');
+    const legacyMaterialRows = () => Number((db.prepare(`SELECT count(*) AS value FROM live_mixcut_viral_comparisons
+      WHERE kind='selling_point_materials' AND libraryId=?`).get(targetLibId) as { value: number }).value);
+    assert.equal(legacyMaterialRows(), 0, '定向模式不写旧 selling_point_materials 文本匹配缓存');
+    const targetRefreshAgain = await comparisons.refreshViralComparisons(db, 'p', targetBatch, {
+      libraryId: targetLibId, model: targetModel, signal: new AbortController().signal,
+    });
+    assert.equal(targetRefreshAgain.state, 'completed');
+    assert.match(targetRefreshAgain.message, /没有重新调用模型/);
+    assert.equal(targetModelCalls.length, 0);
+    assert.equal(targetRefreshAgain.view.sellingPointComparison.comparisonFingerprint,
+      targetRefresh.view.sellingPointComparison.comparisonFingerprint);
+    await assert.rejects(() => comparisons.compareSellingPointsWithMaterials(db, 'p', targetBatch, {
+      libraryId: targetLibId, model: targetModel, signal: new AbortController().signal,
+    }), /确定性对照|归纳摘要/);
+    assert.equal(targetModelCalls.length, 0, '旧文本匹配入口在定向模式下拒绝且不调用模型');
+
+    // 有摘要但素材尚无当前版本定向证据：待对照，不把未完成标成缺镜，也不调用文本模型。
+    const pendingBatch = createBatchProduction(db, 'p', '定向待对照', undefined, { planningMode: 'formula' });
+    const pendingAsset = await video('target-pending.mp4', 'olive', 3);
+    const pendingBinding = registerFormulaAssetBinding(db, 'p', pendingBatch, { assetId: pendingAsset,
+      sourcePath: '素材/M85_产品卖点展示_床头置物_小红书_单人出镜_放入绘本.mp4' });
+    saveFormulaMaterialAnalysis(db, 'p', {
+      contentFingerprint: pendingBinding.contentFingerprint, analysis: analysisOf('只有通用分析，尚无定向证据'),
+      provider: { id: 'fixture-vision', name: '假画面', model: 'fixture-vision/1' },
+    });
+    const pendingView = comparisons.readViralComparisonsView(db, 'p', pendingBatch, {
+      libraryId: targetLibId, platform: '小红书', model: fixedModel,
+    });
+    assert.equal(pendingView.sellingPointComparison.status, 'pending');
+    assert.equal(pendingView.sellingPointComparison.themes[0]?.status, 'pending');
+    assert.equal(pendingView.points.every(point => point.count === 0), true);
+    assert.equal(pendingView.needsFootage.length, 0, '待对照不显示缺镜/补拍');
+    assert.equal(pendingView.sellingPointMaterials.result, null);
+    assert.equal(pendingView.sellingPointMaterials.stale, false);
+    const pendingRefresh = await comparisons.refreshViralComparisons(db, 'p', pendingBatch, {
+      libraryId: targetLibId, model: targetModel, signal: new AbortController().signal,
+    });
+    assert.equal(pendingRefresh.state, 'pending');
+    assert.match(pendingRefresh.message, /^待对照：/);
+    assert.equal(targetModelCalls.length, 0);
+    assert.equal(legacyMaterialRows(), 0);
+
+    // 定向模式下口播台词对照能力保留：使用已有口播台词的批次 + 目标摘要库，只调用口播对照、绝不调用卖点文本匹配。
+    const callsBeforeTargetVoice = targetModelCalls.length;
+    const targetVoiceRefresh = await comparisons.refreshViralComparisons(db, 'p', batch, {
+      libraryId: targetLibId, model: targetModel, signal: new AbortController().signal,
+    });
+    assert.equal(targetVoiceRefresh.state, 'pending', '该批次素材尚无目标卖点库定向证据→对照待对照');
+    assert.equal(targetModelCalls.length, callsBeforeTargetVoice + 1, '只发一次口播台词对照');
+    assert.equal(targetModelCalls.at(-1), 'review_voice_lines_with_selling_points');
+    assert.equal(targetModelCalls.includes('compare_selling_points_with_materials'), false,
+      '定向模式绝不再调用文本模型做卖点匹配');
+    const targetVoiceRefreshAgain = await comparisons.refreshViralComparisons(db, 'p', batch, {
+      libraryId: targetLibId, model: targetModel, signal: new AbortController().signal,
+    });
+    assert.equal(targetVoiceRefreshAgain.state, 'pending');
+    assert.equal(targetModelCalls.length, callsBeforeTargetVoice + 1, '口播对照按缓存命中不重复调用模型');
+    assert.equal(targetVoiceRefreshAgain.view.voiceLineReview.stale, false);
+
+    // 旧版本（无摘要）仍走兼容路径，旧接口与 voice-line review 缓存能力保持。
+    const legacyView = comparisons.readViralComparisonsView(db, 'p', batch, { libraryId: library1.id, model: fixedModel });
+    assert.equal(legacyView.sellingPointComparison.mode, 'legacy');
+    assert.equal(legacyView.comparisonVersion, 'viral-selling-point-comparison/1');
+    assert.ok(legacyView.sellingPointMaterials.result, '旧版本旧文本对照结果仍可读');
+    assert.equal(legacyView.sellingPointMaterials.stale, false);
+    assert.equal(legacyView.voiceLineReview.result?.lines.length, 2);
+  }
+
   console.log('viral-comparisons: 对照结果、编号过滤、缓存、换模型不算过期、重新对照、跳过与自动对照、口播台词合并通过');
 } finally {
   db.close();
