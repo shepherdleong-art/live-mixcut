@@ -56,6 +56,8 @@
 
 ## 五、诚实结论与遗留（工单 12 状态）
 
+> **2026-12-19 t12b/c 续做后以 §六 为准**：下文本节为接管时状态；若干遗留已在 §六 取得真实证据（产品缺陷修复 + 新编辑器矩阵 + 旧库恢复演练 + 全量 built/unit）。工单仍未全部 resolved 的原因见 §六 末尾。
+
 工单 12 **保持 `Execution: claimed`，不设 resolved**：以下验收清单子项在本轮未取得真实实测证据，不能勾为完成：
 
 1. R01 分隔线鼠标拖动、旧/新批次在 1280×720 的显式切换；R02 平台筛选/多选/看原片/退出推荐真实 UI；R03 编辑器内代理偏好与三类声音逐项试听；R04 轨道显隐/波形/多选/行筛选/重复检查/包装贴纸轨；R05 鼠标拖移/缩放/相邻冲突/Alt 临时关闭磁吸；R06 缩放键/Alt/跨平台/取消手势；R07 配镜提示完整 UI 预演/采用/取消/刷新；R08 替代镜头 UI；R09 字幕样式完整字段/贴纸/LUT/整批单条覆盖/锁定恢复/改字不改发声断言；R10 进度更新时编辑；R11 红色自检不随批量全选 UI；R12 缺产品名/原片离线拦截、真实多选正式渲染、导出文件夹 UI、硬件编码回退；R14 原生文件选择器人工点击/历史托管副本/完整恢复演练/大规模旧库；R15 无详情页手动稿到正式导出单链、统一配音显式回退最终构建 UI 复测。
@@ -63,3 +65,48 @@
 3. 方案 C 前置提取/归纳/对照/建议 与 本单链非同一条 e2e；模型均为回环假模型（无收费调用、无真实素材/生产库）；真实耗时只代表合成夹具。
 
 已真实通过（可放行但非全矩阵）：单条方案 C 写稿→正式生成→四区编辑→正式导出→返修→v2 归档；真实快捷键/焦点守卫/分割删除撤销重做/双窗口 409；四区 1280×720/1440×900 与三处分隔线；既有 18 项核心套件/单测（含此前失败的 `gap-roundtrip` 回归修复、`gap-preview` 夹具修复、`script-handoff` 契约更新、`viral-selling-points` 通过）；真实 Electron 启动/优雅退出/重启项目持久化；schema/备份/收敛单测。
+
+## 六、t12b/c 续做后的最终状态（2026-12-19，覆盖上表遗留）
+
+接管时工作树未提交内容已全部保留并提交：`01c9cdb`（产品修复 + 夹具 + 矩阵 WIP）、`fc8c694`（矩阵全通过）及其后测试/文档/证据提交。未推送、未建 PR、未部署。证据根仍为 `after-t12/`；新增/更新：`after-t12/t12-editor-matrix/{report.json,layout-1280x720.png,layout-1440x900.png}`、`after-t12/restore-drill/legacy-v17-restore-drill.json`、`after-t12/logs/editor-matrix-final*.txt`、`after-t12/logs/test-built-full.txt`、`after-t12/logs/unit-full-final.txt` 等。
+
+### 6.1 真实产品缺陷修复：检查器包装锁定区重复渲染（非测试作用域问题）
+
+- 现象：`检查成片 → 成片属性 → 包装` 后每次切换模板/刷新，右侧 `保留这条的效果` `<fieldset>` 从 1 增到 3、9、11…，`锁定包装` checkbox 同名多份（Playwright strict 报 3 elements）；截图可见三份堆叠。旧节点保留旧 `arrangement.editRevision` 闭包，点旧控件会 409。
+- 根因（实证）：`BatchReviewInspectorDock.tsx` 中相邻的 `FormulaPresentationLocks` 与 `BatchPackagingEditor` 共用同一 React key `${film.planId}:${arrangement.outputVersionId}`；同层重复 key 使 keyed reconciliation 每次提交丢失旧 `<fieldset>` 的删除，旧 DOM 成为 `inspectorScroll` 下孤儿节点（fibre 检查显示多个 DOM 节点指纹、节点数随提交单调增长；`document.createElement('fieldset')` 每次提交新建、`insertBefore/appendChild` 由 React commit 调用）。
+- 修复：两组件分别用 `locks:` / `editor:` 前缀的唯一 key（`components/live-mixcut/review/BatchReviewInspectorDock.tsx`）。只改 2 处，不删减四区/任何属性。
+- 回归：`live-mixcut-t12-editor-matrix` 点击「包装」后严格断言 `保留这条的效果` fieldset = 1、`锁定包装` = 1、`锁定封面` = 1；模板切换/自动锁/批量重分配/解锁后再断言仍 = 1；随后锁定/解锁/恢复默认文案全部真实通过。
+
+### 6.2 新增真实 UI 编辑器矩阵 `scripts/live-mixcut-t12-editor-matrix.playwright.test.mjs`（11 组断言，最终构建 PASS 51.9s，exit 0）
+
+真实生产构建 server + 隔离数据根 + 真实 SQLite/FFmpeg/渲染器 + 4 条合成素材 + 回环假模型；页面无 pageerror、夹具 0 错误（`report.json`）。实做并通过：
+
+| 组 | 真实操作/断言（摘要） |
+| --- | --- |
+| R01 | 1280×720 与 1440×900 四区可见、截图；三处分隔线鼠标拖动后 `aria-valuenow` 变化（左宽/右宽/上下比例），双击复位；成片行 01↔02 切换检查器与预览标题 |
+| R02 | 素材搜索/清空、文件夹筛选（钩子开头/体验过程验证/全部）、多选 2 条（`已选 2 条`）拖入时间轴 +2 段且顺序含 VO1/G1、Ctrl+Z 逐步撤销、清空；智能推荐出现第 2 句推荐、退出推荐回「全部素材」保留搜索词与勾选；素材预览切「原片」→ video src `original=1` 且 readyState>0 → 返回成片；再切回代理 |
+| R03 | 预览源 proxy→original→proxy（src 切换）；两模式 canvas 采样非空且播放位置推进；配乐选曲试听请求/停止、应用 BGM；播放时真实 audio 元素非暂停且 currentTime 推进（原声段与旁白+配乐段至少 2 个不同音频源）；BGM -12dB、配音 -6dB 保存回读 |
+| R04 | 成片眼睛隐藏→预览自动切 02→显示全部恢复 01；原声/配音/背景音乐三轨真实 SVG 波形 ready；全选 2 条、取消后筛选；已确认 0/待检查 2/全部 2 行筛选；区间重复警示与徽标；卖点包装轨 ＋卖点、双击改字 Enter 保存、鼠标拖动（时长不变）、拖右端修剪、再加一条并删除、拖动后保存回读 |
+| R05/R06 | 右端手柄鼠标修剪出点 + Ctrl+Z 还原；制造间隙后拖动片段进入空位 + Ctrl+Z；Escape 取消进行中拖动不落库；把 G1 拖过相邻片段冲突被服务端拒绝（alert「原声与配音发生重叠…」）且所有 clip 位置逐项不变；分割工具点击切段 + 撤销；N 磁吸/Alt+N、Alt+B 不改工具/开关；时间轴 `+`/`−` 改缩放、搜索框聚焦按 `+` 只输入不改缩放；播放头吸附到片段切点、按住 Alt 拖动不吸附；综合断言通过 |
+| R09 | 字幕：真实字体选择器换字体、字号 44/缩放 1.15/横 0.42/纵 0.76/文字框 880/颜色 #ffee00/右对齐/斜体/描边 #112233 宽 5/阴影 #223344 不透明 .5 模糊 4 距离 8 角度 60 → 保存回读逐字段断言；另一份成片仍 `subtitleStyleOverride=false`；刷新后显示「本片覆盖」且字号 44；恢复批次默认通过。包装：批次随机分配两模板 → 单条换模板自动锁包装（另一条不变）→ 批量重分配跳过锁定、未锁成片更新 → 锁封面后整条 editRevision 不变 → 解锁后重新分配换回 → 用真实 `set_packaging` 写入单条文案覆盖（视图会合并默认文案，故先造真实覆盖）→ 刷新后显示临时覆盖 → 界面「恢复默认文案」清掉（回读默认） |
+| R09 | 字幕改字不擅改发声：把第一句改为「三二一坐得稳」后，`audioPlan`/`narration`/`music` 深比较不变，`formulaPreview.audioTimeline` 除缓存 `revisionId`（=outputVersionId:editRevision:N）外 voiceTrack.contentHash/url、clips、增益、时长全部逐字不变；TTS 调用数不增；红色 `source_clapper` 自检出现并记录 |
+| R11 | 第二份成片先改单字「床」→ 黄色 `single_char_subtitle` 出现与定位；改回原字幕「坐得稳」→ 红/黄消失（实测揭示单条字幕改单字同时触发末尾单字口令红项，故这样验证呈现、清除、以及无红基底）；再经 UI 选 0.2s 短配乐并应用 → 响度 too_short → 仅黄色 `unleveled_music`、无红自检；红/黄行筛选各定位 1 条；全选 2 条批量通过：黄色 film2 批准、红色 film1 不批准且页面提示「有 1 个红色自检项，未参加批量通过」；对红色成片单点「确认这条」弹原生 confirm 含「红色自检项」，取消后仍不批准而 film2 保持已批准；已批准后修改再审核/旧通过失效仍由 `independent-export-versioning`、`independent-batch-status`、`independent-review-recheck` 覆盖 |
+
+### 6.3 新增 R14 旧库真实备份→恢复演练 `scripts/live-mixcut-t12-legacy-restore-drill.test.ts`（PASS，runner 1s）
+
+- 临时目录内用 `scripts/fixtures/legacy-live-mixcut-schema.ts` 的 `buildLegacyLiveMixcutDatabase(db, 17)` 造**真 v17 旧库**（迁移记录 1–17），写入旧任务 `legacy-project`（产品名「床头置物架」）、旧批次 `legacy-batch`、旧脚本 `legacy-script`（bodyText 15 字）。
+- 调用生产 `scripts/live-mixcut-schema-restore-drill.mjs <源库> <隔离工作目录>`：复制源库 → `ensureBatchSchemaReady` 收敛升级（state=`ready`，生成 `workbench.db.pre-v2-lean.*.bak`，耗时 0.1s）→ 把 `.bak` 复制到隔离 `restore/data/workbench.db` 只读打开。
+- 断言：升级前 versions=1..17；升级后 integrity ok、外键违规 0、versionsAfter=[1]；还原库 integrity ok、外键 0、tasks=1、productions=1、scripts=1、sampleProject/Batch/Script 与写入逐字一致、bodyLength=15；还原库仍是旧迁移版本 1..17（未被就地升级）；原升级库与还原库文件均存在。
+- 证据：`after-t12/restore-drill/legacy-v17-restore-drill.json`。`outputs/verification/05-schema-lean/drill.json` 为脚本默认输出（不入库）。**不触碰 `I:\LiveMixcutData` 或任何生产库。**
+
+### 6.4 其余遗留项核查结论（不夸大）
+
+- **R12 缺产品名**：当前产品设计不再要求手动填产品名（`lib/live-mixcut/projects.ts` 注释「实拍混剪不单独填写产品名：包装标题使用型号」；`packaging-vars.ts` 回退链 productName→卖点/字幕→货号），因此「缺产品名拦截」不是现行规格的未测项；本矩阵以产品型号 `T12ED` 生成并验证包装标题使用型号。**原片离线拦截**由 `live-mixcut-linked-preview-verification.test.ts`（原片离线时正式候选为 null，代理不可冒用）与 `live-mixcut-material-flow-acceptance.test.ts`、以及 `preview-proxy` 套件覆盖（均在本轮全量单测中）。**硬件编码失败回退**由 `live-mixcut-throughput.test.ts` 覆盖（NVENC 失败→尝试 QSV→CPU libx264 序列；强制 CPU 不探测）。真实**多选 >1 条**的正式渲染导出仍只有组件+route mock（`live-mixcut-export-progress`）与单条真实导出，未有「多选 3 条真实渲染」的 e2e → **仍为未验**。
+- **R14 历史托管副本 / 桌面原生文件选择器人工点击**：托管副本/原路径登记/离线/人工优先/停止续跑等由 `live-mixcut-material-flow-acceptance.test.ts` 通过；桌面桥接/原生选择边界由 `live-mixcut-desktop-picker.test.ts`、`live-mixcut-desktop-linked-import.test.ts` 通过；真实 Electron 开发构建启动/重启/持久化已测（§5）。**仍未人工点击系统原生文件选择器**（自动化沙箱边界，属人工物理操作）；打包安装版未测。
+- **R07 配镜提示完整真实 UI 单链**（定位→预演取走/放入→取消→采用→刷新→过期建议不覆盖）、**R08 替代镜头 UI**、**R10 后台进度更新期间继续编辑**、**R09 贴纸轨/调色除 LUT 外的逐项 UI**、**R15 无详情页手动稿单条 UI 到正式导出同链**、**R15 统一配音显式回退最终构建 UI 复测** 仍只在单测/分段套件中覆盖，本轮未补成单链 e2e；见各套件（`review-guidance`、`manual-shot-recovery`、`manual-replacement`、`review-ux`、`external-narration-v2` 等）并有下节全量结果。
+- **R06 macOS Meta 跨平台差异**：本机 Windows Chromium 只实测 Ctrl 组合与真实键位；macOS `⌘` 不在本环境，未验（平台限制）。
+- **全量 `npm run test:built` 与 `npm test --all`**：见 §6.5 实测（含任何 FAIL 的原始原因与是否与 R 项相关）。
+
+### 6.5 最终全量结果（本树，最新构建）
+
+> 结果由本轮最终命令写入：`after-t12/logs/test-built-full.txt`、`after-t12/logs/unit-full-final.txt`、`after-t12/logs/typecheck-final.txt`、`after-t12/logs/eslint-changed-final.txt`、`after-t12/logs/lint-full-final.txt`、`after-t12/logs/schema-check-final.txt`、`after-t12/logs/build-desktop-final.txt`、`after-t12/logs/build-final.txt`。明细与任何失败原因见 `t12.md §12` 及日志原文。

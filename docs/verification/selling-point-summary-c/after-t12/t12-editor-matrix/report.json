@@ -1,0 +1,210 @@
+{
+  "checks": [
+    {
+      "name": "R09 batch LUT selected in generation settings; generated pool assets carry frozen LUT; preview requests managed LUT file",
+      "lutId": "f6cae690-5bd2-49ce-bfba-00945360f673",
+      "option": "identity.cube"
+    },
+    {
+      "name": "R01 four regions visible at 1280x720 and 1440x900; three splitters mouse-dragged and double-click reset; film row switch 01<->02",
+      "splitterBoxes": {
+        "调整素材池宽度": {
+          "before": 366.08000000000004,
+          "after": 406.08000000000004
+        },
+        "调整属性检查器宽度": {
+          "before": 300,
+          "after": 340
+        },
+        "调整上下区域比例": {
+          "before": 44,
+          "after": 48
+        }
+      }
+    },
+    {
+      "name": "R02 pool: search, folder filter, multi-select + drag 2 into timeline (undo), recommendation exit preserves search & checks, original asset preview + return"
+    },
+    {
+      "name": "R03 preview source preference: proxy -> original -> proxy switches real video src; both modes render non-empty canvas and advance playhead",
+      "srcsProxy": [
+        "/api/live-mixcut/batches/34cbf632-0c02-4af1-ba39-c20219c92718/formula/outputs/99f03f13-946d-4b57-8362-403662ccd6bc/preview/media?projectId=799587fa-4329-4511-b06e-783c404c7309&outputVersionId=54904a94-e043-4f1a-bcae-0c53a64e687b&selectionStageId=7d107293-5278-41ae-8499-68f6e6b5a9f7&timelineStageId=13ebf7ee-a450-4b59-9282-41b5a0c88440&kind=video&mediaId=clip%3A0&preferProxy=1",
+        "/api/live-mixcut/batches/34cbf632-0c02-4af1-ba39-c20219c92718/formula/outputs/99f03f13-946d-4b57-8362-403662ccd6bc/preview/media?projectId=799587fa-4329-4511-b06e-783c404c7309&outputVersionId=54904a94-e043-4f1a-bcae-0c53a64e687b&selectionStageId=7d107293-5278-41ae-8499-68f6e6b5a9f7&timelineStageId=13ebf7ee-a450-4b59-9282-41b5a0c88440&kind=video&mediaId=clip%3A1&preferProxy=1"
+      ]
+    },
+    {
+      "name": "R03 audition: BGM audition request/stop, preview playback advances real audio for source/narration + BGM; BGM gain -12 and narration -6 saved",
+      "audioAtSource": [
+        {
+          "src": "/api/live-mixcut/batches/34cbf632-0c02-4af1-ba39-c20219c92718/formula/outputs/99f03f13-946d-4b57-8362-403662ccd6bc/preview/media?projectId=799587fa-4329-4511-b06e-783c404c7309&selectionStageId=7d107293-5278-41ae-8499-68f6e6b5a9f7&timelineStageId=13ebf7ee-a450-4b59-9282-41b5a0c88440&kind=voice&mediaId=voice&outputVersionId=54904a94-e043-4f1a-bcae-0c53a64e687b&voiceHash=41312d8b7d54976584875253a9f369021096abb2ce21580375038e333239b4f9",
+          "paused": false,
+          "t": 0.72,
+          "volume": 1
+        },
+        {
+          "src": "/api/live-mixcut/batches/34cbf632-0c02-4af1-ba39-c20219c92718/formula/outputs/99f03f13-946d-4b57-8362-403662ccd6bc/preview/media?projectId=799587fa-4329-4511-b06e-783c404c7309&selectionStageId=7d107293-5278-41ae-8499-68f6e6b5a9f7&timelineStageId=13ebf7ee-a450-4b59-9282-41b5a0c88440&kind=music&mediaId=03092a41-fe21-452b-84a2-20e890a96742&outputVersionId=54904a94-e043-4f1a-bcae-0c53a64e687b&sourceFingerprint=900b8310c66e7196eb6d2b15753c768332b994602ed79e9387c4f3521cbb7899",
+          "paused": false,
+          "t": 0.709333,
+          "volume": 0.2082668844751473
+        }
+      ],
+      "audioAtNarration": [
+        {
+          "src": "/api/live-mixcut/batches/34cbf632-0c02-4af1-ba39-c20219c92718/formula/outputs/99f03f13-946d-4b57-8362-403662ccd6bc/preview/media?projectId=799587fa-4329-4511-b06e-783c404c7309&selectionStageId=7d107293-5278-41ae-8499-68f6e6b5a9f7&timelineStageId=13ebf7ee-a450-4b59-9282-41b5a0c88440&kind=voice&mediaId=voice&outputVersionId=54904a94-e043-4f1a-bcae-0c53a64e687b&voiceHash=41312d8b7d54976584875253a9f369021096abb2ce21580375038e333239b4f9",
+          "paused": false,
+          "t": 3.68,
+          "volume": 1
+        },
+        {
+          "src": "/api/live-mixcut/batches/34cbf632-0c02-4af1-ba39-c20219c92718/formula/outputs/99f03f13-946d-4b57-8362-403662ccd6bc/preview/media?projectId=799587fa-4329-4511-b06e-783c404c7309&selectionStageId=7d107293-5278-41ae-8499-68f6e6b5a9f7&timelineStageId=13ebf7ee-a450-4b59-9282-41b5a0c88440&kind=music&mediaId=03092a41-fe21-452b-84a2-20e890a96742&outputVersionId=54904a94-e043-4f1a-bcae-0c53a64e687b&sourceFingerprint=900b8310c66e7196eb6d2b15753c768332b994602ed79e9387c4f3521cbb7899",
+          "paused": false,
+          "t": 3.6988,
+          "volume": 0.28510182675039086
+        }
+      ]
+    },
+    {
+      "name": "R04 tracks: film eye hide/switch preview/restore all; real waveform SVG ready; film multi-select; row filters; interval repeat check; packaging track add/rename/drag/trim/delete",
+      "waveformStatuses": [
+        "ready",
+        "ready",
+        "ready",
+        "ready",
+        "ready"
+      ],
+      "audioTrackLabels": [
+        "原声轨道",
+        "配音轨道",
+        "背景音乐轨道",
+        "原声轨道",
+        "配音轨道",
+        "背景音乐轨道"
+      ],
+      "cueAfterTrim": {
+        "id": "p_ee73f730",
+        "text": "矩阵包装卖点",
+        "startSec": 3.849200000286102,
+        "endSec": 5.439999999999999
+      }
+    },
+    {
+      "name": "R05/R06 mouse editing: trim handle, track-drop gap clip + mouse move into gap + undo, Escape cancel, conflicting adjacent reorder rejected with state preserved, split tool + undo, zoom +/- keys with input guard, Alt guard, playhead snap & Alt snap-off",
+      "trimmedEnd": 6000000,
+      "snappedValue": 2.84,
+      "unsnappedValue": 2.8,
+      "movedStart": {
+        "before": 2840000,
+        "after": 3380000
+      },
+      "conflictingReorder": {
+        "dialogs": [
+          {
+            "type": "alert",
+            "message": "原声与配音发生重叠，请先调整声音或画面位置"
+          }
+        ],
+        "clipsPreserved": [
+          "clip:0",
+          "clip:1"
+        ]
+      }
+    },
+    {
+      "name": "R09 subtitle style: full fields + real font picker change saved; per-film override read back after reload; other film untouched; restore batch default",
+      "savedFont": "Abel",
+      "pickedFont": "Abel",
+      "oldFontLabel": "微软雅黑"
+    },
+    {
+      "name": "R09 packaging: batch random assignment, single-film template override auto-locks, batch reassign skips locked film and updates unlocked film, unlock reassigns, restore default copy",
+      "pkgBefore": "overlay-poster",
+      "film2PkgBefore": "overlay-journal",
+      "alternateTemplate": "overlay-journal"
+    },
+    {
+      "name": "R09 subtitle text edit does not change audio: deep-equal audioPlan/narration/music/formulaPreview.audioTimeline, no new TTS calls; red self-check source_clapper surfaced",
+      "audioPlanClips": 2,
+      "audioTimelineClips": 2,
+      "ttsCallsBefore": 1,
+      "redIssues": [
+        {
+          "code": "source_clapper",
+          "message": "这段原声的第一条字幕以倒数或口令开头",
+          "tone": "red"
+        }
+      ]
+    },
+    {
+      "name": "R11 review/self-check: red source_clapper + yellow single_char_subtitle surfaced and cleared on revert; yellow-only unleveled_music from too-short BGM; red/yellow row filters work; batch select-all approves yellow film2 but rejects red film1 with explicit message; single red confirm dialog presented and dismissed",
+      "redIssues": [
+        "source_clapper"
+      ],
+      "yellowIssues": [
+        "single_char_subtitle",
+        "unleveled_music"
+      ],
+      "film2FinalIssues": [
+        {
+          "kind": "self_check",
+          "tone": "yellow",
+          "code": "unleveled_music"
+        },
+        {
+          "kind": "range"
+        }
+      ],
+      "dialogs": [
+        {
+          "type": "alert",
+          "message": "原声与配音发生重叠，请先调整声音或画面位置"
+        },
+        {
+          "type": "confirm",
+          "message": "这条成片有 1 个红色自检项：\n\n• 这段原声的第一条字幕以倒数或口令开头\n\n仍要通过吗？"
+        }
+      ]
+    }
+  ],
+  "calls": [
+    {
+      "kind": "columns"
+    },
+    {
+      "kind": "asr"
+    },
+    {
+      "kind": "vision"
+    },
+    {
+      "kind": "vision"
+    },
+    {
+      "kind": "judgment"
+    },
+    {
+      "kind": "tts"
+    },
+    {
+      "kind": "alignment"
+    }
+  ],
+  "timings": {
+    "generateMs": 7108
+  },
+  "evidence": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\summary-c-t12\\docs\\verification\\selling-point-summary-c\\after-t12\\t12-editor-matrix",
+  "lut": {
+    "id": "f6cae690-5bd2-49ce-bfba-00945360f673",
+    "option": "identity.cube"
+  },
+  "pageErrors": [],
+  "dialogs": [
+    {
+      "type": "alert",
+      "message": "原声与配音发生重叠，请先调整声音或画面位置"
+    },
+    {
+      "type": "confirm",
+      "message": "这条成片有 1 个红色自检项：\n\n• 这段原声的第一条字幕以倒数或口令开头\n\n仍要通过吗？"
+    }
+  ]
+}
