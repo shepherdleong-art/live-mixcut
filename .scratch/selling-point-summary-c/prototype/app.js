@@ -35,7 +35,7 @@ function header(){
 }
 function title(){
  const a=s.page===1
- return `<div class="title"><h1>${a?'准备素材':'脚本与口播'}</h1><span class="sub">${a?'XQ15A　/　批次 02':'准备脚本　/　AI 写脚本'}</span><div class="sp"></div>${a?`<span class="sub">AI 模型</span><select aria-label="AI 模型" id="model" ${busy()?'disabled':''}>${models.map((m,i)=>`<option value="${i}" ${s.model===i?'selected':''}>${m}</option>`).join('')}</select>`:btn('page:0','返回准备素材','btn','back')}${a?btn('page:1','脚本与口播 '+icon('arrow'),'btn '+(ready()?'primary':''),'',!ready()):''}</div>`
+ return `<div class="title"><h1>${a?'准备素材':'脚本与口播'}</h1><span class="sub">${a?'XQ15A　/　批次 02':(window.scriptSection?.()||'准备脚本　/　AI 写脚本')}</span><div class="sp"></div>${a?`<span class="sub">AI 模型</span><select aria-label="AI 模型" id="model" ${busy()?'disabled':''}>${models.map((m,i)=>`<option value="${i}" ${s.model===i?'selected':''}>${m}</option>`).join('')}</select>`:btn('page:0','返回准备素材','btn','back')}${a?btn('page:1','脚本与口播 '+icon('arrow'),'btn '+(ready()?'primary':''),'',!ready()):''}</div>`
 }
 function step(name,description,p,action){
  const complete=p>=100
@@ -120,6 +120,7 @@ function library(){
  ${rows()}<p class="footnote">勾选只影响写稿。展开后可以单独保留或取消一条资料，不会重新分析素材。</p></div>`
 }
 function script(){
+ if(ready()&&s.detail&&window.audiencePage)return window.audiencePage()
  if(!ready()||!s.detail)return `<main class="pane work"><div class="empty"><div>${icon('book',36)}<h2>${!s.detail?'尚未导入详情页':'素材准备尚未完成'}</h2><p>可先导入脚本表或手动添加脚本。按卖点写稿需要完成准备。</p><div class="row wrap">${btn('other','导入脚本表','btn')}${btn('manual','手动添加脚本','btn')}${btn('page:0','返回准备素材','btn primary')}</div></div></div></main>`
  return `<main class="pane work"><div class="bar row"><b class="tab on">准备脚本</b><span class="tab">审脚本表</span><span class="tab">生成设置</span><div class="sp"></div><small>后续流程沿用现有工作台</small></div>
  <div class="script"><div class="scroller left">${library()}</div>
@@ -170,7 +171,7 @@ function modal(k){
  caption=D.code[s.id]+' · IMG_'+s.id;body=`<div class="zoom">${img(s.id)}</div><p>${ready()?shots[s.id]||names[s.id]:'原片缩略图'}</p>`;break
  case 'demo':
  caption='切换演示场景'
- body='<p>场景切换会重置样例。所有更改仅在当前页面生效。</p><div class="options">'+[['empty','从空批次开始','添加实拍素材和商品详情页'],['ready','已导入，等待开始','两种输入都已就绪'],['running','查看并行进度','一边归纳卖点，一边逐条转码'],['done','直接查看结果','浏览卖点和对应镜头'],['error','单条分析失败','只重试未完成的素材'],['generic','没有详情页','演示通用分析与后续补充']].map(([v,t,h])=>btn('scene:'+v,`<div><b>${t}</b><p>${h}</p></div><i class="sp"></i>${icon('right')}`,'option')).join('')+'</div>';break
+ body='<p>场景切换会重置样例。所有更改仅在当前页面生效。</p><div class="options">'+[...(window.audiencePage?[['audience','选题策划与审稿','先确定人群和痛点，再写稿审稿']]:[]),['empty','从空批次开始','添加实拍素材和商品详情页'],['ready','已导入，等待开始','两种输入都已就绪'],['running','查看并行进度','一边归纳卖点，一边逐条转码'],['done','直接查看结果','浏览卖点和对应镜头'],['error','单条分析失败','只重试未完成的素材'],['generic','没有详情页','演示通用分析与后续补充']].map(([v,t,h])=>btn('scene:'+v,`<div><b>${t}</b><p>${h}</p></div><i class="sp"></i>${icon('right')}`,'option')).join('')+'</div>';break
  case 'queue':
  caption='预览代理队列';body=queueBody();break
  case 'progress':
@@ -223,6 +224,7 @@ function start(){
 }
 function reset(mode){
  close();clearInterval(timer);s=initial()
+ window.resetAudience?.()
  if(mode==='empty')s.video=s.detail=false
  if(mode==='generic')s.detail=false
  if(mode==='running'){s.time=2;start();return}
@@ -232,8 +234,9 @@ function reset(mode){
 }
 function action(key){
  const [cmd,val,last]=key.split(':'),v=Number(val)
+ if(window.audienceAction?.(cmd,val,last))return
  switch(cmd){
- case 'reset':return reset('ready')
+ case 'reset':return window.resetDemo?window.resetDemo():reset('ready')
  case 'scene':return reset(val)
  case 'close':return close()
  case 'start':return start()
@@ -280,6 +283,7 @@ document.addEventListener('click',ev=>{
 document.addEventListener('change',ev=>{
  const el=ev.target
  if(el.dataset.check){
+ window.onPointChange?.()
  const [i,j]=el.dataset.check.split(':').map(Number)
  if(j<0)s.sel[i].fill(el.checked)
  else s.sel[i][j]=el.checked
