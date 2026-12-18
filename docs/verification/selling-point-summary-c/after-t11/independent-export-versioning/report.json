@@ -1,0 +1,646 @@
+{
+  "dataRoot": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\summary-c-t11\\.t11tmp\\t\\live-mixcut-production-Ar5QPE",
+  "checks": [
+    {
+      "name": "unfinished production cannot publish",
+      "result": {
+        "batchId": "c3385b5c-4778-40ad-9522-4c0e2016f9b9",
+        "published": 0,
+        "alreadyPublished": 0,
+        "pending": 0,
+        "failed": 0,
+        "skipped": 2,
+        "items": [
+          {
+            "planId": "e635a5a3-8f3a-4e05-99fe-fe37267608b1",
+            "status": "skipped",
+            "reason": "该成片还没有候选版本,不能导出"
+          },
+          {
+            "planId": "189cae80-6b9f-47bd-a725-f6df4bb674c6",
+            "status": "skipped",
+            "reason": "该成片还没有候选版本,不能导出"
+          }
+        ]
+      }
+    },
+    {
+      "name": "ready but unapproved latest edits cannot publish",
+      "result": {
+        "batchId": "c3385b5c-4778-40ad-9522-4c0e2016f9b9",
+        "published": 0,
+        "alreadyPublished": 0,
+        "pending": 0,
+        "failed": 0,
+        "skipped": 2,
+        "items": [
+          {
+            "planId": "e635a5a3-8f3a-4e05-99fe-fe37267608b1",
+            "status": "skipped",
+            "reason": "该成片尚未审核通过,请先在检查页标记「通过」后再导出"
+          },
+          {
+            "planId": "189cae80-6b9f-47bd-a725-f6df4bb674c6",
+            "status": "skipped",
+            "reason": "该成片尚未审核通过,请先在检查页标记「通过」后再导出"
+          }
+        ]
+      }
+    },
+    {
+      "name": "UI exports playable latest reviewed media, paired cover and exact CSV",
+      "generation": {
+        "requestId": "f4985a70-990d-4852-befb-ba8e7a590b30",
+        "batchVersionId": "ea29c81d-7d18-421f-96a4-35e13eff0902",
+        "outputCount": 2
+      }
+    },
+    {
+      "name": "cross-batch same frozen identity advances v2 and moves both prior artifact paths",
+      "archivedFirst": {
+        "video": {
+          "id": "3e600adf-201a-4a95-939e-cc3874438564",
+          "outputVersionId": "40b57530-edde-49cc-a8bd-051c87af4497",
+          "kind": "video",
+          "relativePath": "live-mixcut\\exports\\20261218-K店-EXPORT09-实拍混剪-技术验收\\旧版\\EXPORT09-脚本12-第01份-f3.mp4",
+          "checksum": "sha256:2a595b8362e6acfe444050f4c6adb7f949a30a5a8e0e05c8fb647ca7ca5e3fdf",
+          "createdAt": "2026-12-18T14:20:21.147Z"
+        },
+        "cover": {
+          "id": "6e92113b-ebee-4490-b8bb-840759e25f17",
+          "outputVersionId": "40b57530-edde-49cc-a8bd-051c87af4497",
+          "kind": "cover",
+          "relativePath": "live-mixcut\\exports\\20261218-K店-EXPORT09-实拍混剪-技术验收\\旧版\\EXPORT09-脚本12-第01份-f3-封面.jpg",
+          "checksum": "sha256:81dfda52ebed1e19553a4d19932c5762d89766c90ba44536d5f17b2348084f6a",
+          "createdAt": "2026-12-18T14:20:21.147Z"
+        }
+      }
+    },
+    {
+      "name": "unapproved/stale edits and filesystem delivery failure preserve current pair and manifest",
+      "stale": {
+        "batchId": "b224f9c4-4191-421c-8718-75d7ba7d3302",
+        "published": 0,
+        "alreadyPublished": 0,
+        "pending": 0,
+        "failed": 0,
+        "skipped": 1,
+        "items": [
+          {
+            "planId": "5e948e70-06d6-4c49-9c2e-9362594af9b5",
+            "status": "skipped",
+            "reason": "实拍制作检查或封面尚未完成，或公式功能暂不可用"
+          }
+        ]
+      },
+      "failure": {
+        "batchId": "b224f9c4-4191-421c-8718-75d7ba7d3302",
+        "published": 0,
+        "alreadyPublished": 0,
+        "pending": 0,
+        "failed": 0,
+        "skipped": 1,
+        "items": [
+          {
+            "planId": "5e948e70-06d6-4c49-9c2e-9362594af9b5",
+            "status": "skipped",
+            "reason": "ENOTDIR: not a directory, scandir 'I:\\实拍混剪工作台-PUIKIN\\.worktrees\\summary-c-t11\\.t11tmp\\t\\live-mixcut-production-Ar5QPE\\storage\\live-mixcut\\exports\\20261218-K店-EXPORT09-实拍混剪-技术验收\\旧版'"
+          }
+        ]
+      }
+    },
+    {
+      "name": "retry publishes v3, preserves old pair checksums and updates only current CSV"
+    },
+    {
+      "name": "restart reads exact current pair; real export player advances and UI cover download matches"
+    }
+  ],
+  "publications": [
+    {
+      "name": "v1",
+      "batchId": "c3385b5c-4778-40ad-9522-4c0e2016f9b9",
+      "planId": "e635a5a3-8f3a-4e05-99fe-fe37267608b1",
+      "outputVersionId": "40b57530-edde-49cc-a8bd-051c87af4497",
+      "editRevision": 3,
+      "fullRenderContractHash": "rnd_5deff61748749041fadeb1444ed918d0",
+      "formal": {
+        "video": {
+          "id": "3e600adf-201a-4a95-939e-cc3874438564",
+          "outputVersionId": "40b57530-edde-49cc-a8bd-051c87af4497",
+          "kind": "video",
+          "relativePath": "live-mixcut\\exports\\20261218-K店-EXPORT09-实拍混剪-技术验收\\成片\\EXPORT09-脚本12-第01份-f3.mp4",
+          "checksum": "sha256:2a595b8362e6acfe444050f4c6adb7f949a30a5a8e0e05c8fb647ca7ca5e3fdf",
+          "createdAt": "2026-12-18T14:20:21.147Z"
+        },
+        "cover": {
+          "id": "6e92113b-ebee-4490-b8bb-840759e25f17",
+          "outputVersionId": "40b57530-edde-49cc-a8bd-051c87af4497",
+          "kind": "cover",
+          "relativePath": "live-mixcut\\exports\\20261218-K店-EXPORT09-实拍混剪-技术验收\\成片\\EXPORT09-脚本12-第01份-f3-封面.jpg",
+          "checksum": "sha256:81dfda52ebed1e19553a4d19932c5762d89766c90ba44536d5f17b2348084f6a",
+          "createdAt": "2026-12-18T14:20:21.147Z"
+        }
+      },
+      "tones": [
+        {
+          "kind": "source",
+          "at": 1.3,
+          "hz": 660,
+          "expectedGain": 2.6,
+          "amplitude": 0.16980854634344167,
+          "rms": 0.12009523529453535
+        },
+        {
+          "kind": "narration",
+          "at": 4,
+          "hz": 440,
+          "expectedGain": -3.3,
+          "amplitude": 0.08543862719884399,
+          "rms": 0.060414302332705457
+        }
+      ],
+      "meanCoverDifference": 1.4302325531550069,
+      "sourceDifference": 5.290676190476191,
+      "subtitleCues": [
+        {
+          "id": "source:0:word:0",
+          "sourceSegmentId": "source:0",
+          "startUs": 170000,
+          "endUs": 2670000,
+          "text": "坐得稳",
+          "timingSource": "aligned"
+        },
+        {
+          "id": "narration:1:word:0",
+          "sourceSegmentId": "narration:1",
+          "startUs": 2940000,
+          "endUs": 4740000,
+          "text": "第一轮审片后的字幕。",
+          "timingSource": "aligned"
+        }
+      ],
+      "sourceRanges": [
+        {
+          "clipId": "clip:0",
+          "segmentId": "b71729a6-b0c3-4846-a74e-7a3bcaabd337",
+          "assetId": "b4910dd9-3184-48a7-bc55-caea19dc5031",
+          "contentFingerprint": "sha256:b631f93e98dbaeee02d0f70397e047358fa673502f8824e9cfa80a8fcbae7e64",
+          "sourceStartUs": 80000,
+          "sourceEndUs": 2920000,
+          "timelineStartUs": 0,
+          "timelineEndUs": 2840000,
+          "locked": false,
+          "playbackRate": 1,
+          "framing": {
+            "scale": 1,
+            "offsetX": 0,
+            "offsetY": 0
+          }
+        },
+        {
+          "clipId": "clip:1",
+          "segmentId": "clip:1",
+          "assetId": "4580767c-ced9-4192-92b6-1655c37f4f53",
+          "contentFingerprint": "sha256:488e6751eef2fd8e6a601cf32324a1a1e4194d81b1c7c076b510ab8d71591431",
+          "sourceStartUs": 1000000,
+          "sourceEndUs": 3760000,
+          "timelineStartUs": 2840000,
+          "timelineEndUs": 5600000,
+          "locked": false,
+          "playbackRate": 1,
+          "framing": {
+            "scale": 1,
+            "offsetX": 0,
+            "offsetY": 0
+          }
+        }
+      ],
+      "packaging": {
+        "enabled": true,
+        "template": "overlay-minimal",
+        "varsOverrides": {
+          "title": "正式导出验收",
+          "subtitle": "最新审片与包装",
+          "point1": "轻松擦洗",
+          "point2": "",
+          "point3": "",
+          "accent1": "",
+          "accent2": "",
+          "accent3": ""
+        },
+        "pointCues": [
+          {
+            "id": "export09",
+            "text": "轻松擦洗",
+            "startSec": 1.1,
+            "endSec": 5.6
+          }
+        ],
+        "pointCuesMode": "timed"
+      },
+      "coverTimeUs": 500000,
+      "coverFraming": {
+        "scale": 1.2,
+        "offsetX": 0.12,
+        "offsetY": 0
+      }
+    },
+    {
+      "name": "v2",
+      "batchId": "b224f9c4-4191-421c-8718-75d7ba7d3302",
+      "planId": "5e948e70-06d6-4c49-9c2e-9362594af9b5",
+      "outputVersionId": "cffff4e8-3b0d-4c2c-bcb8-8590a16d283f",
+      "editRevision": 3,
+      "fullRenderContractHash": "rnd_98f3c438344790fce46425127a7b1313",
+      "formal": {
+        "video": {
+          "id": "e68c151b-42ea-43f4-851d-63e4bb560d15",
+          "outputVersionId": "cffff4e8-3b0d-4c2c-bcb8-8590a16d283f",
+          "kind": "video",
+          "relativePath": "live-mixcut\\exports\\20261218-K店-EXPORT09-实拍混剪-技术验收\\成片\\EXPORT09-脚本12-第01份-f3-v2.mp4",
+          "checksum": "sha256:e8784f20c4050412bd5036d2d249e28819e257ba6e202ce31ebc841b0b8de3da",
+          "createdAt": "2026-12-18T14:20:35.965Z"
+        },
+        "cover": {
+          "id": "9ed6f385-8ab3-498a-ad83-29ab73951afd",
+          "outputVersionId": "cffff4e8-3b0d-4c2c-bcb8-8590a16d283f",
+          "kind": "cover",
+          "relativePath": "live-mixcut\\exports\\20261218-K店-EXPORT09-实拍混剪-技术验收\\成片\\EXPORT09-脚本12-第01份-f3-v2-封面.jpg",
+          "checksum": "sha256:81dfda52ebed1e19553a4d19932c5762d89766c90ba44536d5f17b2348084f6a",
+          "createdAt": "2026-12-18T14:20:35.965Z"
+        }
+      },
+      "tones": [
+        {
+          "kind": "source",
+          "at": 1.3,
+          "hz": 660,
+          "expectedGain": 2.6,
+          "amplitude": 0.16980854634344167,
+          "rms": 0.12009523529453535
+        },
+        {
+          "kind": "narration",
+          "at": 4,
+          "hz": 440,
+          "expectedGain": -3.3,
+          "amplitude": 0.08543862719884399,
+          "rms": 0.060414302332705457
+        }
+      ],
+      "meanCoverDifference": 1.4302325531550069,
+      "sourceDifference": 5.290676190476191,
+      "subtitleCues": [
+        {
+          "id": "source:0:word:0",
+          "sourceSegmentId": "source:0",
+          "startUs": 170000,
+          "endUs": 2670000,
+          "text": "坐得稳",
+          "timingSource": "aligned"
+        },
+        {
+          "id": "narration:1:word:0",
+          "sourceSegmentId": "narration:1",
+          "startUs": 2940000,
+          "endUs": 4740000,
+          "text": "第二批最新审片字幕。",
+          "timingSource": "aligned"
+        }
+      ],
+      "sourceRanges": [
+        {
+          "clipId": "clip:0",
+          "segmentId": "56609c6b-6232-4c1c-a195-ba6707a7b6e2",
+          "assetId": "b4910dd9-3184-48a7-bc55-caea19dc5031",
+          "contentFingerprint": "sha256:b631f93e98dbaeee02d0f70397e047358fa673502f8824e9cfa80a8fcbae7e64",
+          "sourceStartUs": 80000,
+          "sourceEndUs": 2920000,
+          "timelineStartUs": 0,
+          "timelineEndUs": 2840000,
+          "locked": false,
+          "playbackRate": 1,
+          "framing": {
+            "scale": 1,
+            "offsetX": 0,
+            "offsetY": 0
+          }
+        },
+        {
+          "clipId": "clip:1",
+          "segmentId": "clip:1",
+          "assetId": "4580767c-ced9-4192-92b6-1655c37f4f53",
+          "contentFingerprint": "sha256:488e6751eef2fd8e6a601cf32324a1a1e4194d81b1c7c076b510ab8d71591431",
+          "sourceStartUs": 1000000,
+          "sourceEndUs": 3760000,
+          "timelineStartUs": 2840000,
+          "timelineEndUs": 5600000,
+          "locked": false,
+          "playbackRate": 1,
+          "framing": {
+            "scale": 1,
+            "offsetX": 0,
+            "offsetY": 0
+          }
+        }
+      ],
+      "packaging": {
+        "enabled": true,
+        "template": "overlay-minimal",
+        "varsOverrides": {
+          "title": "正式导出验收",
+          "subtitle": "最新审片与包装",
+          "point1": "轻松擦洗",
+          "point2": "",
+          "point3": "",
+          "accent1": "",
+          "accent2": "",
+          "accent3": ""
+        },
+        "pointCues": [
+          {
+            "id": "export09",
+            "text": "轻松擦洗",
+            "startSec": 1.1,
+            "endSec": 5.6
+          }
+        ],
+        "pointCuesMode": "timed"
+      },
+      "coverTimeUs": 500000,
+      "coverFraming": {
+        "scale": 1.2,
+        "offsetX": 0.12,
+        "offsetY": 0
+      }
+    },
+    {
+      "name": "v3",
+      "batchId": "b224f9c4-4191-421c-8718-75d7ba7d3302",
+      "planId": "5e948e70-06d6-4c49-9c2e-9362594af9b5",
+      "outputVersionId": "cffff4e8-3b0d-4c2c-bcb8-8590a16d283f",
+      "editRevision": 5,
+      "fullRenderContractHash": "rnd_99d9a996501291c004884058fb983bef",
+      "formal": {
+        "video": {
+          "id": "fc4188f8-9c32-45c2-915a-fc7ab4da5a86",
+          "outputVersionId": "cffff4e8-3b0d-4c2c-bcb8-8590a16d283f",
+          "kind": "video",
+          "relativePath": "live-mixcut\\exports\\20261218-K店-EXPORT09-实拍混剪-技术验收\\成片\\EXPORT09-脚本12-第01份-f3-v3.mp4",
+          "checksum": "sha256:50a33d6ae5a23f2cdc28f280b47d0cbe2aafceaec3c3a1365cd4d93a065dc0f3",
+          "createdAt": "2026-12-18T14:20:43.211Z"
+        },
+        "cover": {
+          "id": "3829063e-db4c-48bd-91cf-e9715f1aff44",
+          "outputVersionId": "cffff4e8-3b0d-4c2c-bcb8-8590a16d283f",
+          "kind": "cover",
+          "relativePath": "live-mixcut\\exports\\20261218-K店-EXPORT09-实拍混剪-技术验收\\成片\\EXPORT09-脚本12-第01份-f3-v3-封面.jpg",
+          "checksum": "sha256:81dfda52ebed1e19553a4d19932c5762d89766c90ba44536d5f17b2348084f6a",
+          "createdAt": "2026-12-18T14:20:43.211Z"
+        }
+      },
+      "tones": [
+        {
+          "kind": "source",
+          "at": 1.3,
+          "hz": 660,
+          "expectedGain": 2.6,
+          "amplitude": 0.16980854634344167,
+          "rms": 0.12009523529453535
+        },
+        {
+          "kind": "narration",
+          "at": 4,
+          "hz": 440,
+          "expectedGain": -6.3,
+          "amplitude": 0.06049763958084905,
+          "rms": 0.04277838495917295
+        }
+      ],
+      "meanCoverDifference": 1.4302325531550069,
+      "sourceDifference": 5.290676190476191,
+      "subtitleCues": [
+        {
+          "id": "source:0:word:0",
+          "sourceSegmentId": "source:0",
+          "startUs": 170000,
+          "endUs": 2670000,
+          "text": "坐得稳",
+          "timingSource": "aligned"
+        },
+        {
+          "id": "narration:1:word:0",
+          "sourceSegmentId": "narration:1",
+          "startUs": 2940000,
+          "endUs": 4740000,
+          "text": "第三版已审片并正式交付。",
+          "timingSource": "aligned"
+        }
+      ],
+      "sourceRanges": [
+        {
+          "clipId": "clip:0",
+          "segmentId": "56609c6b-6232-4c1c-a195-ba6707a7b6e2",
+          "assetId": "b4910dd9-3184-48a7-bc55-caea19dc5031",
+          "contentFingerprint": "sha256:b631f93e98dbaeee02d0f70397e047358fa673502f8824e9cfa80a8fcbae7e64",
+          "sourceStartUs": 80000,
+          "sourceEndUs": 2920000,
+          "timelineStartUs": 0,
+          "timelineEndUs": 2840000,
+          "locked": false,
+          "playbackRate": 1,
+          "framing": {
+            "scale": 1,
+            "offsetX": 0,
+            "offsetY": 0
+          }
+        },
+        {
+          "clipId": "clip:1",
+          "segmentId": "clip:1",
+          "assetId": "4580767c-ced9-4192-92b6-1655c37f4f53",
+          "contentFingerprint": "sha256:488e6751eef2fd8e6a601cf32324a1a1e4194d81b1c7c076b510ab8d71591431",
+          "sourceStartUs": 1000000,
+          "sourceEndUs": 3760000,
+          "timelineStartUs": 2840000,
+          "timelineEndUs": 5600000,
+          "locked": false,
+          "playbackRate": 1,
+          "framing": {
+            "scale": 1,
+            "offsetX": 0,
+            "offsetY": 0
+          }
+        }
+      ],
+      "packaging": {
+        "enabled": true,
+        "template": "overlay-minimal",
+        "varsOverrides": {
+          "title": "正式导出验收",
+          "subtitle": "最新审片与包装",
+          "point1": "轻松擦洗",
+          "point2": "",
+          "point3": "",
+          "accent1": "",
+          "accent2": "",
+          "accent3": ""
+        },
+        "pointCues": [
+          {
+            "id": "export09",
+            "text": "轻松擦洗",
+            "startSec": 1.1,
+            "endSec": 5.6
+          }
+        ],
+        "pointCuesMode": "timed"
+      },
+      "coverTimeUs": 500000,
+      "coverFraming": {
+        "scale": 1.2,
+        "offsetX": 0.12,
+        "offsetY": 0
+      }
+    }
+  ],
+  "uiExportResponses": [
+    {
+      "batchId": "c3385b5c-4778-40ad-9522-4c0e2016f9b9",
+      "published": 0,
+      "alreadyPublished": 0,
+      "pending": 1,
+      "failed": 0,
+      "skipped": 0,
+      "items": [
+        {
+          "planId": "e635a5a3-8f3a-4e05-99fe-fe37267608b1",
+          "status": "render_queued",
+          "taskId": "7a30fb3e-7c8f-4f59-8b64-8544eb79b7e0"
+        }
+      ]
+    },
+    {
+      "batchId": "c3385b5c-4778-40ad-9522-4c0e2016f9b9",
+      "published": 1,
+      "alreadyPublished": 0,
+      "pending": 0,
+      "failed": 0,
+      "skipped": 0,
+      "items": [
+        {
+          "planId": "e635a5a3-8f3a-4e05-99fe-fe37267608b1",
+          "status": "published",
+          "videoArtifactId": "3e600adf-201a-4a95-939e-cc3874438564",
+          "coverArtifactId": "6e92113b-ebee-4490-b8bb-840759e25f17",
+          "videoRelativePath": "live-mixcut\\exports\\20261218-K店-EXPORT09-实拍混剪-技术验收\\成片\\EXPORT09-脚本12-第01份-f3.mp4",
+          "coverRelativePath": "live-mixcut\\exports\\20261218-K店-EXPORT09-实拍混剪-技术验收\\成片\\EXPORT09-脚本12-第01份-f3-封面.jpg"
+        }
+      ]
+    }
+  ],
+  "project": {
+    "id": "4ba7cc64-5b75-4654-bc1b-b56af75638ee",
+    "name": "20261218-K店-EXPORT09-实拍混剪-技术验收",
+    "productName": "EXPORT09",
+    "exportDirName": "20261218-K店-EXPORT09-实拍混剪-技术验收",
+    "batchId": "c3385b5c-4778-40ad-9522-4c0e2016f9b9",
+    "createdAt": "2026-12-18T14:19:53.056Z",
+    "updatedAt": "2026-12-18T14:19:53.056Z"
+  },
+  "exportFolder": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\summary-c-t11\\.t11tmp\\t\\live-mixcut-production-Ar5QPE\\storage\\live-mixcut\\exports\\20261218-K店-EXPORT09-实拍混剪-技术验收\\成片",
+  "secondBatchId": "b224f9c4-4191-421c-8718-75d7ba7d3302",
+  "final": {
+    "batchId": "b224f9c4-4191-421c-8718-75d7ba7d3302",
+    "planId": "5e948e70-06d6-4c49-9c2e-9362594af9b5",
+    "outputVersionId": "cffff4e8-3b0d-4c2c-bcb8-8590a16d283f",
+    "exportFolder": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\summary-c-t11\\.t11tmp\\t\\live-mixcut-production-Ar5QPE\\storage\\live-mixcut\\exports\\20261218-K店-EXPORT09-实拍混剪-技术验收\\成片",
+    "archiveFiles": [
+      "EXPORT09-脚本12-第01份-f3-v2-封面.jpg",
+      "EXPORT09-脚本12-第01份-f3-v2.mp4",
+      "EXPORT09-脚本12-第01份-f3-封面.jpg",
+      "EXPORT09-脚本12-第01份-f3.mp4"
+    ],
+    "currentFiles": [
+      "EXPORT09-脚本12-第01份-f3-v3-封面.jpg",
+      "EXPORT09-脚本12-第01份-f3-v3.mp4",
+      "清单.csv"
+    ],
+    "currentArtifact": {
+      "video": {
+        "id": "fc4188f8-9c32-45c2-915a-fc7ab4da5a86",
+        "outputVersionId": "cffff4e8-3b0d-4c2c-bcb8-8590a16d283f",
+        "kind": "video",
+        "relativePath": "live-mixcut\\exports\\20261218-K店-EXPORT09-实拍混剪-技术验收\\成片\\EXPORT09-脚本12-第01份-f3-v3.mp4",
+        "checksum": "sha256:50a33d6ae5a23f2cdc28f280b47d0cbe2aafceaec3c3a1365cd4d93a065dc0f3",
+        "createdAt": "2026-12-18T14:20:43.211Z"
+      },
+      "cover": {
+        "id": "3829063e-db4c-48bd-91cf-e9715f1aff44",
+        "outputVersionId": "cffff4e8-3b0d-4c2c-bcb8-8590a16d283f",
+        "kind": "cover",
+        "relativePath": "live-mixcut\\exports\\20261218-K店-EXPORT09-实拍混剪-技术验收\\成片\\EXPORT09-脚本12-第01份-f3-v3-封面.jpg",
+        "checksum": "sha256:81dfda52ebed1e19553a4d19932c5762d89766c90ba44536d5f17b2348084f6a",
+        "createdAt": "2026-12-18T14:20:43.211Z"
+      }
+    }
+  },
+  "fixtureCalls": [
+    {
+      "kind": "columns",
+      "model": "fixture-model"
+    },
+    {
+      "kind": "asr",
+      "bytes": 128078
+    },
+    {
+      "kind": "vision",
+      "model": "fixture-model",
+      "images": 25
+    },
+    {
+      "kind": "vision",
+      "model": "fixture-model",
+      "images": 17
+    },
+    {
+      "kind": "judgment",
+      "model": "fixture-model",
+      "lines": [
+        {
+          "lineIndex": 0,
+          "text": "坐得稳。"
+        },
+        {
+          "lineIndex": 1,
+          "text": "轻松擦洗。"
+        }
+      ],
+      "voiceOvers": [
+        {
+          "logicalCode": "VO1",
+          "speechText": "坐得稳",
+          "plannedLine": "坐得稳。"
+        }
+      ],
+      "materials": [
+        "4580767c-ced9-4192-92b6-1655c37f4f53"
+      ]
+    },
+    {
+      "kind": "tts",
+      "text": "轻松擦洗。",
+      "voice": "Cherry"
+    },
+    {
+      "kind": "alignment",
+      "text": "轻松擦洗。",
+      "bytes": 192078
+    }
+  ],
+  "pageErrors": [],
+  "fixtureErrors": [],
+  "nativeFinder": "pending parent native Mac acceptance; browser HTTP is not native UI evidence"
+}

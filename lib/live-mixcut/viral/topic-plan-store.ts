@@ -52,6 +52,7 @@ import {
   buildViralTopicSuggestionPrompt,
 } from './topic-plan.ts';
 import { LIVE_MIXCUT_VIRAL_TOPIC_PLANS_TABLE_SQL } from '../schema-v1-sql.ts';
+import { readSharedBatchVoiceMode, syncFormulaSettingsVoiceMode } from '../batch-voice-mode.ts';
 
 // ---------------------------------------------------------------------------
 // 对外视图类型
@@ -299,9 +300,15 @@ function parseDocument(raw: string, fallbackNow: string): ViralTopicPlanDocument
 
 function loadDocument(db: Database.Database, projectId: string, batchId: string, now: string):
   { doc: ViralTopicPlanDocument; revision: number; row: TopicPlanRow | null } {
+  const sharedVoiceMode = readSharedBatchVoiceMode(db, projectId, batchId);
+  const planningMode: ViralTopicVoiceMode = sharedVoiceMode === 'narration' ? 'narration' : 'mixed';
   const row = readTopicRow(db, projectId, batchId);
-  if (!row) return { doc: { version: VIRAL_TOPIC_PLAN_DOCUMENT_VERSION, createdAt: now, updatedAt: now, settings: defaultViralTopicPlanSettings(), audiences: [], plans: [], suggestionRun: null, suggestionCache: [] }, revision: 0, row: null };
-  return { doc: parseDocument(row.documentJson, row.createdAt), revision: row.revision, row };
+  if (!row) return { doc: { version: VIRAL_TOPIC_PLAN_DOCUMENT_VERSION, createdAt: now, updatedAt: now,
+    settings: { ...defaultViralTopicPlanSettings(), voiceMode: planningMode }, audiences: [], plans: [], suggestionRun: null, suggestionCache: [] }, revision: 0, row: null };
+  const doc = parseDocument(row.documentJson, row.createdAt);
+  // 工单 11：声音方式与生成设置共用批次当前值。旧数据只有一侧保存过时，以较新的一侧为准。
+  doc.settings = { ...doc.settings, voiceMode: planningMode };
+  return { doc, revision: row.revision, row };
 }
 
 function writeDocument(db: Database.Database, projectId: string, batchId: string, row: TopicPlanRow | null,
@@ -1267,6 +1274,48 @@ function staleIdsOf(view: ViralTopicPlanView): string[] {
   return view.plans.filter(plan => plan.stale).map(plan => plan.id);
 }
 
+/**
+ * 写稿/审稿后改声音方式的影响范围（只读查询，不改写正文或人工修改）：
+ * 列出受影响脚本条数、原声口播句数和需重新配镜/配音/排时间/审核的范围。
+ */
+function voiceModeImpactNote(db: Database.Database, projectId: string, batchId: string,
+  before: ViralTopicVoiceMode, after: ViralTopicVoiceMode, planIds: readonly string[]): string {
+  const label = VIRAL_TOPIC_VOICE_MODE_LABELS[after];
+  const run = db.prepare(`SELECT id FROM live_mixcut_viral_write_runs WHERE projectId=? AND batchId=?
+    ORDER BY startedAt DESC, rowid DESC LIMIT 1`).get(projectId, batchId) as { id: string } | undefined;
+  let scripts = 0; let voicedScripts = 0; let voiceLines = 0;
+  if (run && db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='live_mixcut_viral_scripts'").get()) {
+    const affected = new Set(planIds);
+    const rows = db.prepare(`SELECT linesJson,notesJson FROM live_mixcut_viral_scripts
+      WHERE runId=? AND status='ready' AND deleted=0`).all(run.id) as Array<{ linesJson: string; notesJson: string }>;
+    for (const row of rows) {
+      let planId: string | null = null;
+      try { planId = (JSON.parse(String(row.notesJson || '{}')) as { topicPlanId?: unknown }).topicPlanId as string | null; }
+      catch { planId = null; }
+      if (!planId || (affected.size && !affected.has(planId))) continue;
+      scripts += 1;
+      let lines: unknown[] = [];
+      try { const parsed = JSON.parse(String(row.linesJson || '[]')); if (Array.isArray(parsed)) lines = parsed; }
+      catch { lines = []; }
+      let count = 0;
+      for (const raw of lines) {
+        if (!raw || typeof raw !== 'object') continue;
+        const line = raw as { isVoiceOver?: unknown; voIndex?: unknown };
+        if (line.isVoiceOver === true || (typeof line.voIndex === 'number' && Number.isFinite(line.voIndex))) count += 1;
+      }
+      if (count) voicedScripts += 1;
+      voiceLines += count;
+    }
+  }
+  if (!scripts) {
+    return `声音方式已改为「${label}」：尚未写稿，后续写稿与生成按新值执行；已有选题保留创建时声音快照并标待核对，不静默改写文案`;
+  }
+  if (after === 'narration') {
+    return `声音方式已改为「${label}」：受影响已写脚本 ${scripts} 条（含原声口播 ${voicedScripts} 条 / ${voiceLines} 句）。已审正文保留不改；这些口播镜头将静音改由配音，需按新方式重新配镜、配音、排时间并重新审核`;
+  }
+  return `声音方式已改为「${label}」：受影响已写脚本 ${scripts} 条（当前按统一配音写稿，其中原声口播 ${voiceLines} 句）。已审正文保留不改；需按新方式核对口播、重新配镜、配音、排时间并重新审核，必要时回到审脚本表修订`;
+}
+
 // ---------------------------------------------------------------------------
 // 设置与自动/指定人群
 // ---------------------------------------------------------------------------
@@ -1275,6 +1324,7 @@ export function updateViralTopicPlanSettings(db: Database.Database, projectId: s
   expectedRevision: number; patch: Record<string, unknown>;
 }): { view: ViralTopicPlanView; impact: ViralTopicPlanImpact } {
   const patch = { ...input.patch };
+  const beforeVoiceMode = readSharedBatchVoiceMode(db, projectId, batchId);
   const result = commitDocument(db, projectId, batchId, input.expectedRevision, ({ doc, ctx }) => {
     const nextSettings = mergeViralTopicPlanSettings(doc.settings, patch);
     // 模板 id 必须存在于当前可用且未停用的模板里，并适用于该平台。
@@ -1302,7 +1352,20 @@ export function updateViralTopicPlanSettings(db: Database.Database, projectId: s
   const changed = Object.keys(patch);
   const view = result.view;
   const stalePlanIds = staleIdsOf(view);
+  const voiceChanged = patch.voiceMode !== undefined && view.settings.voiceMode !== beforeVoiceMode;
+  if (view.settings.voiceMode === 'mixed' || view.settings.voiceMode === 'narration') {
+    try {
+      syncFormulaSettingsVoiceMode(db, projectId, batchId, view.settings.voiceMode, new Date().toISOString());
+    } catch (error) {
+      if (error instanceof BatchDomainError) throw error;
+      throw new BatchDomainError('conflict', '生成设置的声音方式同步失败，请重新读取设置后重试');
+    }
+  }
   const notes = ['只更新设置与过期/待核对提示；没有自动重排、改写已有选题文本、候选画面或人工修改'];
+  if (voiceChanged) {
+    notes.push(voiceModeImpactNote(db, projectId, batchId, beforeVoiceMode === 'narration' ? 'narration' : 'mixed',
+      view.settings.voiceMode, stalePlanIds));
+  }
   return {
     view,
     impact: { changed, affectedPlanIds: stalePlanIds, stalePlanIds, notes },

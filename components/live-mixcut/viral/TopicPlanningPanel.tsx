@@ -33,17 +33,6 @@ type SuggestStatus = {
 type CancelOutcome = { view: PlanViewModel; cancelled: boolean; run: ViralTopicSuggestionRunView | null; models?: ModelOption[] };
 type Impact = ViralTopicPlanImpact;
 type MutationOutcome = { view: PlanViewModel; impact: Impact };
-type FormulaSettingsLite = {
-  inputRevision: number; scriptsSessionId: string | null;
-  saved: { revision: number; scriptsSessionId: string; settings: Record<string, unknown> } | null;
-};
-interface FormulaAudioState {
-  mode: 'mixed' | 'narration';
-  revision: number;
-  inputRevision: number;
-  scriptsSessionId: string;
-  settings: Record<string, unknown>;
-}
 
 class ApiError extends Error {
   status: number;
@@ -182,7 +171,6 @@ export default function TopicPlanningPanel({
   const audiencesUrl = `${audiencesPath}${itemQuery}`;
   const plansUrl = `${plansPath}${itemQuery}`;
   const bulkUrl = `/api/live-mixcut/viral/topic-plan/bulk?projectId=${encodeURIComponent(projectId)}&batchId=${encodeURIComponent(batchId)}`;
-  const formulaSettingsUrl = `/api/live-mixcut/batches/${encodeURIComponent(batchId)}/formula/settings?projectId=${encodeURIComponent(projectId)}`;
 
   const [view, setView] = useState<PlanViewModel | null>(null);
   const viewRef = useRef<PlanViewModel | null>(null);
@@ -209,13 +197,11 @@ export default function TopicPlanningPanel({
   const [writeError, setWriteError] = useState('');
   const [writeNotice, setWriteNotice] = useState('');
   const [adjustNotice, setAdjustNotice] = useState('');
-  const [formulaAudio, setFormulaAudio] = useState<FormulaAudioState | null>(null);
   const [, setHandlerVersion] = useState(0);
   const [ui, setUi] = useState<PlanningUIState>(() => readPlanningUI(projectId, batchId));
   const uiRef = useRef(ui);
   const loadSeq = useRef(0);
   const latestRevisionRef = useRef<number>(0);
-  const initialFormulaCheck = useRef(false);
 
   const panelRef = useRef<HTMLElement>(null);
   const leftRef = useRef<HTMLDivElement>(null);
@@ -304,41 +290,6 @@ export default function TopicPlanningPanel({
     const timer = window.setTimeout(() => { void load(); }, 0);
     return () => window.clearTimeout(timer);
   }, [load]);
-
-  // 生成设置已保存时，读取同一批次的声音方式（只读 GET，不写库、不调模型）。
-  useEffect(() => {
-    const controller = new AbortController();
-    void fetch(formulaSettingsUrl, { cache: 'no-store', signal: controller.signal })
-      .then(response => response.ok ? response.json() as Promise<FormulaSettingsLite> : null)
-      .then((data: FormulaSettingsLite | null) => {
-        if (controller.signal.aborted || !data?.saved?.scriptsSessionId) return;
-        const production = data.saved.settings?.production as { audio?: { mode?: unknown } } | undefined;
-        const mode = production?.audio?.mode;
-        if (mode === 'mixed' || mode === 'narration') {
-          setFormulaAudio({
-            mode, revision: data.saved.revision, inputRevision: data.inputRevision,
-            scriptsSessionId: data.saved.scriptsSessionId, settings: data.saved.settings,
-          });
-        }
-      })
-      .catch(() => { /* 生成设置尚未建立时，策划用自己的已保存设置值 */ });
-    return () => controller.abort();
-  }, [formulaSettingsUrl]);
-
-  // 若已保存的生成设置声音方式与策划当前值不同，把生成设置的值显示在左栏草稿并提示保存同步。
-  useEffect(() => {
-    if (!formulaAudio || !view || initialFormulaCheck.current) return;
-    const draft = draftRef.current;
-    if (!draft) return;
-    initialFormulaCheck.current = true;
-    if (canonicalSettingsDraft(draft) === canonicalSettingsDraft(settingsDraftOf(view.settings))
-      && draft.voiceMode !== formulaAudio.mode) {
-      const next = { ...draft, voiceMode: formulaAudio.mode };
-      draftRef.current = next;
-      setSettingsDraft(next);
-      setNotice(`生成设置当前声音方式为「${view.labels.voiceMode[formulaAudio.mode]}」，已显示在策划左栏；请保存选题设置以同步。`);
-    }
-  }, [formulaAudio, view]);
 
   // 绑定/解绑写稿入口（工单 10）时刷新按钮状态。
   useEffect(() => installTopicWriteBridgeListener(projectId, batchId, () => setHandlerVersion(value => value + 1)), [projectId, batchId]);
@@ -439,41 +390,7 @@ export default function TopicPlanningPanel({
         body: JSON.stringify({ expectedRevision: current.revision, patch }),
       });
       applyView(result.view, { forceDraft: true });
-      let message = `设置已保存。${impactText(result.impact)}`.trim();
-      // 已保存过生成设置时，声音方式与「生成设置」共用：同步写回同一批次的生成设置（不调模型、不改文案）。
-      const audio = formulaAudio;
-      if (audio && audio.mode !== draft.voiceMode) {
-        try {
-          const production = (audio.settings.production ?? {}) as Record<string, unknown>;
-          const audioSetting = (production.audio ?? {}) as Record<string, unknown>;
-          const saved = await apiJson<FormulaSettingsLite>(formulaSettingsUrl, {
-            method: 'PUT', headers: jsonHeaders(),
-            body: JSON.stringify({
-              expectedInputRevision: audio.inputRevision,
-              expectedSettingsRevision: audio.revision,
-              scriptsSessionId: audio.scriptsSessionId,
-              settings: Object.assign({}, audio.settings, {
-                production: Object.assign({}, production, {
-                  audio: Object.assign({}, audioSetting, { mode: draft.voiceMode }),
-                }),
-              }),
-            }),
-          });
-          if (saved.saved) {
-            const nextProduction = (saved.saved.settings.production ?? {}) as { audio?: { mode?: unknown } };
-            const mode = nextProduction.audio?.mode;
-            if (mode === 'mixed' || mode === 'narration') {
-              setFormulaAudio({
-                mode, revision: saved.saved.revision, inputRevision: saved.inputRevision,
-                scriptsSessionId: saved.saved.scriptsSessionId, settings: saved.saved.settings,
-              });
-            }
-          }
-          message += ` 已同步生成设置的声音方式为「${result.view.labels.voiceMode[draft.voiceMode]}」。`;
-        } catch (error) {
-          message += ` 声音方式已保存到选题设置，但同步生成设置失败：${errMsg(error)}`;
-        }
-      }
+      const message = `设置已保存。${impactText(result.impact)}`.trim();
       setNotice(message);
     } catch (error) {
       const message = errMsg(error);
@@ -485,7 +402,7 @@ export default function TopicPlanningPanel({
         setActionError(`设置未保存：${message}。你的输入保留，可重试。`);
       }
     } finally { setBusyAction(null); }
-  }, [settingsUrl, formulaSettingsUrl, formulaAudio, editable, busyAction, applyView, load, setConflict]);
+  }, [settingsUrl, editable, busyAction, applyView, load, setConflict]);
 
   const runSuggestions = useCallback(async (action: TopicSuggestionAction) => {
     const current = viewRef.current;
