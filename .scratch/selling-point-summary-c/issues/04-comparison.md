@@ -1,5 +1,5 @@
 Status: ready-for-agent
-Execution: pending
+Execution: claimed
 Blocked by: 02, 03
 
 # 卖点对照、使用限制与写稿依据
