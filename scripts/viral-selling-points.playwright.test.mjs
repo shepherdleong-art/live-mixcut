@@ -197,6 +197,8 @@ try {
 
   await page.getByRole('radio', { name: 'AI 写脚本', exact: true }).check();
   await expect(page.getByLabel('选择脚本表', { exact: true })).toHaveCount(0);
+  // 工单 06：详情页管理与卖点提取入口移到第一步「准备素材」；第二步只保留写稿与共享卖点库。
+  await page.getByRole('button', { name: '准备素材', exact: true }).click();
   await expect(page.getByLabel('选择详情页图片', { exact: true })).toBeVisible();
   assert.equal(calls.length, 0, '导入详情页和选模型不调用模型');
 
@@ -272,9 +274,17 @@ try {
   assert.equal(calls.filter(call => call.kind === 'organize').length, 1);
   assert(calls.filter(call => call.kind === 'extract').every(call => call.images > 0), '看图请求带着切片');
 
-  await expect(page.getByText('加厚坐垫', { exact: true })).toBeVisible();
-  // 卖点默认收起成一行：勾选框、标题和标签；详解、限定和原文都看不到（工单 13）。
+  // 工单 06：就绪后第一步展示产品概括、核心卖点摘要与去准备脚本入口。
+  await expect(page.getByTestId('selling-point-product-summary')).toContainText('这款沙发采用加厚坐垫与小 Q 簧内芯');
+  await expect(page.getByTestId('selling-point-summary')).toContainText('核心卖点');
+  await expect(page.getByRole('button', { name: '去准备脚本', exact: true })).toBeVisible();
+
+  // 写稿在第二步「脚本与口播 → AI 写脚本」；卖点清单与摘要也在第二步展示（同一任务、同一卖点库）。
+  await page.getByRole('button', { name: '脚本与口播', exact: true }).click();
+  await page.getByRole('radio', { name: 'AI 写脚本', exact: true }).check();
+  await expect(page.getByRole('region', { name: '卖点与脚本' })).toBeVisible();
   await expect(page.getByText('限定 1 条', { exact: true })).toBeVisible();
+  // 卖点默认收起成一行：勾选框、标题和标签；详解、限定和原文都看不到（工单 13）。
   const pointToggle = page.getByRole('button', { name: /加厚坐垫/ });
   await expect(pointToggle).toHaveAttribute('aria-expanded', 'false');
   await expect(page.getByText(view.points[0].detail, { exact: true })).toHaveCount(0);
@@ -285,12 +295,11 @@ try {
   await expect(checkbox).toBeChecked();
   const generate = page.getByRole('button', { name: '生成脚本', exact: true });
   const missingChecks = page.getByText('至少勾选一条卖点才能写脚本', { exact: true });
-  await expect(page.getByRole('region', { name: '卖点与脚本' })).toBeFocused();
+  await expect(page.getByText('加厚坐垫', { exact: true })).toBeVisible();
   await expect(checkbox).toBeInViewport({ ratio: 1 });
   await expect(generate).toBeInViewport({ ratio: 1 });
   await expect(generate).toBeDisabled();
   await expect(page.getByRole('button', { name: '去准备素材' })).toBeInViewport({ ratio: 1 });
-  await expect(detailSection.getByAltText('详情页 1', { exact: true })).toBeHidden();
   await expect(missingChecks).toHaveCount(0);
   await page.getByLabel('淘宝信息流 写几条', { exact: true }).fill('3');
   // 点标题展开详解；限定和原文还在「看依据和限定」里收一层。
@@ -333,6 +342,7 @@ try {
   assert.equal((await points()).revision, 1, '换批次看到同一个卖点库版本');
   assert.equal(secondBatch.projectId, projectId);
 
+  await page.getByRole('button', { name: '准备素材', exact: true }).click();
   await upload.setInputFiles(images[1]);
   await expect(detailSection.getByText('本次导入 1 张，当前共 2 张', { exact: true })).toBeVisible();
   const reextract = detailSection.getByRole('button', { name: '重新提取卖点', exact: true });
@@ -348,17 +358,19 @@ try {
   assert.deepEqual(view.library.report.pages.map(item => item.filename), filenames);
   assert.equal(view.points[0].title, '加厚坐垫与小 Q 簧内芯');
   await expect(page.getByRole('checkbox', { name: '勾选卖点 加厚坐垫与小 Q 簧内芯' })).toBeInViewport({ ratio: 1 });
-  await expect(generate).toBeInViewport({ ratio: 1 });
+  await page.getByRole('button', { name: '脚本与口播', exact: true }).click();
+  await page.getByRole('radio', { name: 'AI 写脚本', exact: true }).check();
   await expect(page.getByTestId('script-tab-prepare')).toBeInViewport({ ratio: 1 });
+  await generate.scrollIntoViewIfNeeded();
+  await expect(generate).toBeInViewport({ ratio: 1 });
   await page.screenshot({ path: path.join(evidence, 'two-page-result-and-writer.png') });
-  await page.getByRole('heading', { name: '写脚本', exact: true }).hover();
+  await page.getByRole('button', { name: '准备素材', exact: true }).click();
   await page.mouse.wheel(0, -900);
   await expect(reextract).toBeInViewport({ ratio: 1 });
   assert.deepEqual(calls.filter(call => call.kind === 'extract').slice(1).map(call => call.pageIndex).sort(), [0, 1]);
   await expect(detailSection.getByText(/详情页已更新/)).toHaveCount(0);
   await page.getByLabel('卖点库版本', { exact: true }).selectOption(view.libraries.at(-1).id);
   await expect(page.getByText(/正在查看第 1 版（历史版本）/)).toBeVisible();
-  await expect(generate).toBeDisabled();
   await expect(page.getByText('加厚坐垫', { exact: true })).toBeVisible();
   await page.screenshot({ path: path.join(evidence, '03-version.png'), fullPage: true });
 
@@ -417,7 +429,7 @@ try {
   assert.equal(calls.filter(call => call.kind === 'extract' && call.pageIndex === 1).length, pageOneCalls + 1, '继续只补没完成的页');
   view = await points();
   assert.equal(view.libraries.length, 3);
-  await expect(page.getByText('加厚坐垫与小 Q 簧内芯')).toBeVisible();
+  await expect(page.getByRole('checkbox', { name: '勾选卖点 加厚坐垫与小 Q 簧内芯' })).toBeVisible();
   await page.screenshot({ path: path.join(evidence, '04-continue.png'), fullPage: true });
 
   // 「重新提取卖点」是显式 fresh：即使刚有兼容断点，也从第一批重看全部切片。
@@ -452,16 +464,16 @@ try {
   await failedRunCheckbox.click();
   await expect.poll(async () => (await points()).points[0].checked).toBe(true);
   await expect(continueButton).toBeVisible();
-  await expect(generate).toBeInViewport({ ratio: 1 });
   terminalExtractPage = null;
-  await page.getByRole('button', { name: '去准备素材' }).click();
   await expect(page.getByTestId('material-browser')).toBeVisible();
   await page.getByRole('button', { name: '脚本与口播', exact: true }).click();
   await page.getByTestId('script-tab-review').click();
   await page.getByRole('button', { name: '返回准备脚本' }).click();
+  await page.getByRole('button', { name: '准备素材', exact: true }).click();
   await expect(failure).toBeVisible();
 
   // 回到「导入脚本表」：现有流程和以前一样（上传入口还在，不触发模型）。
+  await page.getByRole('button', { name: '脚本与口播', exact: true }).click();
   await page.getByRole('radio', { name: '导入脚本表', exact: true }).check();
   await expect(page.getByLabel('选择脚本表', { exact: true })).toBeVisible();
   await expect(page.getByLabel('选择详情页图片', { exact: true })).toHaveCount(0);
@@ -484,8 +496,8 @@ try {
   assert.equal(firstRevision.points[0].checked, false, '旧版本的勾选也保留');
   assert.equal(calls.length, callCount, '重开后读取不会调用模型');
 
-  // 上次 451 留下了第一页的断点。两个按钮同时可用时，重新提取仍须重看第一页。
-  await page.getByRole('radio', { name: 'AI 写脚本', exact: true }).check();
+  // 上次 451 留下了第一页的断点。第一步仍有继续/重新提取入口，重新提取须重看第一页。
+  await page.getByRole('button', { name: '准备素材', exact: true }).click();
   await expect(continueButton).toBeVisible();
   await reextract.click();
   await expect.poll(async () => (await points()).revision, { timeout: 40_000 }).toBe(5);

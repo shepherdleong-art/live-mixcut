@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { ViralSellingPointsView, ViralSellingPointView, ViralExtractRunView } from '@/lib/live-mixcut/viral/selling-points';
 import type { FormulaMaterialDetailsSaveResult } from '@/lib/live-mixcut/formula/material-details-contract';
 import type { ViralComparisonsView, ViralVoiceTakeView } from '@/lib/live-mixcut/viral/comparisons';
@@ -124,8 +124,14 @@ function EvidenceTiles({ projectId, libraryId, pointId, onClose }: {
  * 口播台词按计划台词合并，原片和人工镜头类型可直接在这里核对。
  * 卖点库属于任务，换批次看到同一份；写脚本时冻结勾选由 07 做。
  */
-export default function SellingPointPanel({ projectId, batchId, materialRevision, readOnly, aiModelId, onModelLock, onMaterialChanged, onOpenMaterials, navigation }: {
-  navigation: ScriptWriteNavigation;
+export default function SellingPointPanel({ projectId, batchId, materialRevision, readOnly, aiModelId, onModelLock, onMaterialChanged, onOpenMaterials, navigation, variant = 'scripts', preparationTop, active = true }: {
+  /** scripts：第二步写稿（不含详情页管理/提取控制）；preparation：第一步准备素材里的卖点库与详情页单独提取。 */
+  variant?: 'scripts' | 'preparation';
+  /** 当前页签是否处于激活状态；停用时保留已加载状态但不输出 DOM，避免隐藏页重复可访问内容。 */
+  active?: boolean;
+  /** 第一步：由「准备素材」传入的统一开始/进度区，渲染在详情页卡片之前。 */
+  preparationTop?: ReactNode;
+  navigation?: ScriptWriteNavigation;
   projectId: string; batchId: string; materialRevision: number; readOnly: boolean;
   /** 页面最上面选的「AI 模型」；空字符串表示还没选。 */
   aiModelId: string;
@@ -162,10 +168,16 @@ export default function SellingPointPanel({ projectId, batchId, materialRevision
   const url = `/api/live-mixcut/viral/selling-points?projectId=${encodeURIComponent(projectId)}`;
   const viewUrl = aiModelId ? `${url}&providerId=${encodeURIComponent(aiModelId)}` : url;
 
+  const selectedLibraryRef = useRef('');
+  const loadSeq = useRef(0);
   const load = useCallback(async (libraryId?: string, signal?: AbortSignal) => {
-    const query = libraryId ? `${viewUrl}&libraryId=${encodeURIComponent(libraryId)}` : viewUrl;
+    // 未显式指定版本时沿用当前查看的版本；避免换页/外部刷新把历史版本跳回最新版。
+    const effectiveLibraryId = libraryId ?? selectedLibraryRef.current;
+    const seq = ++loadSeq.current;
+    const query = effectiveLibraryId ? `${viewUrl}&libraryId=${encodeURIComponent(effectiveLibraryId)}` : viewUrl;
     const next = await read<View>(await fetch(query, { cache: 'no-store', signal }));
-    if (!signal?.aborted) setView(next);
+    // 只接受最新一次读取：防止较早发出的刷新回包覆盖刚切换的版本。
+    if (!signal?.aborted && seq === loadSeq.current) setView(next);
     return next;
   }, [viewUrl]);
 
@@ -182,6 +194,24 @@ export default function SellingPointPanel({ projectId, batchId, materialRevision
   }, [viewUrl, sourceFingerprint]);
 
   const comparisonLibraryId = view?.library?.id ?? '';
+  const preparationMode = variant === 'preparation';
+
+  // 同任务的另一个卖点库实例（第一步与第二步）或 05 准备进度改变了版本/勾选后，重新读取当前版本。
+  useEffect(() => {
+    const onExternalChange = () => { void load().catch(() => {}); };
+    window.addEventListener('live-mixcut:selling-points-changed', onExternalChange);
+    return () => window.removeEventListener('live-mixcut:selling-points-changed', onExternalChange);
+  }, [load]);
+
+  // 重新进入该页签/步骤时补读一次当前卖点库：另一页签刚提取、勾选或切换版本后这里不能沿用旧视图。
+  const wasActive = useRef(active);
+  useEffect(() => {
+    const previous = wasActive.current;
+    wasActive.current = active;
+    if (!active || previous) return;
+    const timer = window.setTimeout(() => { void load().catch(() => {}); }, 0);
+    return () => window.clearTimeout(timer);
+  }, [active, load]);
 
   // 卖点库或素材资料变化时重新读取当前对照状态。
   useEffect(() => {
@@ -290,6 +320,8 @@ export default function SellingPointPanel({ projectId, batchId, materialRevision
         body: JSON.stringify({ expectedRevision: view.revision, providerId: aiModelId, batchId,
           intent: mode === 'resume' ? { mode: 'resume', runId: view.resume.runId } : { mode: 'fresh' } }) }));
       setView(next);
+      selectedLibraryRef.current = '';
+      window.dispatchEvent(new CustomEvent('live-mixcut:selling-points-changed'));
       setSelectedLibraryId('');
       setComparisonMessage(next.comparison?.state === 'completed' ? next.comparison.message : '');
     } catch (err) { setExtractionError(err instanceof Error ? err.message : '提取失败'); await load().catch(() => {}); }
@@ -303,6 +335,7 @@ export default function SellingPointPanel({ projectId, batchId, materialRevision
       const next = await read<View>(await fetch(url, { method: 'PATCH', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'cancel', runId: view.run.id, expectedRevision: view.revision, providerId: aiModelId }) }));
       setView(next);
+      window.dispatchEvent(new CustomEvent('live-mixcut:selling-points-changed'));
       await load().catch(() => {});
     } catch (err) { setError(err instanceof Error ? err.message : '停止失败，请重试'); }
     finally { setStopping(false); }
@@ -316,17 +349,21 @@ export default function SellingPointPanel({ projectId, batchId, materialRevision
         body: JSON.stringify({ action: 'checks', libraryId: view.library.id, expectedRevision: view.revision,
           checks: [{ pointId: point.id, checked: !point.checked }], providerId: aiModelId }) }));
       setView(next);
+      window.dispatchEvent(new CustomEvent('live-mixcut:selling-points-changed'));
     } catch (err) { setError(err instanceof Error ? err.message : '勾选保存失败'); }
     finally { setBusy(false); }
   }
 
   async function switchVersion(libraryId: string) {
+    const previous = selectedLibraryRef.current;
+    selectedLibraryRef.current = libraryId;
     setBusy(true); setError('');
     try {
       await load(libraryId || undefined);
       setSelectedLibraryId(libraryId);
+      window.dispatchEvent(new CustomEvent('live-mixcut:selling-points-changed'));
     }
-    catch (err) { setError(err instanceof Error ? err.message : '读取版本失败'); }
+    catch (err) { selectedLibraryRef.current = previous; setError(err instanceof Error ? err.message : '读取版本失败'); }
     finally { setBusy(false); }
   }
 
@@ -381,13 +418,15 @@ export default function SellingPointPanel({ projectId, batchId, materialRevision
         <h2 className="text-base font-semibold text-ink">卖点清单</h2>
         {currentLibrary && <p className="mt-1 text-sm text-ink-secondary">勾选要写入脚本的卖点。</p>}
       </div>
-      {view?.libraries?.length ? <label className="text-sm text-ink">版本
-        <select aria-label="卖点库版本" className="ml-2 rounded-lg border border-hairline bg-surface px-3 py-2 text-sm text-ink"
-          value={selectedLibraryId || (view.library?.id ?? '')} disabled={busy || running}
-          onChange={event => void switchVersion(event.target.value)}>
-          {view.libraries.map(library => <option key={library.id} value={library.id}>第 {library.revision} 版 · {library.pointCount} 条{library.revision === latestRevision ? '（当前）' : ''}</option>)}
-        </select>
-      </label> : null}
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        {view?.libraries?.length ? <label className="text-sm text-ink">版本
+          <select aria-label="卖点库版本" className="ml-2 rounded-lg border border-hairline bg-surface px-3 py-2 text-sm text-ink"
+            value={selectedLibraryId || (view.library?.id ?? '')} disabled={busy || running}
+            onChange={event => void switchVersion(event.target.value)}>
+            {view.libraries.map(library => <option key={library.id} value={library.id}>第 {library.revision} 版 · {library.pointCount} 条{library.revision === latestRevision ? '（当前）' : ''}</option>)}
+          </select>
+        </label> : null}
+      </div>
     </div>
     {error && <p role="alert" className="text-sm text-fail">{error}</p>}
     {failure && !extracting && !running && <div role="alert" className="rounded-lg border border-warn/40 bg-warn/5 p-3 text-sm text-ink">
@@ -398,6 +437,25 @@ export default function SellingPointPanel({ projectId, batchId, materialRevision
     {view?.run && running && <ExtractionProgress key={view.run.id} run={view.run} />}
     {extracting && !running && <p className="text-sm text-ink-secondary">{extractionStatus}</p>}
     {view?.library && !viewingLatest && <p className="text-xs text-warn">正在查看第 {view.library.revision} 版（历史版本）。勾选只改这一版；写脚本用最新版。</p>}
+    {preparationMode && view?.summary && <div aria-label="产品概括与核心卖点" data-testid="selling-point-summary"
+      className="space-y-2 rounded-lg border border-hairline bg-surface-subtle p-3">
+      <p className="text-sm font-medium leading-6 text-ink" data-testid="selling-point-product-summary">{view.summary.productSummary}</p>
+      <ul aria-label="核心卖点主题" className="space-y-2">
+        {view.summary.themes.map(theme => <li key={theme.id} className="rounded-md border border-hairline bg-surface p-2">
+          <p className="flex flex-wrap items-center gap-2 text-sm">
+            <span className="font-medium text-ink">{theme.title}</span>
+            <span className="rounded-full border border-hairline px-2 py-0.5 text-[11px] text-ink-secondary">{theme.kind === 'core' ? '核心卖点' : '仅资料'}</span>
+            {theme.kind === 'core' && theme.visibleRequirements.length > 0
+              && <span className="text-[11px] text-ink-secondary">画面要求 {theme.visibleRequirements.length} 项</span>}
+          </p>
+          <p className="mt-1 whitespace-pre-wrap text-xs text-ink-secondary">{theme.detail}</p>
+          {theme.kind === 'core' && theme.visibleRequirements.length > 0 && <ul className="mt-1 list-disc space-y-0.5 pl-4 text-xs text-ink-secondary">
+            {theme.visibleRequirements.map(requirement => <li key={requirement.id}>{requirement.text}</li>)}
+          </ul>}
+        </li>)}
+      </ul>
+      <p className="text-xs text-ink-tertiary">第 {view.library?.revision ?? '—'} 版摘要 · {view.summary.themes.length} 个核心卖点 · 勾选只决定写稿依据；展开下方卖点可看事实与详情页原文。</p>
+    </div>}
     {points.length > 0 && <div className="flex flex-wrap gap-x-4 gap-y-1 rounded-lg bg-surface-subtle px-3 py-2 text-xs text-ink-secondary" aria-label="卖点汇总">
       <span><b className="font-semibold text-ink">{points.length}</b> 条卖点</span>
       <span><b className="font-semibold text-ink">{checkedCount}</b> 条勾选</span>
@@ -512,9 +570,14 @@ export default function SellingPointPanel({ projectId, batchId, materialRevision
     </div>}
   </section>;
 
-  return <>
-    <DetailPageSection projectId={projectId} readOnly={readOnly || extracting || running} onChanged={setSourceFingerprint} resultVersion={view?.revision}
-      action={running
+  // 隐藏步骤/页签不输出 DOM（组件仍挂载并保留状态）；避免同一任务两个卖点库视图的可访问内容重复。
+  if (!active) return null;
+
+  // 第一步「准备素材」：详情页管理（含单独提取/停止/继续，沿用原接口语义）＋卖点库摘要/勾选/版本；
+  // 第二步「准备脚本」：只保留共享卖点清单和写稿入口，不再挂载详情页／提取控制器（工单 06）。
+  const detailController = preparationMode ? <DetailPageSection projectId={projectId} readOnly={readOnly || extracting || running}
+    onChanged={setSourceFingerprint} resultVersion={view?.revision}
+    action={running
         ? <button type="button" className="btn-secondary" disabled={stopping} onClick={() => void stopExtraction()}>{stopping ? '正在停止…' : '停止提取'}</button>
         : <>
           {resumeAvailable && <button type="button" className="btn-primary" disabled={extractionDisabled}
@@ -536,18 +599,24 @@ export default function SellingPointPanel({ projectId, batchId, materialRevision
         {view?.resume.reason && (view.run?.state === 'failed' || view.run?.state === 'cancelled')
           && !running && !extracting && !resumeAvailable && <span>{view.resume.reason}</span>}
       </div> : null}
-    </DetailPageSection>
+    </DetailPageSection> : null;
+  const writingPanel = !preparationMode && navigation ? <WriteScriptPanel {...navigation} projectId={projectId} batchId={batchId} readOnly={readOnly} sellingPointSelection={writeSelection}
+    selectionReady={Boolean(currentLibrary && viewingLatest && checkedCount && !busy && !running && !extracting)}
+    materialRevision={materialRevision} aiModelId={aiModelId} onModelLock={onModelLock}
+    onOpenMaterials={onOpenMaterials} onMaterialUsageChanged={onMaterialChanged} /> : null;
+  return <>
+    {preparationMode && preparationTop}
+    {detailController}
     <div ref={resultSection} tabIndex={-1} role="region" aria-label="卖点与脚本" className="scroll-mt-3 space-y-2 focus:outline-none">
-      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.4fr)_minmax(20rem,1fr)]">
-        {sellingPointList}
-        <WriteScriptPanel {...navigation} projectId={projectId} batchId={batchId} readOnly={readOnly} sellingPointSelection={writeSelection}
-          selectionReady={Boolean(currentLibrary && viewingLatest && checkedCount && !busy && !running && !extracting)}
-          materialRevision={materialRevision} aiModelId={aiModelId} onModelLock={onModelLock}
-          onOpenMaterials={onOpenMaterials} onMaterialUsageChanged={onMaterialChanged} />
-      </div>
+      {preparationMode
+        ? (view?.library || points.length > 0 || view?.summary || view?.run ? sellingPointList : null)
+        : <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.4fr)_minmax(20rem,1fr)]">
+          {sellingPointList}
+          {writingPanel}
+        </div>}
     </div>
 
-    <ViralVoiceLinesPanel projectId={projectId} groups={voiceGroups} readOnly={readOnly}
-      loadError={comparisonLoadError} onCorrect={correctVoiceTake} />
+    {!preparationMode && <ViralVoiceLinesPanel projectId={projectId} groups={voiceGroups} readOnly={readOnly}
+      loadError={comparisonLoadError} onCorrect={correctVoiceTake} />}
   </>;
 }

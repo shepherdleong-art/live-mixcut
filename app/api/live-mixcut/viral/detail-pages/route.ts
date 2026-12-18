@@ -7,6 +7,7 @@ import {
   importDetailPageImage,
   listDetailPageImages,
   removeDetailPageImage,
+  reorderDetailPageImages,
 } from '@/lib/live-mixcut/viral/detail-page';
 import { BatchDomainError } from '@/lib/live-mixcut/errors';
 import { BATCH_NO_STORE_HEADERS, batchRouteErrorResponse } from '../../batches/response';
@@ -63,6 +64,22 @@ export async function POST(request: NextRequest) {
     }
     return NextResponse.json({ receipts, errors, ...viewOf(db, projectId) }, { headers: BATCH_NO_STORE_HEADERS });
   } catch (error) { return batchRouteErrorResponse(error, 'viral_detail_pages_upload_failed', '详情页导入失败'); }
+}
+
+/** 调整详情页读取顺序（工单 06）。只改排序，不读图、不触发提取。 */
+export async function PATCH(request: NextRequest) {
+  try {
+    const projectId = viralProjectId(request);
+    await assertBatchApiReady();
+    const body = await request.json().catch(() => null) as { action?: unknown; imageIds?: unknown } | null;
+    if (!body || body.action !== 'reorder' || !Array.isArray(body.imageIds)
+      || body.imageIds.some(imageId => typeof imageId !== 'string')) {
+      throw new BatchDomainError('invalid_input', '详情页排序参数格式无效');
+    }
+    const db = getDb();
+    reorderDetailPageImages(db, projectId, body.imageIds as string[]);
+    return NextResponse.json(viewOf(db, projectId), { headers: BATCH_NO_STORE_HEADERS });
+  } catch (error) { return batchRouteErrorResponse(error, 'viral_detail_pages_reorder_failed', '详情页排序失败'); }
 }
 
 export async function DELETE(request: NextRequest) {

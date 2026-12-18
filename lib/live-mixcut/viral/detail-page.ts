@@ -172,6 +172,25 @@ export async function importDetailPageImage(db: Database.Database, projectId: st
   return { image: viewOf(row), reused: false };
 }
 
+/**
+ * 调整详情页的读取顺序（工单 06）。只接受当前全部图片 id 的一个排列，避免丢图或并进别的任务的图。
+ * 不改内容指纹/版本；顺序变化会改变 sourceFingerprint，因此后续提取需要按新顺序重做。
+ */
+export function reorderDetailPageImages(db: Database.Database, projectId: string, imageIds: readonly string[]): ViralDetailImageView[] {
+  assertProject(db, projectId);
+  const current = listDetailPageImages(db, projectId);
+  const unique = new Set(imageIds);
+  if (imageIds.length !== current.length || unique.size !== current.length || current.some(image => !unique.has(image.id))) {
+    throw new BatchDomainError('conflict', '详情页列表已被改动，请刷新后重试');
+  }
+  if (current.every((image, index) => image.id === imageIds[index])) return current;
+  db.transaction(() => {
+    const update = db.prepare('UPDATE live_mixcut_viral_detail_images SET sortOrder=? WHERE id=? AND projectId=?');
+    imageIds.forEach((id, index) => update.run(index, id, projectId));
+  }).immediate();
+  return listDetailPageImages(db, projectId);
+}
+
 /** 删除一张详情页；文件只在没有别的记录共用时删除（正常不会共用，防御性处理）。 */
 export function removeDetailPageImage(db: Database.Database, projectId: string, imageId: string): boolean {
   assertProject(db, projectId);
