@@ -1,0 +1,326 @@
+{
+  "checks": [
+    {
+      "name": "R10 setup: film A ready while film B fails only its own TTS line and stays retryable",
+      "planA": "cd611c4d-1f35-4bf4-b024-fdeae46d02ff",
+      "planB": "914a3d80-fef5-49ea-aded-f2e9b805e556"
+    },
+    {
+      "name": "R07 preview: locate line/candidate, A/B audition shows temporary preview only (no write), cancel restores without writing",
+      "planId": "cd611c4d-1f35-4bf4-b024-fdeae46d02ff",
+      "lineIndex": 0,
+      "targetClipId": "clip:0",
+      "fromAssetId": "e730f97f-c3f0-437c-9480-13352b8bea05",
+      "toAssetId": "dfc6d829-e327-4dd2-98b8-95c9f763f2a2",
+      "toCode": "G3",
+      "takeInUs": 1000000,
+      "takeOutUs": 3000000,
+      "candidates": 4
+    },
+    {
+      "name": "R07 adopt: only the target clip changes to the equal-length candidate; narration/music/subtitles/other clips/packaging unchanged",
+      "editRevisionBefore": 0,
+      "editRevisionAfter": 1
+    },
+    {
+      "name": "R07 undo/redo: Ctrl+Z restores the previous target clip and Ctrl+Shift+Z reapplies it without touching other tracks"
+    },
+    {
+      "name": "R07 refresh: adopted target clip and all preserved tracks read back after full page reload"
+    },
+    {
+      "name": "R07 stale suggestion rejected: a newer revision stops/rejects the old audition without overwriting it; refresh reads the newer edit",
+      "externalEditRevision": 4,
+      "finalEditRevision": 4,
+      "notice": null
+    },
+    {
+      "name": "R10 background progress: while film B real TTS retry is running and workspace polls twice, subtitle draft keeps focus/scroll/selection, continues typing and saves once without conflict or overwrite",
+      "workspacePolls": 13,
+      "scrollBefore": 80,
+      "draftText": "后台进度更新期间继续手改也不丢焦点与选区。",
+      "finalText": "后台进度更新期间继续手改也不丢焦点与选区。（继续写完）",
+      "editRevisionBeforeSave": 4,
+      "editRevisionSaved": 5,
+      "backgroundItem": {
+        "planId": "914a3d80-fef5-49ea-aded-f2e9b805e556",
+        "scriptNumber": "2",
+        "copyIndex": 1,
+        "retryTaskId": null,
+        "phase": "生成配音",
+        "status": "running",
+        "detail": "后台会继续处理，刷新或关闭页面不会重新选片。",
+        "attemptCount": 2,
+        "attemptDescription": "已定声音，等待合成 2 行配音"
+      },
+      "pendingTts": 1
+    },
+    {
+      "name": "R10 release: held film B TTS retry completes after release; both films are ready in the same batch",
+      "planB": "914a3d80-fef5-49ea-aded-f2e9b805e556"
+    },
+    {
+      "name": "R12 missing product name (isolated legacy row): export step disables formal export and shows explicit fix-product-name alert"
+    },
+    {
+      "name": "R12 original source offline: formal export is rejected by preflight (visible \"找不到原始素材文件\"), no artifact/folder is produced",
+      "assetId": "e730f97f-c3f0-437c-9480-13352b8bea05",
+      "offlineMessage": "找不到原始素材文件",
+      "exportStatus": "not_exported",
+      "exportsRootEntries": []
+    },
+    {
+      "name": "R12 multi-select >1 formal export: both films rendered from originals and published in one UI action with paired covers, manifest, naming, folder UI, downloads and ffprobe-playable output",
+      "exportDir": "storage/live-mixcut/exports/20261219-K店-T12REM-实拍混剪-技术验收/成片",
+      "folderRelative": "storage/live-mixcut/exports/20261219-K店-T12REM-实拍混剪-技术验收/成片",
+      "planA": {
+        "name": "T12REM-脚本1-第01份-无包装.mp4",
+        "checksum": "sha256:dbbf108c1533bfa8ab5c144dae6b6010b043d5a35d102e840c2896bf19d36fc5",
+        "cover": "T12REM-脚本1-第01份-无包装-封面.jpg",
+        "probe": {
+          "frames": 139,
+          "width": 1080,
+          "height": 1440,
+          "fps": "25/1",
+          "sampleRate": "48000"
+        }
+      },
+      "planB": {
+        "name": "T12REM-脚本2-第01份-无包装.mp4",
+        "checksum": "sha256:730304228da13db0bfa6a183356ca6a2989985cd9f54d4d58091b6d50b28a1e8",
+        "cover": "T12REM-脚本2-第01份-无包装-封面.jpg",
+        "probe": {
+          "frames": 139,
+          "width": 1080,
+          "height": 1440,
+          "fps": "25/1",
+          "sampleRate": "48000"
+        }
+      },
+      "manifestLines": 6
+    },
+    {
+      "name": "R12 repair one of multi-exported films: old pair archived under 旧版 and preserved byte-exact, new formal version replaces it in manifest, other film artifact untouched",
+      "previousName": "T12REM-脚本1-第01份-无包装.mp4",
+      "newName": "T12REM-脚本1-第01份-无包装-v2.mp4",
+      "newChecksum": "sha256:b6beda591cd8535d54b319056276706ad0a9946767a6d4bfeaa76a3cd0ebeef0",
+      "probe": {
+        "frames": 139,
+        "width": 1080,
+        "height": 1440,
+        "fps": "25/1",
+        "sampleRate": "48000"
+      },
+      "archived": [
+        "T12REM-脚本1-第01份-无包装-封面.jpg",
+        "T12REM-脚本1-第01份-无包装.mp4"
+      ],
+      "otherFilmName": "T12REM-脚本2-第01份-无包装.mp4",
+      "otherFilmChecksum": "sha256:730304228da13db0bfa6a183356ca6a2989985cd9f54d4d58091b6d50b28a1e8"
+    }
+  ],
+  "timings": {
+    "multiFormalExportMs": 7830
+  },
+  "calls": [
+    {
+      "kind": "columns",
+      "model": "fixture-model"
+    },
+    {
+      "kind": "asr"
+    },
+    {
+      "kind": "vision",
+      "model": "fixture-model"
+    },
+    {
+      "kind": "vision",
+      "model": "fixture-model"
+    },
+    {
+      "kind": "vision",
+      "model": "fixture-model"
+    },
+    {
+      "kind": "vision",
+      "model": "fixture-model"
+    },
+    {
+      "kind": "line_matching",
+      "model": "fixture-model"
+    },
+    {
+      "kind": "line_matching",
+      "model": "fixture-model"
+    },
+    {
+      "kind": "judgment",
+      "model": "fixture-model"
+    },
+    {
+      "kind": "judgment",
+      "model": "fixture-model"
+    },
+    {
+      "kind": "tts"
+    },
+    {
+      "kind": "tts"
+    },
+    {
+      "kind": "alignment"
+    },
+    {
+      "kind": "tts_failed"
+    },
+    {
+      "kind": "alignment"
+    },
+    {
+      "kind": "tts"
+    },
+    {
+      "kind": "alignment"
+    },
+    {
+      "kind": "tts"
+    },
+    {
+      "kind": "alignment"
+    }
+  ],
+  "evidence": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\summary-c-t12\\docs\\verification\\selling-point-summary-c\\after-t12\\t12-remaining",
+  "failedBeforeRetry": {
+    "ready": "cd611c4d-1f35-4bf4-b024-fdeae46d02ff",
+    "failed": "914a3d80-fef5-49ea-aded-f2e9b805e556",
+    "failedItem": {
+      "planId": "914a3d80-fef5-49ea-aded-f2e9b805e556",
+      "scriptNumber": "2",
+      "copyIndex": 1,
+      "retryTaskId": "8e256963-dba1-48ca-8429-aa66d315911a",
+      "phase": "生成配音",
+      "status": "needs_attention",
+      "detail": "配音处理失败，请检查服务后重试",
+      "retryMatching": false,
+      "attemptCount": 1,
+      "attemptDescription": "已定声音，等待合成 2 行配音"
+    }
+  },
+  "r07": {
+    "planId": "cd611c4d-1f35-4bf4-b024-fdeae46d02ff",
+    "lineIndex": 0,
+    "targetClipId": "clip:0",
+    "fromAssetId": "e730f97f-c3f0-437c-9480-13352b8bea05",
+    "toAssetId": "dfc6d829-e327-4dd2-98b8-95c9f763f2a2",
+    "toCode": "G3",
+    "takeInUs": 1000000,
+    "takeOutUs": 3000000,
+    "candidates": 4,
+    "undoEditRevision": 2,
+    "redoEditRevision": 3
+  },
+  "r10": {
+    "workspacePolls": 13,
+    "scrollBefore": 80,
+    "draftText": "后台进度更新期间继续手改也不丢焦点与选区。",
+    "finalText": "后台进度更新期间继续手改也不丢焦点与选区。（继续写完）",
+    "editRevisionBeforeSave": 4,
+    "editRevisionSaved": 5,
+    "backgroundItem": {
+      "planId": "914a3d80-fef5-49ea-aded-f2e9b805e556",
+      "scriptNumber": "2",
+      "copyIndex": 1,
+      "retryTaskId": null,
+      "phase": "生成配音",
+      "status": "running",
+      "detail": "后台会继续处理，刷新或关闭页面不会重新选片。",
+      "attemptCount": 2,
+      "attemptDescription": "已定声音，等待合成 2 行配音"
+    },
+    "pendingTts": 1
+  },
+  "released": {
+    "bothReady": [
+      "cd611c4d-1f35-4bf4-b024-fdeae46d02ff",
+      "914a3d80-fef5-49ea-aded-f2e9b805e556"
+    ],
+    "pendingTts": 0
+  },
+  "approved": {
+    "seqA": 1,
+    "seqB": 2,
+    "dialogsBeforeExport": 0
+  },
+  "missingProductName": {
+    "productNameInDb": "",
+    "buttonDisabled": true,
+    "alert": "还差一步：本项目还没有产品名。"
+  },
+  "offline": {
+    "assetId": "e730f97f-c3f0-437c-9480-13352b8bea05",
+    "offlineMessage": "找不到原始素材文件",
+    "exportStatus": "not_exported",
+    "exportsRootEntries": []
+  },
+  "multiExport": {
+    "exportDir": "storage/live-mixcut/exports/20261219-K店-T12REM-实拍混剪-技术验收/成片",
+    "folderRelative": "storage/live-mixcut/exports/20261219-K店-T12REM-实拍混剪-技术验收/成片",
+    "planA": {
+      "name": "T12REM-脚本1-第01份-无包装.mp4",
+      "checksum": "sha256:dbbf108c1533bfa8ab5c144dae6b6010b043d5a35d102e840c2896bf19d36fc5",
+      "cover": "T12REM-脚本1-第01份-无包装-封面.jpg",
+      "probe": {
+        "frames": 139,
+        "width": 1080,
+        "height": 1440,
+        "fps": "25/1",
+        "sampleRate": "48000"
+      }
+    },
+    "planB": {
+      "name": "T12REM-脚本2-第01份-无包装.mp4",
+      "checksum": "sha256:730304228da13db0bfa6a183356ca6a2989985cd9f54d4d58091b6d50b28a1e8",
+      "cover": "T12REM-脚本2-第01份-无包装-封面.jpg",
+      "probe": {
+        "frames": 139,
+        "width": 1080,
+        "height": 1440,
+        "fps": "25/1",
+        "sampleRate": "48000"
+      }
+    },
+    "manifestLines": 6
+  },
+  "repairExport": {
+    "previousName": "T12REM-脚本1-第01份-无包装.mp4",
+    "newName": "T12REM-脚本1-第01份-无包装-v2.mp4",
+    "newChecksum": "sha256:b6beda591cd8535d54b319056276706ad0a9946767a6d4bfeaa76a3cd0ebeef0",
+    "probe": {
+      "frames": 139,
+      "width": 1080,
+      "height": 1440,
+      "fps": "25/1",
+      "sampleRate": "48000"
+    },
+    "archived": [
+      "T12REM-脚本1-第01份-无包装-封面.jpg",
+      "T12REM-脚本1-第01份-无包装.mp4"
+    ],
+    "otherFilmName": "T12REM-脚本2-第01份-无包装.mp4",
+    "otherFilmChecksum": "sha256:730304228da13db0bfa6a183356ca6a2989985cd9f54d4d58091b6d50b28a1e8"
+  },
+  "callCounts": {
+    "columns": 1,
+    "asr": 1,
+    "vision": 4,
+    "line_matching": 2,
+    "judgment": 2,
+    "tts": 4,
+    "alignment": 4,
+    "tts_failed": 1
+  },
+  "dialogs": [],
+  "pageErrors": [],
+  "fixtureErrors": []
+}

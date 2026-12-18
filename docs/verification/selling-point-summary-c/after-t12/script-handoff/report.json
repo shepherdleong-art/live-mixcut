@@ -1,0 +1,27 @@
+{
+  "projectId": "24350a4d-2ebb-42d1-8778-14ab540e4287",
+  "batchId": "94d92e10-71a4-4f6a-b7fe-2b5fe7235889",
+  "providerId": "6047fa8b-d97d-4905-a490-0ba0a8cf3041",
+  "emptyBatchId": "dfc7cc30-5a2e-49e9-9b86-a1a76e448ea3",
+  "m1AssetId": "f321a0f3-b179-4a7a-9c09-74e420f5a80a",
+  "calls": [
+    "point_filter",
+    "template_analysis",
+    "draft",
+    "ranking"
+  ],
+  "draftCodes": [
+    "P1",
+    "P3",
+    "P4",
+    "P5"
+  ],
+  "formula": "M1 P1 P3 P4 P5",
+  "emptyMaterialCount": 0,
+  "reviewStates": {
+    "automaticHandoff": "confirmed",
+    "confirmed": "confirmed"
+  },
+  "pageErrors": [],
+  "fixtureErrors": []
+}

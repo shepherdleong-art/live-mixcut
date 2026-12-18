@@ -1,0 +1,13 @@
+﻿launch1 pid=61528 origin=http://127.0.0.1:10399
+http GET / status=200 bytes=11844
+window title=[实拍混剪] responding=True
+db exists=True size=4096
+created project=4169c62a-783b-4023-9294-c486900faa3a batch=563484c1-8e88-4186-aff8-f1927cec04cf
+shutdown1 stopped=True pending=0
+electron1 exited=True
+launch2 pid=64508 origin=http://127.0.0.1:10418
+http GET / status=200
+restart project readback id=4169c62a-783b-4023-9294-c486900faa3a batch=563484c1-8e88-4186-aff8-f1927cec04cf
+shutdown2 stopped=True
+electron2 exited=True
+state file cleared=True

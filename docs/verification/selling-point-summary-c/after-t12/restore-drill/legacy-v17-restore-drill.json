@@ -1,0 +1,121 @@
+{
+  "source": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\summary-c-t12\\.temp-t12\\t12-legacy-restore-VdPac3\\source\\data\\workbench.db",
+  "work": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\summary-c-t12\\.temp-t12\\t12-legacy-restore-VdPac3\\drill-work",
+  "startedAt": "2026-12-18T17:42:54.071Z",
+  "before": {
+    "bytes": 1327104,
+    "totals": {
+      "all": 89,
+      "business": 85,
+      "appConfig": 3,
+      "usage": 0,
+      "migrationMetadata": 1,
+      "other": 0
+    },
+    "versions": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17
+    ],
+    "tasks": 1,
+    "productions": 1,
+    "scripts": 1,
+    "outputPlans": 0,
+    "artifacts": 0,
+    "assets": 0,
+    "assetSources": 0,
+    "luts": 0
+  },
+  "upgrade": {
+    "state": "ready",
+    "appliedVersions": [
+      1
+    ],
+    "compaction": {
+      "tableCountBefore": 89,
+      "tableCountAfter": 84,
+      "tasksBefore": 1,
+      "tablesDropped": 88,
+      "preservedRows": 1,
+      "lutsImported": 0,
+      "lutsReused": 0
+    },
+    "fileBackupPath": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\summary-c-t12\\.temp-t12\\t12-legacy-restore-VdPac3\\drill-work\\data\\workbench.db.pre-v2-lean.2026-12-18T17-42-54-096Z.bak",
+    "seconds": 0.1,
+    "versionsAfter": [
+      1
+    ],
+    "afterBytes": 1327104,
+    "after": {
+      "totals": {
+        "all": 84,
+        "business": 79,
+        "appConfig": 4,
+        "usage": 0,
+        "migrationMetadata": 1,
+        "other": 0
+      },
+      "tasks": 0,
+      "assets": 0,
+      "stageResults": 0,
+      "lutCatalog": 0,
+      "asrProviders": 1,
+      "templateLibraries": 0,
+      "templateEntries": 0
+    },
+    "integrity": [
+      {
+        "integrity_check": "ok"
+      }
+    ],
+    "foreignKeyViolations": 0
+  },
+  "restore": {
+    "backupBytes": 1327104,
+    "backupFile": "workbench.db.pre-v2-lean.2026-12-18T17-42-54-096Z.bak",
+    "integrity": [
+      {
+        "integrity_check": "ok"
+      }
+    ],
+    "foreignKeyViolations": 0,
+    "tables": 89,
+    "tasks": 1,
+    "productions": 1,
+    "scripts": 1,
+    "outputPlans": 0,
+    "artifacts": 0,
+    "luts": 0,
+    "sampleProject": {
+      "id": "legacy-project",
+      "name": "旧任务·床头置物架",
+      "productName": "床头置物架"
+    },
+    "sampleBatch": {
+      "id": "legacy-batch",
+      "name": "旧批次",
+      "status": "ready"
+    },
+    "sampleScript": {
+      "id": "legacy-script",
+      "title": "旧脚本",
+      "bodyLength": 15
+    }
+  },
+  "finishedAt": "2026-12-18T17:42:54.204Z",
+  "drillStdout": "  \"migrationMetadata\": 1,\n  \"other\": 0\n },\n \"after\": {\n  \"all\": 84,\n  \"business\": 79,\n  \"appConfig\": 4,\n  \"usage\": 0,\n  \"migrationMetadata\": 1,\n  \"other\": 0\n },\n \"state\": \"ready\",\n \"seconds\": 0.1,\n \"versionsAfter\": [\n  1\n ],\n \"backup\": \"workbench.db.pre-v2-lean.2026-12-18T17-42-54-096Z.bak\",\n \"restoredTasks\": 1,\n \"restoredScripts\": 1\n}"
+}

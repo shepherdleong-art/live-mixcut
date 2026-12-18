@@ -225,14 +225,17 @@ export default function BatchReviewInspectorDock({
   }
   const sourceGainChanged = sourceGainDraft !== sourceGainDb;
 
-  // Narration Gain Draft
-  const [prevNarrPlanId, setPrevNarrPlanId] = useState<string | null>(null);
+  // Narration Gain Draft：同一条成片重新进入/刷新或导出后版本更新时也要回读已保存的配音增益，
+  // 只在计划号变化时同步会把旧草稿（或 0）带回来，下一次应用会覆盖手工值。
+  const narrationGainDb = arrangement?.narration?.gainDb ?? NARRATION_GAIN_DB_DEFAULT;
+  const narrationGainKey = JSON.stringify([planId ?? null, arrangement?.outputVersionId ?? null, narrationGainDb]);
+  const [prevNarrationGainKey, setPrevNarrationGainKey] = useState<string | null>(null);
   const [narrationGainDraft, setNarrationGainDraft] = useState(NARRATION_GAIN_DB_DEFAULT);
-  if ((planId ?? null) !== prevNarrPlanId) {
-    setPrevNarrPlanId(planId ?? null);
-    setNarrationGainDraft(arrangement?.narration?.gainDb ?? NARRATION_GAIN_DB_DEFAULT);
+  if (narrationGainKey !== prevNarrationGainKey) {
+    setPrevNarrationGainKey(narrationGainKey);
+    setNarrationGainDraft(narrationGainDb);
   }
-  const narrationGainChanged = narrationGainDraft !== (arrangement?.narration?.gainDb ?? NARRATION_GAIN_DB_DEFAULT);
+  const narrationGainChanged = narrationGainDraft !== narrationGainDb;
 
   // BGM draft
   const [musicSaving, setMusicSaving] = useState(false);
@@ -542,8 +545,8 @@ export default function BatchReviewInspectorDock({
           />
         )}
         {(inspectorTab === 'packaging' || inspectorTab === 'cover') && <FormulaPresentationLocks
-          key={`${film.planId}:${arrangement.outputVersionId}`} view={arrangement} onEdit={onMediaEdit} />}
-        {inspectorTab === 'packaging' && <BatchPackagingEditor key={`${film.planId}:${arrangement.outputVersionId}`} view={arrangement} onJumpToCover={() => onJumpToCover(film.planId)}
+          key={`locks:${film.planId}:${arrangement.outputVersionId}`} view={arrangement} onEdit={onMediaEdit} />}
+        {inspectorTab === 'packaging' && <BatchPackagingEditor key={`editor:${film.planId}:${arrangement.outputVersionId}`} view={arrangement} onJumpToCover={() => onJumpToCover(film.planId)}
           onSave={(config, reextract) => onMediaEdit(film.planId, { type: 'set_packaging', config, reextract, expectedEditRevision: arrangement.editRevision, expectedOutputVersionId: arrangement.outputVersionId })} />}
         {/* TAB 1: 字幕 */}
         {inspectorTab === 'subtitle' && (

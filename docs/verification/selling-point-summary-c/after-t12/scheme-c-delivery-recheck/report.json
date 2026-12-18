@@ -1,0 +1,126 @@
+{
+  "checks": [
+    {
+      "name": "scheme C write → settings handoff → real generation ready",
+      "planId": "43713a84-eb11-4de2-aed4-d87190a0083b"
+    },
+    {
+      "name": "real four-region editor edits subtitle + narration gain and persists"
+    },
+    {
+      "name": "UI formal export renders playable original-source video + paired cover + manifest",
+      "folder": "成片"
+    },
+    {
+      "name": "repair → re-approve → v2 formal export archives v1 and updates manifest"
+    }
+  ],
+  "timing": {
+    "prepareMaterialsMs": 6055,
+    "topicWriteMs": 223,
+    "generationMs": 3178,
+    "formalExportMs": 6102
+  },
+  "project": {
+    "projectId": "bb5ff4a5-22df-4282-971c-6c38fcf8463c",
+    "batchId": "0054f81a-7dcf-483b-8b58-5f575cdfb15b",
+    "providerId": "48f3eb61-55bc-4c72-a6be-a61ed2609cfa"
+  },
+  "generation": {
+    "planId": "43713a84-eb11-4de2-aed4-d87190a0083b",
+    "seq": 1,
+    "clips": 4,
+    "subtitleCues": 4,
+    "visualDurationUs": 8760000
+  },
+  "v1": {
+    "relativePath": "live-mixcut\\exports\\20261219-K店-SCHEME12-实拍混剪-技术验收\\成片\\XQ15A 云朵床-脚本1-第01份-无包装.mp4",
+    "coverPath": "live-mixcut\\exports\\20261219-K店-SCHEME12-实拍混剪-技术验收\\成片\\XQ15A 云朵床-脚本1-第01份-无包装-封面.jpg",
+    "checksum": "sha256:03b1672f904f9a8213dc602e999755d8ec6aafb3515bb75bb079f2383282a844",
+    "frames": 239,
+    "container": "成片"
+  },
+  "v2": {
+    "relativePath": "live-mixcut\\exports\\20261219-K店-SCHEME12-实拍混剪-技术验收\\成片\\XQ15A 云朵床-脚本1-第01份-无包装-v2.mp4",
+    "checksum": "sha256:87e13b90442f82dd2c3e2f4d8e419c16431d0eb91504a803829f41936deaf9df",
+    "archived": [
+      "XQ15A 云朵床-脚本1-第01份-无包装-封面.jpg",
+      "XQ15A 云朵床-脚本1-第01份-无包装.mp4"
+    ]
+  },
+  "calls": [
+    {
+      "kind": "vision",
+      "model": "fixture-model"
+    },
+    {
+      "kind": "vision",
+      "model": "fixture-model"
+    },
+    {
+      "kind": "vision",
+      "model": "fixture-model"
+    },
+    {
+      "kind": "vision",
+      "model": "fixture-model"
+    },
+    {
+      "kind": "template_analysis",
+      "model": "fixture-model"
+    },
+    {
+      "kind": "draft",
+      "model": "fixture-model"
+    },
+    {
+      "kind": "ranking",
+      "model": "fixture-model"
+    },
+    {
+      "kind": "line_matching",
+      "model": "fixture-model"
+    },
+    {
+      "kind": "judgment",
+      "model": "fixture-model"
+    },
+    {
+      "kind": "tts"
+    },
+    {
+      "kind": "alignment"
+    },
+    {
+      "kind": "tts"
+    },
+    {
+      "kind": "alignment"
+    },
+    {
+      "kind": "tts"
+    },
+    {
+      "kind": "alignment"
+    },
+    {
+      "kind": "tts"
+    },
+    {
+      "kind": "alignment"
+    }
+  ],
+  "callCounts": {
+    "vision": 4,
+    "template_analysis": 1,
+    "draft": 1,
+    "ranking": 1,
+    "line_matching": 1,
+    "judgment": 1,
+    "tts": 4,
+    "alignment": 4
+  },
+  "pageErrors": [],
+  "fixtureErrors": [],
+  "elapsedMs": 6278
+}
