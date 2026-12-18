@@ -50,6 +50,9 @@ import type {
   ViralSellingPointSummaryGroupSource, ViralSellingPointSummaryInputGroup, ViralSellingPointTheme,
   ViralVisibleRequirement,
 } from './selling-point-summary.ts';
+import {
+  buildSellingPointVisionContext, type SellingPointVisionContext,
+} from '../formula/material-selling-point-evidence.ts';
 
 export { VIRAL_SELLING_POINT_SUMMARY_VERSION } from './selling-point-summary.ts';
 export type {
@@ -1791,6 +1794,40 @@ Array<ViralVisibleRequirement & { themeId: string; themeTitle: string }> {
     id: requirement.id, text: requirement.text, factIds: [...requirement.factIds],
     themeId: theme.id, themeTitle: theme.title,
   })));
+}
+
+export type SellingPointVisionReadiness =
+  | { state: 'generic'; reason: string }
+  | { state: 'targeted'; context: SellingPointVisionContext }
+  | { state: 'waiting'; reason: string };
+
+/**
+ * 工单 03：素材首轮画面分析该走哪条路。
+ * - 已就绪并核验的卖点库且有可见画面要求 → 方案 C 定向首轮（10 张独立分图 + 逐项证据）；
+ * - 无详情页、旧卖点库无摘要、或只有资料类主题 → 保持原通用分析路径（旧观察可读）；
+ * - 详情页已有但卖点库尚未就绪（提取/核验/归纳中或失败/尚未开始）→ 等待，不抢跑、不占用视觉模型额度。
+ */
+export function readSellingPointVisionReadiness(db: Database.Database, projectId: string): SellingPointVisionReadiness {
+  const view = readSellingPointsView(db, projectId);
+  if (view.library) {
+    if (view.summary) {
+      const context = buildSellingPointVisionContext({
+        libraryId: view.library.id, libraryRevision: view.library.revision, summary: view.summary,
+      });
+      if (context.requirements.length > 0) return { state: 'targeted', context };
+      return { state: 'generic', reason: '当前卖点库只有资料类主题，没有可见画面要求' };
+    }
+    return { state: 'generic', reason: '当前卖点库是旧格式（没有归纳摘要），按原通用路径分析，不伪造定向结论' };
+  }
+  if (view.images.length > 0) {
+    return {
+      state: 'waiting',
+      reason: view.run?.state === 'running'
+        ? '卖点库仍在提取、核验与归纳中，本批素材暂不调用画面模型；请等待卖点就绪后继续分析'
+        : '卖点库尚未就绪（详情页已有但还没有已核验并归纳的卖点库），本批素材暂不调用画面模型；请先完成卖点库后重试',
+    };
+  }
+  return { state: 'generic', reason: '任务没有详情页，按原路径做通用分析' };
 }
 
 export interface SummarizeSellingPointLibraryOptions {
