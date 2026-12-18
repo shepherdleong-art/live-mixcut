@@ -10,6 +10,7 @@ import FormulaMaterialReadinessPanel from './FormulaMaterialReadinessPanel';
 import PreviewProxyDialog from './PreviewProxyDialog';
 import FormulaPreparationControl from './FormulaPreparationControl';
 import SellingPointPanel from '@/components/live-mixcut/viral/SellingPointPanel';
+import type { SellingPointLibraryLocateTarget } from '@/components/live-mixcut/viral/use-selling-point-library';
 import browserStyles from './formula-material-browser.module.css';
 import { useFormulaMaterialUsage } from './use-material-usage';
 
@@ -40,7 +41,8 @@ async function read<T>(response: Response): Promise<T> {
   return body;
 }
 
-export default function FormulaVideoImportPanel({ projectId, batchId, stepActive, inputRevision, readOnly, onChanged, onEnterScripts, aiModelId, onModelLock, aiControls, notice, openAssetRequest, inputEditing, onReviseInput, revising }: {
+export default function FormulaVideoImportPanel({ projectId, batchId, stepActive, inputRevision, readOnly, onChanged, onEnterScripts, aiModelId, onModelLock, aiControls, notice, openAssetRequest,
+  locateRequest, returnNonce, onReturnToLibrary, onLocateMaterial, inputEditing, onReviseInput, revising }: {
   projectId: string; batchId: string; stepActive: boolean; inputRevision: number; readOnly: boolean; onChanged: () => Promise<void>;
   onEnterScripts: () => void;
   /** 页面最上面选的「AI 模型」（工单 13），画面分析用它；空字符串表示还没选。 */
@@ -53,6 +55,11 @@ export default function FormulaVideoImportPanel({ projectId, batchId, stepActive
   notice?: ReactNode;
   /** 从生成设置的缺口跳过来时要打开的素材；只负责选中并展开现有编辑器。 */
   openAssetRequest?: { assetId: string; nonce: number } | null;
+  /** 工单 07：卖点库点击候选/证据后，在原素材库定位并选中（清筛选/翻页/滚动/可恢复提示）。 */
+  locateRequest?: { assetId: string; logicalCode: string; fileName: string; nonce: number; source: 'preparation' | 'scripts' | 'control' } | null;
+  returnNonce?: number;
+  onReturnToLibrary?: () => void;
+  onLocateMaterial?: (target: SellingPointLibraryLocateTarget, source: 'preparation') => void;
   /** 输入已锁定时，素材状态页直接提供「修改下一轮输入」。 */
   inputEditing?: { editable: boolean; canRevise: boolean; revisionId: string | null };
   onReviseInput?: () => Promise<void> | void;
@@ -88,6 +95,12 @@ export default function FormulaVideoImportPanel({ projectId, batchId, stepActive
     }, 0);
     return () => window.clearTimeout(timer);
   }, [openAssetRequest?.assetId, externalOpenNonce]);
+  const externalLocateNonce = locateRequest?.nonce ?? 0;
+  useEffect(() => {
+    if (!locateRequest?.assetId) return;
+    const timer = window.setTimeout(() => { setDetailAssetId(locateRequest.assetId); }, 0);
+    return () => window.clearTimeout(timer);
+  }, [locateRequest?.assetId, externalLocateNonce]);
   const [stopping, setStopping] = useState(false);
   const organizeRef = useRef<AbortController | null>(null);
   const sawRunning = useRef(false);
@@ -517,12 +530,19 @@ export default function FormulaVideoImportPanel({ projectId, batchId, stepActive
     dynamicGrid={dynamicGrid} actionEvidence={trialActionEvidence}
     refreshKey={`${view?.revision ?? 0}:${view?.items.length ?? 0}:${index?.bindings?.length ?? 0}:${notes?.revision ?? 0}`} />;
 
-  return <section className="flex h-full min-h-0 flex-col overflow-y-auto" aria-label="实拍视频导入与分析素材">
+  return <section className="flex h-full min-h-0 flex-col overflow-y-auto" aria-label="实拍视频导入与分析素材" data-formula-step-scroll="0">
     {stepActive && proxyDialog.open && <PreviewProxyDialog projectId={projectId} batchId={batchId} firstRun={proxyDialog.firstRun} readOnly={readOnly}
       onClose={() => setProxyDialog({ open: false, firstRun: false })} />}
+    {stepActive && locateRequest && <div role="status" data-testid="library-locate-banner"
+      className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-2 border-b border-accent/30 bg-accent/10 px-3 py-2 text-xs text-ink backdrop-blur">
+      <p>正在按卖点库候选核对素材 <strong>{locateRequest.logicalCode || locateRequest.assetId}</strong>：已定位到原素材库并选中；可查看原片路径、代理、有效片段与画面详情。</p>
+      <button type="button" className="btn-primary text-xs" data-testid="return-to-selling-points"
+        onClick={() => onReturnToLibrary?.()}>返回卖点库</button>
+    </div>}
     <SellingPointPanel active={stepActive} variant="preparation" preparationTop={preparationControl}
       projectId={projectId} batchId={batchId} materialRevision={inputRevision} readOnly={readOnly}
-      aiModelId={aiModelId} onModelLock={onModelLock} onMaterialChanged={onChanged} onOpenMaterials={() => {}} />
+      aiModelId={aiModelId} onModelLock={onModelLock} onMaterialChanged={onChanged} onOpenMaterials={() => {}}
+      onLocateMaterial={target => onLocateMaterial?.(target, 'preparation')} returnNonce={returnNonce} />
     <div className="flex min-h-[460px] flex-1 flex-col overflow-hidden">
     <FormulaMaterialReadinessPanel key={batchId} projectId={projectId} batchId={batchId}
       revisionKey={`${view?.revision ?? 0}:${notes?.revision ?? 0}:${notes?.run?.id ?? ''}:${notes?.run?.state ?? ''}:${notes?.run?.succeeded ?? 0}:${errors.length}`}
@@ -558,6 +578,7 @@ export default function FormulaVideoImportPanel({ projectId, batchId, stepActive
         detailNote={detail}
         onReloadDetails={reloadDetails}
         openDetailsRequest={openDetailsRequest}
+        locateRequest={locateRequest ? { assetId: locateRequest.assetId, nonce: locateRequest.nonce, logicalCode: locateRequest.logicalCode } : null}
       /> : statusPanel ?? <p className="p-4 text-sm text-ink-secondary">正在读取素材资料…</p>}
     </FormulaMaterialReadinessPanel>
     </div>

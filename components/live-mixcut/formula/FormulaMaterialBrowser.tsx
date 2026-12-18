@@ -417,6 +417,7 @@ export default function FormulaMaterialBrowser({
   detailNote,
   onReloadDetails,
   openDetailsRequest,
+  locateRequest,
 }: {
   projectId: string;
   batchId: string;
@@ -441,6 +442,8 @@ export default function FormulaMaterialBrowser({
    * 只负责选中并展开现有编辑器，不改任何素材状态。
    */
   openDetailsRequest?: { assetId: string; nonce: number } | null;
+  /** 工单 07：卖点库定位候选/素材证据；清掉会隐藏目标的搜索/文件夹筛选，翻到目标页并滚动聚焦卡片。 */
+  locateRequest?: { assetId: string; nonce: number; logicalCode?: string } | null;
 }) {
   const [folder, setFolder] = useState<FormulaMaterialFolderQuery>('all');
   const [search, setSearch] = useState('');
@@ -470,6 +473,10 @@ export default function FormulaMaterialBrowser({
   const [detailsOpen, setDetailsOpen] = useState(false);
   const showingStatus = Boolean(statusPanel);
   const [detailsNotice, setDetailsNotice] = useState('');
+  const [locateNotice, setLocateNotice] = useState('');
+  const handledLocateNonceRef = useRef(0);
+  const pendingLocateRef = useRef<{ assetId: string; nonce: number; logicalCode?: string; cleared: string[] } | null>(null);
+  const [locateTick, setLocateTick] = useState(0);
   const [relocatingSourceId, setRelocatingSourceId] = useState<string | null>(null);
   const [relocateError, setRelocateError] = useState('');
   const desktopBridgeAvailable = useSyncExternalStore(
@@ -588,6 +595,7 @@ export default function FormulaMaterialBrowser({
   }, [manager, view]);
 
   useEffect(() => {
+    if (pendingLocateRef.current) return;
     const timer = setTimeout(() => {
       setPage(1);
       pendingScrollRestoreRef.current = { page: 1, scrollTop: 0 };
@@ -595,6 +603,40 @@ export default function FormulaMaterialBrowser({
     }, 180);
     return () => clearTimeout(timer);
   }, [search]);
+
+  // 工单 07：从卖点库点击候选/素材证据 → 定位原素材库并选中；清除会隐藏目标的筛选并给出可恢复提示。
+  /* eslint-disable react-hooks/set-state-in-effect -- 定位素材时一次性同步筛选、选中与定位提示 */
+  useEffect(() => {
+    const request = locateRequest;
+    if (!request?.assetId || request.nonce === handledLocateNonceRef.current) return;
+    const target = view.items.find(item => item.assetId === request.assetId);
+    handledLocateNonceRef.current = request.nonce;
+    if (!target) {
+      setLocateNotice(`素材 ${request.logicalCode || request.assetId} 不在本批素材库（可能已移出或未登记），未定位；请返回卖点库核对或重新登记素材。`);
+      return;
+    }
+    const cleared: string[] = [];
+    if (folder !== 'all') cleared.push(`素材文件夹「${folderLabel(folder)}」`);
+    if (search.trim() || query) cleared.push(`搜索「${search.trim() || query}」`);
+    setSelectedIds(new Set());
+    setDetailsOpen(false);
+    setExpanded(false);
+    if (search) setSearch('');
+    if (query) setQuery('');
+    setFolder('all');
+    pendingLocateRef.current = { assetId: request.assetId, nonce: request.nonce, logicalCode: request.logicalCode, cleared };
+    const targetCode = request.logicalCode || target.codes[0]?.logicalCode || target.assetId;
+    lastSelectedRef.current = request.assetId;
+    setCurrentTime(target.usableInUs === null ? 0 : target.usableInUs / 1_000_000);
+    setRangeEndUs(target.usableInUs !== null && target.usableOutUs !== null && target.usableOutUs > target.usableInUs
+      ? target.usableOutUs : null);
+    setPlaying(false);
+    onSelectAsset(request.assetId);
+    setLocateNotice(`已定位并选中素材 ${targetCode}${cleared.length ? `；为显示目标已清除：${cleared.join('、')}` : ''}。`);
+    setLocateTick(value => value + 1);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- 以 locateRequest 字段为键，避免对象身份每次渲染变化重复定位
+  }, [locateRequest?.assetId, locateRequest?.nonce, locateRequest?.logicalCode, view.items, folder, search, query, onSelectAsset]);
+  /* eslint-enable react-hooks/set-state-in-effect */
 
   useEffect(() => {
     const controller = new AbortController();
@@ -780,6 +822,37 @@ export default function FormulaMaterialBrowser({
   const pageItems = visibleItems.slice(pageStart, pageStart + MATERIAL_PAGE_SIZE);
   const batch = snapshot.batch;
   const undo = snapshot.undo;
+  // 筛选清空后结果就绪：翻到目标所在页、滚动聚焦目标卡片，不静默丢目标。
+  useEffect(() => {
+    const pending = pendingLocateRef.current;
+    if (!pending || !resultReady || folder !== 'all' || query !== '') return;
+    const visibleIndex = visibleItems.findIndex(item => item.assetId === pending.assetId);
+    if (visibleIndex < 0) {
+      pendingLocateRef.current = null;
+      setLocateNotice(current => current || `素材 ${pending.logicalCode || pending.assetId} 不在当前素材视图（可能被隐藏或已移出），请检查素材库。`);
+      return;
+    }
+    const targetPage = Math.floor(visibleIndex / MATERIAL_PAGE_SIZE) + 1;
+    if (page !== targetPage) { setPage(targetPage); return; }
+    let second = 0;
+    const first = window.requestAnimationFrame(() => {
+      second = window.requestAnimationFrame(() => {
+        const current = pendingLocateRef.current;
+        if (!current || current.assetId !== pending.assetId || current.nonce !== pending.nonce) return;
+        const root = rootRef.current;
+        if (!root) return;
+        pendingLocateRef.current = null;
+        const card = root.querySelector<HTMLElement>(`[data-testid="material-card-${CSS.escape(current.assetId)}"]`);
+        if (card) {
+          card.scrollIntoView({ block: 'center', inline: 'nearest' });
+          card.focus({ preventScroll: true });
+        } else {
+          setLocateNotice(notice => notice || `素材 ${current.logicalCode || current.assetId} 已选中，但目标卡片当前不可见；请检查筛选或分页。`);
+        }
+      });
+    });
+    return () => { window.cancelAnimationFrame(first); if (second) window.cancelAnimationFrame(second); };
+  }, [resultReady, folder, query, visibleItems, page, locateTick]);
   const positionLabel = selectedVisibleIndex >= 0
     ? `${selectedVisibleIndex + 1} / ${visibleItems.length}`
     : movedOut && visibleItems.length
@@ -1338,6 +1411,10 @@ export default function FormulaMaterialBrowser({
           </div>}
         </div>}
         {loadError && <p role="alert" className={styles.loadError}>{loadError}</p>}
+        {locateNotice && <p role="status" data-testid="material-locate-notice" className="mx-3 rounded-lg border border-accent/30 bg-accent/5 px-3 py-2 text-xs text-ink">
+          {locateNotice}
+          <button type="button" className={styles.batchLink} onClick={() => setLocateNotice('')}>知道了</button>
+        </p>}
         <div ref={cardsScrollRef} className={styles.cardsScroll} data-testid="material-card-scroll">
           {visibleItems.length > 0
             ? <div className={viewMode === 'list' ? styles.listCards

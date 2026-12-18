@@ -351,6 +351,10 @@ try {
   // 4) 就绪后：产品概括、核心卖点、事实/证据、去准备脚本入口；进度收起为一行。
   await expect(page.getByTestId('selling-point-product-summary')).toContainText('这款沙发采用加厚坐垫与小 Q 簧内芯。');
   await expect(page.getByTestId('selling-point-summary')).toContainText('核心卖点');
+  // 工单 07：主题默认收起，展开主题后逐条事实可独立勾选（主题组三态勾选同时可见）。
+  const summaryThemeToggle = page.getByRole('button', { name: /核心卖点主题 加厚坐垫与小 Q 簧内芯/ });
+  await expect(summaryThemeToggle).toBeVisible();
+  if (await summaryThemeToggle.getAttribute('aria-expanded') !== 'true') await summaryThemeToggle.click();
   await expect(page.getByRole('checkbox', { name: '勾选卖点 加厚坐垫与小 Q 簧内芯', exact: true })).toBeVisible();
   if (await toggle.getAttribute('aria-expanded') === 'true') await toggle.click();
   await expect(page.getByTestId('formula-preparation-ended-line')).toBeVisible();
@@ -366,7 +370,9 @@ try {
   await expect(page.getByTestId('script-tab-prepare')).toBeVisible();
   await expect(page.getByRole('radio', { name: 'AI 写脚本', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: '写脚本', exact: true })).toBeVisible();
-  await expect(page.getByTestId('selling-point-product-summary')).toHaveCount(0);
+  // 工单 07：第二步「准备脚本」与第一步共享同一份卖点库摘要，只有当前激活页签渲染 DOM。
+  await expect(page.getByTestId('selling-point-product-summary')).toHaveCount(1);
+  await expect(page.getByTestId('selling-point-product-summary')).toBeVisible();
   const callsAfterDone = calls.length;
   await page.getByRole('button', { name: '准备素材', exact: true }).click();
   await expect(page.getByTestId('selling-point-product-summary')).toBeVisible();

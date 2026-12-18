@@ -16,6 +16,7 @@ import type { FormulaScriptAppendReceipt } from '@/lib/live-mixcut/formula/scrip
 import ViralDraftReview, { type ViralDraftSelection, type WritingRequest } from '../viral/ViralDraftReview';
 import ViralScriptPanel, { type ViralScriptSource } from '@/components/live-mixcut/viral/ViralScriptPanel';
 import AiModelBar, { useAiModelChoice } from '@/components/live-mixcut/AiModelBar';
+import type { SellingPointLibraryLocateTarget } from '@/components/live-mixcut/viral/use-selling-point-library';
 
 async function read<T>(response: Response): Promise<T> {
   const body = await response.json();
@@ -42,6 +43,24 @@ export default function FormulaImportPanel({ projectId, batchId, step, onSummary
   const [excludeErrors, setExcludeErrors] = useState(false);
   const [showAll, setShowAll] = useState(false);
   const [manualOpen, setManualOpen] = useState(false);
+  // 工单 07：卖点库点击候选/证据 → 第一步原素材库定位并选中；返回时恢复卖点库原状态与焦点。
+  const [libraryLocate, setLibraryLocate] = useState<{ assetId: string; logicalCode: string; fileName: string; nonce: number; source: 'preparation' | 'scripts' | 'control' } | null>(null);
+  const [libraryReturnNonce, setLibraryReturnNonce] = useState(0);
+  const libraryLocateNonce = useRef(0);
+  const libraryLocateSource = useRef<'preparation' | 'scripts' | 'control'>('scripts');
+  const handleLibraryLocate = useCallback((target: SellingPointLibraryLocateTarget, source: 'preparation' | 'scripts' | 'control') => {
+    libraryLocateNonce.current += 1;
+    libraryLocateSource.current = source;
+    setLibraryLocate({ assetId: target.assetId, logicalCode: target.logicalCode, fileName: target.fileName, nonce: libraryLocateNonce.current, source });
+    onOpenMaterials();
+  }, [onOpenMaterials]);
+  const handleReturnToLibrary = useCallback(() => {
+    const source = libraryLocateSource.current;
+    setLibraryLocate(null);
+    setLibraryReturnNonce(value => value + 1);
+    // 第一步内嵌卖点库定位后留在第一步；第二步/受控面板定位后回第二步原位置。
+    if (source !== 'preparation') onEnterScripts();
+  }, [onEnterScripts]);
   const [replaceAcknowledged, setReplaceAcknowledged] = useState(false);
   // 实拍混剪共用的一个「AI 模型」（工单 13）：分析素材、识别表头、提卖点、对照、写文案、配镜、改文案都用它。
   const aiModel = useAiModelChoice();
@@ -375,6 +394,10 @@ export default function FormulaImportPanel({ projectId, batchId, step, onSummary
           aiModelId={aiModelId} onModelLock={setModelLock} notice={workspaceNotice}
           inputEditing={inputs.editing} onReviseInput={beginInputRevision} revising={busy}
           openAssetRequest={pendingReturn ? { assetId: pendingReturn.assetId, nonce: 1 } : null}
+          locateRequest={libraryLocate}
+          returnNonce={libraryReturnNonce}
+          onReturnToLibrary={handleReturnToLibrary}
+          onLocateMaterial={handleLibraryLocate}
           aiControls={<AiModelBar choice={aiModel} locked={aiLocked} />} />
         ) : <div className="m-4 text-sm text-ink-secondary">正在读取素材资料…</div>}
       </div>
@@ -408,7 +431,7 @@ export default function FormulaImportPanel({ projectId, batchId, step, onSummary
         className="rounded-lg border border-warn/30 bg-warn/5 px-3 py-2 text-xs text-warn">
         审脚本表还有尚未保存的勾选或份数；切换页签不会清空它们，返回「审脚本表」后可继续保存。
       </p>}
-      <div hidden={step !== 1 || scriptTab !== 'prepare'} className={step === 1 && scriptTab === 'prepare' ? 'min-h-0 flex-1 overflow-y-auto px-1 pb-4' : 'hidden'}>
+      <div hidden={step !== 1 || scriptTab !== 'prepare'} data-formula-step-scroll="1" className={step === 1 && scriptTab === 'prepare' ? 'min-h-0 flex-1 overflow-y-auto px-1 pb-4' : 'hidden'}>
       <div className="mx-auto w-full max-w-[90rem]">
       {scriptsVisited && <ViralScriptPanel active={step === 1 && scriptTab === 'prepare'} navigation={{
         onOpenReview: openReview, reviewRevision: scriptTab === 'prepare' ? prepareNonce : 0,
@@ -416,6 +439,7 @@ export default function FormulaImportPanel({ projectId, batchId, step, onSummary
         onWriteEnd: error => setWriting(current => current && { ...current, pending: false, error }),
       }} projectId={projectId} batchId={batchId} source={scriptSource} onSourceChange={setScriptSource} readOnly={readOnly}
         materialRevision={inputs?.revision ?? 0} onInputChanged={load} aiModelId={aiModelId} onModelLock={setModelLock} onOpenMaterials={onOpenMaterials}
+        onLocateMaterial={handleLibraryLocate} returnNonce={libraryReturnNonce}
         manualAddBusy={!inputs || busy}
         onManualAdd={() => {
           if (readOnly || !inputs || busy) return;

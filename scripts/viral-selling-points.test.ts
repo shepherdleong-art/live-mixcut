@@ -343,6 +343,12 @@ try {
   assert.throws(() => sp.updateSellingPointChecks(db, 'p', {
     libraryId: latestLibraryId, expectedRevision: 2, checks: [{ pointId: 'not-a-point', checked: true }],
   }), /不存在/);
+  // 工单 07：历史版本只读回看，不能用最新修订改写旧版本勾选，也不能串改最新版本。
+  assert.throws(() => sp.updateSellingPointChecks(db, 'p', {
+    libraryId: firstLibraryId, expectedRevision: spView.revision, checks: [{ pointId: firstPointId, checked: false }],
+  }), /历史版本|只读|最新/, '历史版本勾选不可写');
+  assert.equal(sp.readSellingPointsView(db, 'p', firstLibraryId).points[0]?.checked, true, '旧版本勾选保持原样');
+  assert.equal(sp.readSellingPointsView(db, 'p', latestLibraryId).points[0]?.checked, false, '最新版本勾选不被旧版本写入影响');
 
   // 4.1 整理三次都写了事实里没有的数字时，保留分组、把详解换回事实句，别让整轮提取白跑。
   const repairOrganizeCalls: string[] = [];
