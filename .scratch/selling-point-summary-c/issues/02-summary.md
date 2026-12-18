@@ -1,5 +1,5 @@
 Status: ready-for-agent
-Execution: pending
+Execution: claimed
 Blocked by: 01
 
 # 跨批归纳核心卖点并保留事实依据
