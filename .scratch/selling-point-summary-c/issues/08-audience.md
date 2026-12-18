@@ -1,5 +1,5 @@
 Status: ready-for-agent
-Execution: pending
+Execution: claimed
 Blocked by: 04
 
 # 从产品事实和实拍证据生成可追溯的人群与选题
