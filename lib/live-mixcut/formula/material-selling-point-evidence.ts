@@ -234,7 +234,7 @@ const EVIDENCE_FRAME_KEYS = [
 ] as const;
 
 /** 证据中的疑点/不符描述：出现这些词的 supported/partial 不能维持为证实。 */
-const DOUBT_REASON_PATTERN = /遮挡|看不清|模糊|未看清|不够清晰|方向不明|方向不能确认|无法确认|不能确认|不确定|存疑|不符|相反|反方向|景别(?:不符|不对|不够|过)|部位(?:不符|不对)|主体(?:不符|不对)|不是同一|另一款|不同款/;
+export const SELLING_POINT_DOUBT_REASON_PATTERN = /遮挡|看不清|模糊|未看清|不够清晰|方向不明|方向不能确认|无法确认|不能确认|不确定|存疑|不符|相反|反方向|景别(?:不符|不对|不够|过)|部位(?:不符|不对)|主体(?:不符|不对)|不是同一|另一款|不同款/;
 
 interface ActionDirectionPair { label: string; a: readonly string[]; b: readonly string[] }
 
@@ -246,7 +246,7 @@ const ACTION_DIRECTION_PAIRS: readonly ActionDirectionPair[] = [
   { label: '轻抚与叩击', a: ['轻抚', '抚摸', '轻摸', '轻触', '摩挲'], b: ['叩击', '敲击', '拍打', '捶打', '敲打', '叩打', '重拍', '敲', '捶'] },
 ];
 
-function actionDirectionCheck(requirementText: string,
+export function actionDirectionCheck(requirementText: string,
   observedText: string): { kind: 'contradiction' | 'uncertain'; reason: string } | null {
   const req = requirementText;
   const obs = observedText.trim();
@@ -448,7 +448,7 @@ export function normalizeSellingPointVisionEvidence(raw: unknown,
       finalStatus = 'uncertain';
       prefixReasons.push(`存在疑点：${reasons.join('；')}`);
     }
-    if ((finalStatus === 'supported' || finalStatus === 'partial') && DOUBT_REASON_PATTERN.test(reasonText)) {
+    if ((finalStatus === 'supported' || finalStatus === 'partial') && SELLING_POINT_DOUBT_REASON_PATTERN.test(reasonText)) {
       finalStatus = 'uncertain';
       const message = `证据说明含遮挡/方向/不符等疑点，不能判为证实：${reasonText}`;
       addReason(message);

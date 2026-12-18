@@ -21,6 +21,26 @@ import type { TextJsonModel } from '../../media-core/adapters/text-json.ts';
 import { readFormulaMaterialView } from '../formula/material-view.ts';
 import { buildViralMaterialCatalog, readViralMaterialCatalog, type ViralMaterialCatalog, type ViralMaterialItem } from './material-catalog.ts';
 import { readSellingPointsView, type ViralSellingPointLibraryView, type ViralSellingPointView } from './selling-points.ts';
+import {
+  readViralSellingPointComparisonView, VIRAL_SELLING_POINT_COMPARISON_VERSION,
+  type ViralSellingPointComparisonView,
+} from './selling-point-comparison.ts';
+import type { ViralPlatform } from './platforms.ts';
+
+export {
+  VIRAL_SELLING_POINT_COMPARISON_VERSION, VIRAL_COPY_EVIDENCE_VERSION,
+  VIRAL_SELLING_POINT_COMPARISON_STATUS_LABELS, VIRAL_SELLING_POINT_REQUIREMENT_STATUS_LABELS,
+  readViralSellingPointComparisonView, readViralCopyEvidence, buildViralSellingPointComparison,
+  viralFootageHintsForFacts,
+} from './selling-point-comparison.ts';
+export type {
+  ViralSellingPointComparisonStatus, ViralSellingPointRequirementComparisonStatus, ViralSellingPointEvidenceOutcome,
+  ViralSellingPointComparisonMode, ViralSellingPointComparisonMaterial, ViralSellingPointEvidenceAssessmentItem,
+  ViralSellingPointThemeCandidate, ViralSellingPointCandidateMaterialSummary, ViralSellingPointRequirementComparison,
+  ViralSellingPointThemeComparison, ViralSellingPointComparisonCounts, ViralSellingPointComparisonScope,
+  ViralSellingPointPendingMaterial, ViralSellingPointComparisonView, ViralCopyEvidenceView, ViralFactFootageHint,
+  ReadViralSellingPointComparisonOptions, BuildViralSellingPointComparisonInput,
+} from './selling-point-comparison.ts';
 
 /** 提示词或结果结构变了就换版本号，旧缓存自然失效。 */
 export const VIRAL_COMPARISONS_VERSION = 'viral-comparisons/1';
@@ -104,6 +124,10 @@ export interface ViralVoiceLineGroupView {
 }
 
 export interface ViralComparisonsView {
+  /** 新确定性对照读模型版本。 */
+  comparisonVersion: typeof VIRAL_SELLING_POINT_COMPARISON_VERSION;
+  /** 工单 04：按可见要求与 03 定向证据的版本化确定性对照（07/08 使用；旧字段保持兼容）。 */
+  sellingPointComparison: ViralSellingPointComparisonView;
   libraryId: string | null;
   libraryRevision: number;
   materialRevision: number;
@@ -140,7 +164,7 @@ export interface ViralComparisonRun<T> {
 }
 
 export interface ViralComparisonRefreshResult {
-  state: 'completed' | 'skipped' | 'failed';
+  state: 'completed' | 'skipped' | 'failed' | 'pending';
   message: string;
   view: ViralComparisonsView;
 }
@@ -472,6 +496,10 @@ export async function compareSellingPointsWithMaterials(db: Database.Database, p
   input: { libraryId: string; model: TextJsonModel; signal?: AbortSignal }): Promise<ViralComparisonRun<ViralSellingPointMaterialResult>> {
   input.signal?.throwIfAborted();
   const context = loadContext(db, projectId, batchId, input.libraryId);
+  if (context.library.summary?.themes.some(theme => theme.kind === 'core' && theme.visibleRequirements.length > 0)) {
+    throw new BatchDomainError('conflict',
+      '当前卖点库已有归纳摘要的可见画面要求，请使用画面证据的确定性对照（viral-selling-point-comparison/1）；旧文本对照只兼容没有摘要的旧版本，不能仅凭文案把候选当成已验证');
+  }
   assertMaterialsReady(context.catalog);
   const model = modelIdentityOf(input.model);
   const fingerprint = viralComparisonFingerprint('selling_point_materials', context.libraryCanonical,
@@ -612,7 +640,8 @@ export function groupViralVoiceLines(lines: readonly {
  * `model` 是界面选中的模型，只用来显示。
  */
 export function readViralComparisonsView(db: Database.Database, projectId: string, batchId: string,
-  options: { libraryId?: string | null; model?: ViralComparisonModelIdentity | null; message?: string | null } = {}): ViralComparisonsView {
+  options: { libraryId?: string | null; model?: ViralComparisonModelIdentity | null; message?: string | null;
+    platform?: ViralPlatform | null } = {}): ViralComparisonsView {
   const pointsView = readSellingPointsView(db, projectId, options.libraryId ?? undefined);
   const library = pointsView.library;
   const points = library ? pointsView.points : [];
@@ -622,13 +651,38 @@ export function readViralComparisonsView(db: Database.Database, projectId: strin
   const libraryCanonical = library ? canonicalLibrary(library, points) : null;
   const catalogCanonical = canonicalCatalog(catalog);
   const libraryId = library?.id ?? null;
-  const materialState = readState(db, 'selling_point_materials', libraryId, libraryCanonical,
+  const comparison = readViralSellingPointComparisonView(db, projectId, batchId, {
+    libraryId: options.libraryId ?? null, platform: options.platform ?? null, pointsView, materialView,
+  });
+  const targetedMode = pointsView.summary !== null;
+  const legacyMaterialState = readState(db, 'selling_point_materials', libraryId, libraryCanonical,
     catalogCanonical, parseMaterialResult);
   const voiceState = readState(db, 'voice_line_review', libraryId, libraryCanonical,
     catalogCanonical, parseVoiceLineResult);
   const missingItems = catalog.items.filter(item => item.missing.length);
   const ready = catalog.items.length > 0 && missingItems.length === 0;
-  const pointFootage = resolvePointFootage(points, catalog.items, materialState.result);
+  let materialState: ViralComparisonState<ViralSellingPointMaterialResult>;
+  let pointFootage: ViralComparisonPointView[];
+  let needsFootage: ViralComparisonPointView[];
+  if (targetedMode) {
+    if (comparison.mode === 'targeted' && comparison.status === 'complete') {
+      const fromComparison = resolvePointFootageFromComparison(points, catalog.items, comparison);
+      pointFootage = fromComparison.points;
+      needsFootage = fromComparison.needsFootage;
+      materialState = {
+        result: { matches: fromComparison.matches },
+        stale: false, generatedAt: null, model: null,
+      };
+    } else {
+      pointFootage = points.map(point => ({ pointId: point.id, title: point.title, count: 0, examples: [] }));
+      needsFootage = [];
+      materialState = { result: null, stale: false, generatedAt: null, model: null };
+    }
+  } else {
+    materialState = legacyMaterialState;
+    pointFootage = resolvePointFootage(points, catalog.items, materialState.result);
+    needsFootage = pointFootage.filter(point => point.count === 0);
+  }
   const voiceLines = resolveVoiceLines(catalog.items, voiceState.result);
   const reviewsByText = new Map(voiceLines.map(line => [normalizeLine(line.line), line]));
   const detailsRevisions = new Map(materialView.items.map(item => [item.assetId, item.detailsRevision]));
@@ -645,6 +699,8 @@ export function readViralComparisonsView(db: Database.Database, projectId: strin
     }];
   });
   return {
+    comparisonVersion: VIRAL_SELLING_POINT_COMPARISON_VERSION,
+    sellingPointComparison: comparison,
     libraryId,
     libraryRevision: library?.revision ?? 0,
     materialRevision: catalog.revision,
@@ -660,12 +716,83 @@ export function readViralComparisonsView(db: Database.Database, projectId: strin
       })),
     },
     points: pointFootage,
-    needsFootage: pointFootage.filter(point => point.count === 0),
+    needsFootage,
     voiceLines,
     voiceLineGroups: groupViralVoiceLines(recordedLines),
     sellingPointMaterials: materialState,
     voiceLineReview: voiceState,
     message: options.message ?? '',
+  };
+}
+
+/**
+ * 旧界面兼容字段：把确定性对照折算回每条事实的镜头数与例子。
+ * 只在对照完整时使用；待对照时调用方不展示有镜头/缺镜，绝不把未完成当缺镜。
+ */
+function resolvePointFootageFromComparison(points: ViralSellingPointView[], items: ViralMaterialItem[],
+  comparison: ViralSellingPointComparisonView): {
+    points: ViralComparisonPointView[];
+    needsFootage: ViralComparisonPointView[];
+    matches: ViralSellingPointMaterialResult['matches'];
+  } {
+  const itemByIdentity = new Map(items.map(item => [`${item.assetId}#${item.contentFingerprint}`, item]));
+  const codesByFact = new Map<string, { codes: string[]; examples: ViralComparisonPointView['examples'] }>();
+  const addCandidate = (factId: string, candidate: ViralSellingPointComparisonView['candidates'][number]): void => {
+    const entry = codesByFact.get(factId) ?? { codes: [], examples: [] };
+    const catalogItem = itemByIdentity.get(`${candidate.material.assetId}#${candidate.material.contentFingerprint}`);
+    if (!entry.codes.includes(candidate.material.logicalCode)) {
+      entry.codes.push(candidate.material.logicalCode);
+      entry.examples.push({
+        logicalCode: candidate.material.logicalCode,
+        group: catalogItem?.group ?? '',
+        description: catalogItem?.description ?? candidate.material.fileName,
+        fileName: catalogItem?.fileName ?? candidate.material.fileName,
+      });
+    }
+    codesByFact.set(factId, entry);
+  };
+  const missingFacts = new Set<string>();
+  for (const theme of comparison.themes) {
+    if (theme.status === 'info_only') continue;
+    if (theme.status === 'missing') {
+      for (const factId of theme.factIds) missingFacts.add(factId);
+      continue;
+    }
+    for (const requirement of theme.requirements) {
+      const factIds = requirement.factIds.length ? requirement.factIds : theme.factIds;
+      for (const candidate of requirement.candidates) {
+        for (const factId of factIds) {
+          addCandidate(factId, candidate);
+          missingFacts.delete(factId);
+        }
+      }
+    }
+    for (const candidate of theme.candidates) {
+      for (const factId of theme.factIds) {
+        const entry = codesByFact.get(factId);
+        if (entry && theme.candidates.length) {
+          // 主题内候选已按素材去重；给未被要求 factIds 覆盖的事实也保留主题级线索。
+          if (!entry.codes.length) addCandidate(factId, candidate);
+        }
+      }
+    }
+  }
+  const pointFootage: ViralComparisonPointView[] = points.map(point => {
+    const entry = codesByFact.get(point.id);
+    return {
+      pointId: point.id,
+      title: point.title,
+      count: entry?.codes.length ?? 0,
+      examples: (entry?.examples ?? []).slice(0, COMPARISON_EXAMPLE_LIMIT),
+    };
+  });
+  return {
+    points: pointFootage,
+    needsFootage: pointFootage.filter(point => missingFacts.has(point.pointId)),
+    matches: pointFootage.filter(point => point.count > 0).map(point => ({
+      pointId: point.pointId,
+      materialCodes: codesByFact.get(point.pointId)?.codes ?? [],
+    })),
   };
 }
 
@@ -685,6 +812,54 @@ export async function refreshViralComparisons(db: Database.Database, projectId: 
   const viewOf = (message: string) => readViralComparisonsView(db, projectId, batchId,
     { libraryId: input.libraryId, model: identity, message });
   const before = viewOf('');
+  const comparison = before.sellingPointComparison;
+  const targetedMode = comparison.mode === 'targeted' || comparison.mode === 'info_only';
+  if (targetedMode) {
+    if (before.blockedReason === 'no_materials') {
+      return { state: 'skipped',
+        message: '这个批次还没有素材，跳过卖点对照；先导入素材并「分析素材」，完成后再点「重新对照」', view: before };
+    }
+    if (before.blockedReason === 'missing_analysis') {
+      return { state: 'skipped',
+        message: `素材还没分析完（还有 ${before.materials.missingCount} 段缺画面或原声），跳过卖点对照；请先「分析素材」，完成后再点「重新对照」`,
+        view: before };
+    }
+    // 确定性对照只读当前买点摘要 + 03 定向证据，不调用文本模型猜测卖点匹配、不写对照缓存；
+    // 口播台词对照是独立能力，有模型时照旧增量执行（按库/素材/模型缓存命中不重复调用）。
+    const errors: string[] = [];
+    let called = 0;
+    let voiceSkipped = false;
+    if (input.model) {
+      try {
+        const run = await reviewVoiceLinesAgainstSellingPoints(db, projectId, batchId,
+          { libraryId: input.libraryId, model: input.model, signal: input.signal });
+        if (!run.cached) called += 1;
+      } catch (error) {
+        input.signal?.throwIfAborted();
+        errors.push(`口播台词对照失败：${errorText(error)}`);
+      }
+    } else {
+      voiceSkipped = true;
+    }
+    if (errors.length) return { state: 'failed', message: errors.join('；'), view: viewOf(errors.join('；')) };
+    const after = viewOf('');
+    const afterComparison = after.sellingPointComparison;
+    if (afterComparison.status === 'pending') {
+      const reason = afterComparison.pendingReasons.join('；') || '还有素材缺少当前版本的完整定向证据';
+      const message = `待对照：${reason}`;
+      return { state: 'pending', message, view: viewOf(message) };
+    }
+    const counts = afterComparison.counts;
+    const base = `对照完成（按画面证据确定性核对）：有镜头 ${counts.themes.matched} 项、部分匹配 ${counts.themes.partial} 项、`
+      + `待确认 ${counts.themes.uncertain} 项、缺镜 ${counts.themes.missing} 项`
+      + `（仅资料 ${counts.themes.infoOnly} 项未计入；可见要求 ${counts.requirements.visible} 项）`;
+    const message = voiceSkipped
+      ? `${base}；口播台词对照未运行：未选 AI 模型`
+      : called === 0
+        ? `${base}；口播台词对照已是最新，没有重新调用模型`
+        : base;
+    return { state: 'completed', message, view: viewOf(message) };
+  }
   if (!input.model) {
     return { state: 'skipped',
       message: '没有选 AI 模型，已跳过卖点对照；在页面最上面选好「AI 模型」后再点「重新对照」',

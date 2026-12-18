@@ -1,0 +1,9 @@
+﻿PASS live-mixcut-selling-point-comparison.test.ts 8s
+PASS viral-comparisons.test.ts 5s
+PASS viral-copy-run.test.ts 15s
+PASS viral-copy-plan.test.ts 1s
+PASS viral-selling-points.test.ts 19s
+PASS viral-copy-single-pass.test.ts 1s
+
+6/6 通过
+

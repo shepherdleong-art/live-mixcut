@@ -443,7 +443,12 @@ try {
   assert.equal(firstNotes.evidenceRefs.length, 2);
   assert.equal(firstNotes.ending.questionId, firstPlan.buyerQuestion!.id);
   assert(Array.isArray(firstNotes.planChecks));
-  const firstDraftPayload = capturedDrafts[0] as Record<string, any>;
+  const firstDraftPayload = capturedDrafts[0] as {
+    planVersion?: string;
+    buyerQuestion: { id?: string };
+    evidenceRefs: Array<{ evidenceQuote?: string }>;
+    candidateActions: unknown[];
+  };
   assert.equal(firstDraftPayload.planVersion, 'copy-plan/1');
   assert.equal(firstDraftPayload.buyerQuestion.id, firstPlan.buyerQuestion!.id);
   assert.equal(firstDraftPayload.evidenceRefs[0].evidenceQuote, '详情页原文一');
@@ -868,6 +873,243 @@ try {
   assert.equal(settled.run?.state, 'cancelled');
   assert.match(settled.run?.message ?? '', /没有正常结束/);
   assert.equal(settled.scripts[0].status, 'queued');
+
+  // ---------------------------------------------------------------------------
+  // 8. 工单 04：写稿只消费实际勾选事实/完全勾选主题的确定性候选；取消的参数不经摘要/组标题/旧候选回流；旧脚本冻结。
+  // ---------------------------------------------------------------------------
+  {
+    const evidenceModule = await import('../lib/live-mixcut/formula/material-selling-point-evidence.ts');
+    const { saveFormulaMaterialAnalysis, saveFormulaMaterialSellingPointEvidence } = await import('../lib/live-mixcut/formula/material-analysis.ts');
+    const { readViralSellingPointComparisonView } = await import('../lib/live-mixcut/viral/selling-point-comparison.ts');
+    const { refreshViralComparisons } = await import('../lib/live-mixcut/viral/comparisons.ts');
+    const { updateSellingPointChecks, readSellingPointsView } = await import('../lib/live-mixcut/viral/selling-points.ts');
+    const targetBatch = createBatchProduction(db, 'p', '方案C写稿边界', undefined, { planningMode: 'formula' });
+    const m41Asset = await shotAsset();
+    const m42Asset = await shotAsset();
+    const m41 = registerFormulaAssetBinding(db, 'p', targetBatch, {
+      assetId: m41Asset, sourcePath: '素材/M41_产品卖点展示_半青皮_淘宝信息流_单人出镜_半青皮正侧_01.mp4',
+    });
+    const m42 = registerFormulaAssetBinding(db, 'p', targetBatch, {
+      assetId: m42Asset, sourcePath: '素材/M42_产品卖点展示_布套拆洗_淘宝信息流_单人出镜_拆洗演示_02.mp4',
+    });
+    assert.equal(m41.logicalCode, 'M41');
+    assert.equal(m42.logicalCode, 'M42');
+    const targetAnalysis = (description: string) => ({
+      method, durationUs: 3_000_000, summary: description, sellingPoints: [], semanticTags: [],
+      qualityIssues: [], coverFrameTimesUs: [],
+      usableRanges: [{ startUs: 600_000, endUs: 2_500_000, qualityScore: 0.9 }],
+      scenes: [{ startUs: 0, endUs: 3_000_000, description, labels: [], qualityScore: 0.9 }],
+      folders: [],
+    });
+    saveFormulaMaterialAnalysis(db, 'p', { contentFingerprint: m41.contentFingerprint,
+      analysis: targetAnalysis('半青皮与靠背展示') as never, provider: { id: 'fixture-vision', name: '假画面', model: 'fixture-vision/1' } });
+    saveFormulaMaterialAnalysis(db, 'p', { contentFingerprint: m42.contentFingerprint,
+      analysis: targetAnalysis('布套拆洗演示') as never, provider: { id: 'fixture-vision', name: '假画面', model: 'fixture-vision/1' } });
+
+    const libraryId2 = 'lib-1';
+    const maxRevision = (db.prepare('SELECT max(revision) AS value FROM live_mixcut_viral_selling_point_libraries WHERE projectId=?')
+      .get('p') as { value: number }).value;
+    const targetRevision = maxRevision + 1;
+    const targetLibraryId = 'lib-target-write';
+    const now2 = new Date().toISOString();
+    const targetSummary = {
+      version: 'viral-selling-point-summary/1',
+      productSummary: '整版概括：头层牛皮厚度 2.5 毫米，带隐藏暗格与防猫抓测试。',
+      generatedAt: now2,
+      model: { id: 'sp-model', name: '卖点模型', model: 'sp/1' },
+      themes: [
+        { id: 'th-w-1', ordinal: 0, title: '半青皮与靠背', detail: '半青皮搭配高靠背', kind: 'core',
+          factIds: ['f-w-a', 'f-w-b'], visibleRequirements: [
+            { id: 'r-w-1', text: '手抚摸半青皮纹理', factIds: ['f-w-a'] },
+            { id: 'r-w-2', text: '侧面看靠背高度', factIds: ['f-w-b'] },
+          ] },
+        { id: 'th-w-2', ordinal: 1, title: '头层牛皮', detail: '头层牛皮厚度 2.5 毫米', kind: 'core',
+          factIds: ['f-w-c', 'f-w-d'], visibleRequirements: [
+            { id: 'r-w-3', text: '近看头层牛皮纹理与隐藏暗格', factIds: ['f-w-c'] },
+          ] },
+        { id: 'th-w-3', ordinal: 2, title: '可拆洗与防护', detail: '布套可拆洗，表面防猫抓', kind: 'core',
+          factIds: ['f-w-e', 'f-w-f'], visibleRequirements: [
+            { id: 'r-w-4', text: '手把布套从坐垫上拆下来', factIds: ['f-w-e'] },
+            { id: 'r-w-5', text: '表面防猫抓耐磨测试', factIds: ['f-w-f'] },
+          ] },
+      ],
+    };
+    const targetReport = {
+      sourceFingerprint: 'fixture-write',
+      pages: [{ pageIndex: 0, filename: '详情.jpg', width: 1200, height: 2000, tileCount: 1,
+        productName: '云朵沙发', category: '沙发', subCategory: '真皮沙发', brand: '测试' }],
+      summary: targetSummary,
+    };
+    db.prepare(`INSERT INTO live_mixcut_viral_selling_point_libraries
+      (id,projectId,revision,sourceFingerprint,modelJson,status,reportJson,createdAt) VALUES (?,?,?,?,?,?,?,?)`)
+      .run(targetLibraryId, 'p', targetRevision, 'fixture-write', JSON.stringify({ id: 'sp-model', name: '卖点模型', model: 'sp/1' }),
+        'ready', JSON.stringify(targetReport), now2);
+    const insertTargetPoint = db.prepare(`INSERT INTO live_mixcut_viral_selling_points
+      (id,libraryId,ordinal,title,factText,detail,evidence,limitsJson,checked,createdAt) VALUES (?,?,?,?,?,?,?,?,?,?)`);
+    insertTargetPoint.run('f-w-a', targetLibraryId, 0, '半青皮', '采用半青皮，皮面厚 1.2 毫米', '半青皮耐刮', '详情页原文一',
+      JSON.stringify([{ kind: 'model', text: '仅中荔枝纹款' }]), 1, now2);
+    insertTargetPoint.run('f-w-b', targetLibraryId, 1, '高靠背', '靠背高 97 厘米', '靠背 97 厘米', '详情页原文二', '[]', 1, now2);
+    insertTargetPoint.run('f-w-c', targetLibraryId, 2, '头层牛皮', '头层牛皮厚度 2.5 毫米', '接触面头层牛皮', '详情页原文三', '[]', 0, now2);
+    insertTargetPoint.run('f-w-d', targetLibraryId, 3, '隐藏暗格', '床底有隐藏暗格收纳', '隐藏暗格收纳', '详情页原文四', '[]', 0, now2);
+    insertTargetPoint.run('f-w-e', targetLibraryId, 4, '可拆洗', '布套可拆洗，日常拆洗方便', '布套拆洗', '详情页原文五', '[]', 1, now2);
+    insertTargetPoint.run('f-w-f', targetLibraryId, 5, '防猫抓', '表面防猫抓，耐磨 5 万次', '防猫抓测试', '详情页原文六',
+      JSON.stringify([{ kind: 'model', text: '仅适用云栖款' }]), 0, now2);
+    // 故意放一条旧文本对照缓存（宣称 M42 是 f-w-a 的镜头）：定向模式不得再消费旧候选。
+    db.prepare(`INSERT INTO live_mixcut_viral_comparisons
+      (id,projectId,kind,libraryId,inputFingerprint,modelIdentityJson,resultJson,createdAt) VALUES (?,?,?,?,?,?,?,?)`)
+      .run('legacy-target-row', 'p', 'selling_point_materials', targetLibraryId, 'legacy-target-fp',
+        JSON.stringify({ id: 'old-model', name: '旧模型', model: 'old/1' }),
+        JSON.stringify({ matches: [{ pointId: 'f-w-a', materialCodes: ['M42'] }] }), now2);
+
+    const frames = Array.from({ length: 10 }, (_, index) => ({ index: index + 1, timeUs: index * 300_000 }));
+    const saveTargetEvidence = (binding: { contentFingerprint: string }, rawList: unknown[]) => {
+      const context = evidenceModule.buildSellingPointVisionContext({
+        libraryId: targetLibraryId, libraryRevision: targetRevision, summary: targetSummary as never,
+      });
+      const request = evidenceModule.sellingPointVisionRequest(context, {
+        id: 'fixture-vision', model: 'fixture-vision/1',
+        imageCapacity: { maxImages: 10, maxEncodedBytes: 20 * 1024 * 1024 },
+      });
+      const entry = evidenceModule.normalizeSellingPointVisionEvidence(rawList, { request, frames });
+      saveFormulaMaterialSellingPointEvidence(db, 'p', {
+        contentFingerprint: binding.contentFingerprint,
+        set: { version: 'material-selling-point-evidence-set/1', entries: [entry] },
+      });
+    };
+    const supported = (requirementId: string, over: Record<string, unknown> = {}) => ({
+      requirementId, status: 'supported', seen: true, evidenceFrames: [3], subject: null, part: null,
+      direction: null, observedAction: null, result: null, reason: '画面清楚', uncertainReasons: [], ...over,
+    });
+    const unsupported = (requirementId: string, reason: string) => ({
+      requirementId, status: 'unsupported', seen: false, evidenceFrames: [], subject: null, part: null,
+      direction: null, observedAction: null, result: null, reason, uncertainReasons: [],
+    });
+    saveTargetEvidence(m41, [
+      supported('r-w-1', { subject: '半青皮', part: '皮面', direction: '轻抚', observedAction: '手抚摸半青皮纹理',
+        result: '摸到纹理', reason: '图3 手抚摸半青皮纹理' }),
+      supported('r-w-2', { subject: '靠背', part: '靠背', observedAction: '侧面展示高靠背', result: '看到靠背高度',
+        reason: '图3 侧面展示高靠背' }),
+      unsupported('r-w-3', '画面未看到头层牛皮纹理'),
+      unsupported('r-w-4', '画面未看到拆下布套'),
+      unsupported('r-w-5', '画面未看到防猫抓测试'),
+    ]);
+    saveTargetEvidence(m42, [
+      unsupported('r-w-1', '画面未看到手抚摸半青皮'),
+      unsupported('r-w-2', '画面未看到靠背高度'),
+      unsupported('r-w-3', '画面未看到头层牛皮纹理'),
+      supported('r-w-4', { subject: '布套', part: '坐垫', observedAction: '手把布套从坐垫上拆下来',
+        result: '布套拆下', reason: '图3 手把布套从坐垫上拆下来' }),
+      supported('r-w-5', { subject: '表面', observedAction: '表面防猫抓耐磨测试', result: '测试完成',
+        reason: '图3 表面防猫抓耐磨测试过程' }),
+    ]);
+
+    const copyEvidence = (await import('../lib/live-mixcut/viral/selling-point-comparison.ts'))
+      .readViralCopyEvidence(db, 'p', targetBatch, { platform: '淘宝信息流' });
+    assert.equal(copyEvidence.version, 'viral-copy-evidence/1');
+    assert.deepEqual(copyEvidence.facts.map(fact => fact.id), ['f-w-a', 'f-w-b', 'f-w-e'], '只返回已勾选事实');
+    assert.deepEqual(copyEvidence.themes.map(theme => theme.id), ['th-w-1'], '只返回完全勾选的主题');
+    assert.deepEqual(copyEvidence.usableThemes.map(theme => theme.themeId), ['th-w-1']);
+    assert.equal(copyEvidence.productSummary, null, '部分勾选时不返回产品概括');
+    assert.equal(copyEvidence.candidates.every(candidate => candidate.themeId === 'th-w-1'), true);
+    assert.equal(copyEvidence.candidates.length, 2);
+    assert.deepEqual(copyEvidence.candidateMaterials.map(item => item.material.logicalCode), ['M41']);
+    const copyEvidenceText = JSON.stringify(copyEvidence);
+    for (const forbidden of ['头层牛皮', '2.5 毫米', '隐藏暗格', '防猫抓', '5 万次', '可拆洗与防护', '整版概括']) {
+      assert.equal(copyEvidenceText.includes(forbidden), false, `写稿依据不得包含取消/未选内容：${forbidden}`);
+    }
+    assert.equal(copyEvidenceText.includes('仅中荔枝纹款'), true, '已选事实的适用款限定保留');
+
+    const targetBase = makeRunModel({ adaptVoice: true });
+    const capturedTargetDrafts: Array<Record<string, unknown>> = [];
+    const targetWriteModel = {
+      ...targetBase.model,
+      async complete(input: { systemPrompt: string; userPrompt: string }) {
+        const payload = JSON.parse(input.userPrompt) as Record<string, unknown>;
+        if (payload.kind === 'viral_draft') capturedTargetDrafts.push(payload);
+        if (payload.kind === 'viral_point_filter') return { keep: [1, 2, 3] };
+        return targetBase.model.complete(input);
+      },
+    };
+    const targetRun = await startViralWriteRun(db, 'p', targetBatch, {
+      planVersion: 'copy-plan/1', platformCounts: { 淘宝信息流: 1 }, durations: { 淘宝信息流: 15 }, copies: 1,
+      providerId: 'fake-run-text',
+    }, targetWriteModel);
+    assert.equal(targetRun.run?.state, 'completed', targetRun.run?.message ?? targetRun.scripts[0]?.errorMessage ?? '');
+    assert.equal(targetRun.scripts[0]?.status, 'ready');
+    const targetFrozenRow = db.prepare('SELECT frozenJson FROM live_mixcut_viral_write_runs WHERE id=?')
+      .get(targetRun.run!.id) as { frozenJson: string };
+    const targetFrozen = JSON.parse(targetFrozenRow.frozenJson) as {
+      points: Array<{ id: string; title: string; materialCodes?: string[]; hasFootage?: boolean | null; footageVerified?: boolean; limits: unknown[] }>;
+      materialSnapshot: { items: Array<{ logicalCode: string }> };
+    };
+    assert.deepEqual(targetFrozen.points.map(point => point.id), ['f-w-a', 'f-w-b', 'f-w-e'], '冻结只包含已勾选事实');
+    const frozenA = targetFrozen.points.find(point => point.id === 'f-w-a')!;
+    assert.equal(frozenA.materialCodes?.includes('M41'), true, '使用当前确定性对照候选');
+    assert.equal(frozenA.materialCodes?.includes('M42'), false, '旧文本候选 M42 不回流');
+    assert.equal(frozenA.hasFootage, true);
+    assert.equal(frozenA.footageVerified, true);
+    assert(frozenA.limits.some(limit => JSON.stringify(limit).includes('仅中荔枝纹款')));
+    const frozenE = targetFrozen.points.find(point => point.id === 'f-w-e')!;
+    assert.equal(frozenE.hasFootage, null, '部分勾选主题不把候选当确定有/无镜头');
+    assert.deepEqual(frozenE.materialCodes, [], '部分勾选主题的旧候选不回流');
+    assert.equal(frozenE.footageVerified, true);
+    assert.deepEqual(targetFrozen.materialSnapshot.items.map(item => item.logicalCode).sort(), ['M41', 'M42']);
+    const targetFrozenText = targetFrozenRow.frozenJson;
+    for (const forbidden of ['头层牛皮', '隐藏暗格', '防猫抓', '5 万次', '整版概括', '可拆洗与防护']) {
+      assert.equal(targetFrozenText.includes(forbidden), false, `冻结快照不得包含未选内容：${forbidden}`);
+    }
+    assert.equal(capturedTargetDrafts.length, 1);
+    const draftText = JSON.stringify(capturedTargetDrafts[0]);
+    for (const forbidden of ['头层牛皮', '隐藏暗格', '防猫抓', '5 万次', '整版概括', '可拆洗与防护']) {
+      assert.equal(draftText.includes(forbidden), false, `写稿提示词不得包含未选内容：${forbidden}`);
+    }
+    assert.equal(draftText.includes('仅中荔枝纹款'), true, '提示词保留已选事实的适用款限定');
+    const promptPoints = capturedTargetDrafts[0]?.sellingPoints as Array<{ title: string; hasFootage: boolean | null }>;
+    assert.deepEqual(promptPoints.map(point => [point.title, point.hasFootage]),
+      [['半青皮', true], ['高靠背', true], ['可拆洗', null]], '只写已选事实；部分主题不冒充有/无镜头');
+    const promptEvidence = capturedTargetDrafts[0]?.evidenceRefs as Array<{ pointId: string; title: string }>;
+    assert.deepEqual(promptEvidence.map(ref => ref.pointId), ['f-w-a', 'f-w-b', 'f-w-e']);
+    const promptMaterials = (capturedTargetDrafts[0]?.materialGroups as Array<{ items: Array<{ code: string }> }>)
+      .flatMap(group => group.items.map(item => item.code)).sort();
+    assert.deepEqual(promptMaterials, ['M41', 'M42'], '提示词素材只来自本批次');
+
+    // 冻结后的旧脚本/旧证据按原快照读取：取消勾选 + 废片 + 重新对照都不得改写已落库脚本与冻结快照。
+    const scriptBefore = targetRun.scripts[0]!;
+    updateSellingPointChecks(db, 'p', {
+      libraryId: targetLibraryId, expectedRevision: targetRevision, checks: [{ pointId: 'f-w-b', checked: false }],
+    });
+    setFormulaMaterialDisabled(db, 'p', targetBatch, m41.assetId, true);
+    const refreshedAfterChange = await refreshViralComparisons(db, 'p', targetBatch, {
+      libraryId: targetLibraryId, model: targetBase.model, signal: new AbortController().signal,
+    });
+    assert.equal(refreshedAfterChange.state, 'completed');
+    const targetComparisonAfter = readViralSellingPointComparisonView(db, 'p', targetBatch, {
+      libraryId: targetLibraryId, platform: '淘宝信息流',
+    });
+    assert.equal(targetComparisonAfter.themes[0]!.status, 'missing', '停用 M41 后当前对照重新计算');
+    assert.equal(refreshedAfterChange.view.sellingPointComparison.comparisonFingerprint,
+      readViralSellingPointComparisonView(db, 'p', targetBatch, { libraryId: targetLibraryId }).comparisonFingerprint);
+    const checksAfter = readSellingPointsView(db, 'p', targetLibraryId);
+    assert.equal(checksAfter.points.find(point => point.id === 'f-w-b')?.checked, false);
+    assert.equal(checksAfter.points.find(point => point.id === 'f-w-a')?.checked, true, '未取消的勾选保持不变');
+    const frozenAfter = db.prepare('SELECT frozenJson FROM live_mixcut_viral_write_runs WHERE id=?')
+      .get(targetRun.run!.id) as { frozenJson: string };
+    assert.equal(frozenAfter.frozenJson, targetFrozenRow.frozenJson, '旧运行冻结快照不被新对照改写');
+    const scriptAfterRow = db.prepare('SELECT title,bodyText,notesJson FROM live_mixcut_viral_scripts WHERE id=?')
+      .get(scriptBefore.id) as { title: string; bodyText: string; notesJson: string };
+    assert.equal(scriptAfterRow.bodyText, scriptBefore.bodyText, '已生成脚本正文保持不变');
+    assert.equal(scriptAfterRow.title, scriptBefore.title);
+    const overviewAfter = readViralWriteOverview(db, 'p', targetBatch);
+    assert.equal(overviewAfter.scripts[0]?.bodyText, scriptBefore.bodyText);
+    assert.equal(overviewAfter.run?.id, targetRun.run?.id);
+    const copyEvidenceAfter = (await import('../lib/live-mixcut/viral/selling-point-comparison.ts'))
+      .readViralCopyEvidence(db, 'p', targetBatch, { platform: '淘宝信息流' });
+    assert.deepEqual(copyEvidenceAfter.facts.map(fact => fact.id), ['f-w-a', 'f-w-e']);
+    assert.deepEqual(copyEvidenceAfter.themes, [], '取消一个事实后整组主题不再作为写稿依据');
+    assert.equal(copyEvidenceAfter.candidates.length, 0);
+    assert.equal(copyEvidenceAfter.productSummary, null);
+    void libraryId2;
+  }
 
   console.log('viral-copy-run: 前置检查、冻结、份数、停止继续、单条重试、调用上限、缓存与并发通过');
 } finally {

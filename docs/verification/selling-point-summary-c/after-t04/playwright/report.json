@@ -1,0 +1,73 @@
+{
+  "projectId": "d480a182-627d-454d-b725-7039e37e909b",
+  "batchId": "e4c48db7-7da0-46e0-ba74-a955a9429850",
+  "missingBatchId": "dfbf16ee-38e6-4829-ba0b-030542ac5678",
+  "libraries": [
+    "f32bf9da-32c2-49ea-ad75-f541b33e8541",
+    "675c5aab-f689-48a9-af0b-e03e4c10082e"
+  ],
+  "calls": [
+    {
+      "kind": "materials",
+      "points": [
+        "SP1",
+        "SP2",
+        "SP3"
+      ],
+      "materials": [
+        "G1",
+        "P3",
+        "S5"
+      ]
+    },
+    {
+      "kind": "voice",
+      "lines": [
+        "养猫三年我终于敢买真皮沙发了",
+        "买皮沙发踩过坑的先别划走"
+      ]
+    },
+    {
+      "kind": "materials",
+      "points": [
+        "SP1",
+        "SP2"
+      ],
+      "materials": [
+        "G1",
+        "P3",
+        "S5"
+      ]
+    },
+    {
+      "kind": "voice",
+      "lines": [
+        "养猫三年我终于敢买真皮沙发了",
+        "买皮沙发踩过坑的先别划走"
+      ]
+    },
+    {
+      "kind": "extract",
+      "images": 4
+    },
+    {
+      "kind": "organize"
+    },
+    {
+      "kind": "voice",
+      "lines": [
+        "养猫三年我终于敢买真皮沙发了",
+        "买皮沙发踩过坑的先别划走"
+      ]
+    },
+    {
+      "kind": "extract",
+      "images": 4
+    },
+    {
+      "kind": "organize"
+    }
+  ],
+  "pageErrors": [],
+  "fixtureErrors": []
+}

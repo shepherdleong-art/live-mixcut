@@ -13,7 +13,10 @@ export function copyPointsForPlatform(points: readonly ViralCopySellingPoint[],
     ...point,
     // 旧快照只有全平台的布尔值。它能证明缺镜头，不能证明当前平台有镜头。
     hasFootage: point.materialCodes
-      ? point.materialCodes.some(code => usableCodes.has(code))
+      ? (point.materialCodes.length
+        ? point.materialCodes.some(code => usableCodes.has(code))
+        // 空数组 + 显式 null 表示确定性对照尚不确定（待对照/待确认），不能冒充缺镜；旧数据仍是 false。
+        : point.hasFootage === null || point.hasFootage === undefined ? null : false)
       : point.hasFootage === false ? false : null,
   }));
 }

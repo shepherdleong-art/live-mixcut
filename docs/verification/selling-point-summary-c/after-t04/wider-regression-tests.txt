@@ -1,0 +1,13 @@
+﻿PASS viral-copywriter.test.ts 1s
+PASS viral-material-catalog.test.ts 3s
+PASS viral-planner.test.ts 0s
+PASS viral-schedule.test.ts 5s
+PASS viral-review-confirm.test.ts 12s
+PASS viral-review-edit.test.ts 11s
+PASS viral-voice-preallocation.test.ts 14s
+PASS viral-voice-quota.test.ts 0s
+PASS live-mixcut-material-selling-point-vision.test.ts 9s
+PASS live-mixcut-material-view.test.ts 2s
+
+10/10 通过
+

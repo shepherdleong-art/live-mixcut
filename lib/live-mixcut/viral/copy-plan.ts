@@ -258,7 +258,11 @@ export function candidateActionsFromMaterials(
   if (primaryPoint) {
     const codes = new Set(primaryPoint.materialCodes ?? []);
     if (codes.size) related = usable.filter(item => codes.has(item.logicalCode));
-    else {
+    else if (primaryPoint.footageVerified === true) {
+      // 04：确定性对照已给出候选清单（为空=当前没有验证候选）。不能退回按卖点标题/编号
+      // 匹配素材的文字标签，否则未勾选参数或旧候选会经由分析标签回流成写稿依据。
+      related = [];
+    } else {
       const named = usable.filter(item => item.sellingPoints.includes(primaryPoint.title)
         || item.sellingPoints.includes(primaryPoint.id));
       if (named.length) related = named;

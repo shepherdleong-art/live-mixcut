@@ -107,6 +107,8 @@ export interface ViralCopySellingPoint {
   materialCodes?: readonly string[];
   /** 06 明确能对上本卖点且无待确认说法的实际原声。 */
   relatedVoiceLines?: readonly string[];
+  /** 04：hasFootage/materialCodes 来自确定性画面证据（不是旧文本对照），匹配不到时不再按标题做文本兜底。 */
+  footageVerified?: boolean;
 }
 
 export interface ViralCopySellingPointLimit {
@@ -1906,7 +1908,8 @@ export async function writeViralCopy(source: ViralCopyInput, deps: ViralCopyDeps
     : source.materials;
   const availableLines = platformVoiceLines(materials, source.platform);
   const frozenLines = source.voLines.filter(line => availableLines.includes(line));
-  const sellingPoints = douyin ? copyPointsForPlatform(source.sellingPoints, materials, source.platform) : source.sellingPoints;
+  // 无论是否抖音，hasFootage 都必须按当前平台与当前使用素材再核一次（旧快照只证明全平台有镜头）。
+  const sellingPoints = copyPointsForPlatform(source.sellingPoints, materials, source.platform);
   const eligiblePoints = sellingPoints.filter(point => Boolean(point.title?.trim() || point.factText || point.detail));
   const planRequested = isCopyPlanActive(source);
   const requestedPrimary = source.primaryPointId ?? source.focusPointId;

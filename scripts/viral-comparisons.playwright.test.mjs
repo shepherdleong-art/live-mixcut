@@ -404,16 +404,28 @@ try {
     expectedRevision: beforeExtract.revision, providerId: provider.id, batchId, textProviderId: provider.id,
   }, 'POST');
   assert.equal(extracted.library.revision, beforeExtract.revision + 1);
-  assert.equal(extracted.comparison.state, 'completed');
-  assert.match(extracted.comparison.message, /对照完成/);
-  assert.equal(comparisonCalls(), comparisonsBefore + 2, '提取最后一步自动做了两种对照');
+  // 工单 04 后的契约：有 02 摘要走确定性画面证据对照；素材尚无当前版本定向证据 → 待对照（不提前标缺镜），
+  // 自动对照只保留口播台词对照，不再调用文本模型猜卖点匹配，也不写旧 selling_point_materials 缓存。
+  assert.equal(extracted.comparison.state, 'pending');
+  assert.match(extracted.comparison.message, /^待对照：/);
+  assert.match(extracted.comparison.message, /定向证据/);
+  assert.equal(comparisonCalls(), comparisonsBefore + 1, '自动对照只调用口播台词对照，不调用卖点文本匹配');
+  assert.equal(calls[calls.length - 1].kind, 'voice');
+  assert.equal(calls.filter(call => call.kind === 'materials').length, 2, '本流程只有旧版本兼容路径的 2 次卖点对照');
   assert(!extracted.run.errors.some(item => /跳过卖点对照/.test(item)));
   const autoView = await json(`/api/live-mixcut/viral/comparisons?${projectQuery}`
     + `&batchId=${encodeURIComponent(batchId)}&libraryId=${encodeURIComponent(extracted.library.id)}`
     + `&providerId=${encodeURIComponent(provider.id)}`, undefined, 'GET');
   assert.equal(autoView.ready, true);
-  assert(autoView.sellingPointMaterials.result, '自动对照结果已写入缓存');
+  assert.equal(autoView.sellingPointComparison.mode, 'targeted');
+  assert.equal(autoView.sellingPointComparison.status, 'pending');
+  assert.equal(autoView.sellingPointComparison.themes[0].status, 'pending');
+  assert.equal(autoView.sellingPointComparison.themes[0].statusLabel, '待对照');
+  assert.equal(autoView.sellingPointComparison.candidates.length, 0, '没有定向证据不产生候选');
+  assert(autoView.sellingPointComparison.pendingReasons.some(reason => /定向证据/.test(reason)));
+  assert.equal(autoView.sellingPointMaterials.result, null, '定向模式不写旧文本匹配结果');
   assert.equal(autoView.sellingPointMaterials.stale, false);
+  assert.equal(autoView.voiceLineReview.stale, false, '口播台词对照能力保留并缓存');
 
   // 7. 素材没分析完的批次：提取完成但对照跳过，原因记进提取运行结果。
   const beforeSkip = await json(`/api/live-mixcut/viral/selling-points?${projectQuery}`, undefined, 'GET');
