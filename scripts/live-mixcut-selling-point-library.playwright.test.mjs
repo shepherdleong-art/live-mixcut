@@ -783,7 +783,9 @@ try {
   await expect(themeToggle('th-board', dialog)).toHaveAttribute('aria-expanded', 'true');
   await expect(reqToggle('req-thick', dialog)).toHaveAttribute('aria-expanded', 'true');
   await waitComparisonComplete(dialog);
-  await page.waitForTimeout(200);
+  // 工单 09 后第二步顶部新增策划面板，返回重开 dialog 的卖点库数据与焦点恢复是异步的；等待真实恢复完成而不是固定 200ms。
+  await expect.poll(async () => await page.evaluate(() => document.activeElement?.getAttribute('data-focus-key') ?? ''),
+    { timeout: 5000 }).toBe(`locate:th-board:req-thick:${seeded.assets.m02}`);
   assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('data-focus-key') ?? ''),
     `locate:th-board:req-thick:${seeded.assets.m02}`, '受控面板返回重开后焦点回到原定位按钮');
   await page.screenshot({ path: path.join(evidence, '03-controlled-dialog-return.png') });

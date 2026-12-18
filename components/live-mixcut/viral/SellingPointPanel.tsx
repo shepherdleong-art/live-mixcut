@@ -7,6 +7,8 @@ import ViralVoiceLinesPanel from './ViralVoiceLinesPanel';
 import DetailPageSection from './DetailPageSection';
 import WriteScriptPanel, { type ScriptWriteNavigation } from './WriteScriptPanel';
 import SellingPointLibrary, { SellingPointLibraryView } from './SellingPointLibrary';
+import TopicPlanningPanel from './TopicPlanningPanel';
+import type { TopicWriteHandler } from './topic-write-bridge';
 import {
   useSellingPointLibrary, type SellingPointLibraryLocateTarget,
 } from './use-selling-point-library';
@@ -74,6 +76,7 @@ function ExtractionProgress({ run }: { run: ViralExtractRunView }) {
 export default function SellingPointPanel({
   projectId, batchId, materialRevision, readOnly, aiModelId, onModelLock, onMaterialChanged,
   onOpenMaterials, onLocateMaterial, returnNonce, navigation, variant = 'scripts', preparationTop, active = true,
+  onWriteScripts,
 }: {
   /** scripts：第二步写稿（不含详情页管理/提取控制）；preparation：第一步准备素材里的卖点库与详情页单独提取。 */
   variant?: 'scripts' | 'preparation';
@@ -91,6 +94,8 @@ export default function SellingPointPanel({
   onLocateMaterial?: (target: SellingPointLibraryLocateTarget, source: 'preparation' | 'scripts' | 'control') => void;
   /** 从素材库返回后递增：若此前在受控「调整卖点」面板里，则重新打开并恢复原状态/焦点。 */
   returnNonce?: number;
+  /** 工单 10 的真实写稿交接；未提供且无注册桥时，策划底部「AI 写脚本」明确禁用并显示原因。 */
+  onWriteScripts?: TopicWriteHandler;
 }) {
   const preparationMode = variant === 'preparation';
   const scopeKey = `${projectId}:${batchId}:${variant}`;
@@ -195,6 +200,13 @@ export default function SellingPointPanel({
   return <>
     {preparationMode && preparationTop}
     {detailController}
+    {!preparationMode && <TopicPlanningPanel
+      projectId={projectId} batchId={batchId} readOnly={readOnly} aiModelId={aiModelId}
+      materialRevision={materialRevision} returnNonce={returnNonce}
+      points={controller.points.map(({ id, title, checked }) => ({ id, title, checked }))}
+      onLocateMaterial={(target, source) => onLocateMaterial?.(target, source)}
+      onOpenMaterials={onOpenMaterials}
+      onWriteScripts={onWriteScripts} />}
     <div ref={resultSection} tabIndex={-1} role="region" aria-label="卖点与脚本" className="scroll-mt-3 space-y-2 focus:outline-none">
       {preparationMode
         ? <SellingPointLibraryView controller={controller} variant="preparation" active={active} readOnly={readOnly}

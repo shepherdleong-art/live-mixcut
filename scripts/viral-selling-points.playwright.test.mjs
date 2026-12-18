@@ -307,8 +307,11 @@ try {
   await expect(page.getByRole('button', { name: '查看详情页依据', exact: true })).toHaveCount(0);
   const generate = page.getByRole('button', { name: '生成脚本', exact: true });
   const missingChecks = page.getByText('至少勾选一条卖点才能写脚本', { exact: true });
+  // 工单 09 后三栏选题策划在第二步顶部，旧版写稿/卖点面板保留在其下方；视口断言前先滚入旧面板。
+  await generate.scrollIntoViewIfNeeded();
   await expect(generate).toBeInViewport({ ratio: 1 });
   await expect(generate).toBeDisabled();
+  await page.getByRole('button', { name: '去准备素材' }).scrollIntoViewIfNeeded();
   await expect(page.getByRole('button', { name: '去准备素材' })).toBeInViewport({ ratio: 1 });
   await expect(missingChecks).toHaveCount(0);
   await page.getByLabel('淘宝信息流 写几条', { exact: true }).fill('3');

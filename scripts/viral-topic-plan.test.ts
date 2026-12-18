@@ -360,6 +360,12 @@ try {
     assert.equal(updated.view.counts.estimatedOutputs, 8, '预计产出份数 = 计划条数 × 每稿份数');
     assert.equal(updated.view.counts.shortfall, 4);
     assert.ok(updated.view.gaps.some(gap => gap.code === 'shortfall' && gap.message.includes('还差 4 条')));
+    // 工单 09 选择器需要：指定了模板后，该平台仍列出全部可用且未停用模板，才能改选其他模板（不是只剩已选项）。
+    assert.ok(updated.view.templatesByPlatform['淘宝信息流'].some(entry => entry.entryId === 'tpl-a'));
+    assert.ok(updated.view.templatesByPlatform['淘宝信息流'].some(entry => entry.entryId === 'tpl-b'));
+    assert.equal(updated.view.templatesByPlatform['淘宝信息流'].some(entry => entry.entryId === 'tpl-dj'), false);
+    assert.ok(updated.view.templatesByPlatform['抖音'].some(entry => entry.entryId === 'tpl-dj'));
+    assert.equal(updated.view.templatesByPlatform['抖音'].some(entry => entry.entryId === 'tpl-off'), false, '停用模板仍不列在可选模板中');
     assert.equal(updated.view.editable, true);
     // 非法设置
     assertInvalid(() => store.updateViralTopicPlanSettings(db, 'p', batchId, { expectedRevision: 1, patch: { copies: 0 } }), /份/);

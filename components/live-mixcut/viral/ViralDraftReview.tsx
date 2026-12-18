@@ -144,6 +144,11 @@ export default function ViralDraftReview({ projectId, batchId, aiModelId, readOn
     <header className="flex flex-wrap items-center justify-between gap-3 border-b border-hairline px-5 py-4">
       <div><h2 id={titleId} className="text-lg font-semibold text-ink">审脚本表</h2>
         <p role="status" className="mt-1 text-sm text-ink-secondary">{run?.message || (run ? '已写好 ' + run.counts.ready + ' / ' + run.counts.total + ' 条' : writing?.error ? '生成未开始' : '正在准备本批脚本…')}</p>
+        {active && run && <p className="mt-1 text-xs leading-relaxed text-ink-secondary" data-testid="write-request-stats">
+          上次实发 {run.stats.total} 次：首稿 {run.stats.drafts}、空稿重取 {run.stats.draftRefetches}、
+          修补 {run.stats.repairs}、模板拆解 {run.stats.templateAnalyses}、卖点筛选 {run.stats.pointFilters}、
+          网络重试 {run.stats.networkRetries}；准备缓存命中 {run.stats.templateCacheHits + run.stats.pointFilterCacheHits} 次。
+        </p>}
       </div>
       <div className="flex flex-wrap gap-2">
         {running && <button type="button" className="btn-secondary" disabled={action === 'cancel' || readOnly} onClick={() => void writeAction('cancel')}>停止</button>}
