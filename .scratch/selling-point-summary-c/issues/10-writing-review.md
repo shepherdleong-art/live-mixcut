@@ -1,5 +1,5 @@
 Status: ready-for-agent
-Execution: pending
+Execution: claimed
 Blocked by: 09
 
 # 按选题写稿，自动进入审脚本表并保护人工修改
