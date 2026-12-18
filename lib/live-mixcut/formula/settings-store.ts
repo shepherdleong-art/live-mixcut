@@ -16,6 +16,7 @@ import { formulaMaterialAnalysisGap, type FormulaMaterialAnalysisGap } from './m
 import { formulaVoiceoverSpeechGap, type FormulaVoiceSpeechGap } from './speech-cache.ts';
 import { readFormulaScriptScope } from './analysis-scope.ts';
 import { formulaScriptFixedCopiesOne } from './script-contract.ts';
+import { readFormulaVoiceRow, readTopicPlanVoiceRow, readSharedBatchVoiceMode, syncTopicPlanVoiceMode } from '../batch-voice-mode.ts';
 
 export interface FormulaSavedSettings {
   id: string; revision: number; scriptsSessionId: string; settings: FormulaSettings; totalCopies: number; createdAt: string;
@@ -23,6 +24,8 @@ export interface FormulaSavedSettings {
 export interface FormulaSettingsView {
   inputRevision: number; scriptsSessionId: string | null; scripts: FormulaScriptRow[];
   hasPendingScripts: boolean; editable: boolean; stale: boolean;
+  /** 工单 11：策划与生成设置共用的批次当前声音方式；未保存设置时作为默认值显示。 */
+  batchVoiceMode: 'mixed' | 'narration';
   /** 已确认的 AI 脚本：每行固定 1 份，多出的份数已经是独立的脚本行。 */
   viralConfirmed: boolean;
   /** 只有这些稿固定 1 份；追加到 AI 批次的手写稿不在此列。 */
@@ -59,6 +62,17 @@ export function readFormulaSettings(db: Database.Database, projectId: string, ba
     ...stored,
     production: parseFormulaProductionSettings(stored.production), timing: parseFormulaTimingSettings(stored.timing),
   } : null;
+  const topicVoice = readTopicPlanVoiceRow(db, projectId, batchId);
+  const formulaVoice = readFormulaVoiceRow(db, projectId, batchId);
+  const topicIsCurrent = Boolean(topicVoice?.mode) && (!formulaVoice
+    || !Number.isFinite(Date.parse(topicVoice!.updatedAt)) || !Number.isFinite(Date.parse(formulaVoice.createdAt))
+    || Date.parse(topicVoice!.updatedAt) >= Date.parse(formulaVoice.createdAt));
+  if (settings && topicVoice?.mode && topicIsCurrent) {
+    settings.production = { ...settings.production,
+      audio: { ...settings.production.audio, mode: topicVoice.mode as 'mixed' | 'narration' } };
+  }
+  const sharedVoice = readSharedBatchVoiceMode(db, projectId, batchId);
+  const batchVoiceMode: 'mixed' | 'narration' = sharedVoice === 'narration' ? 'narration' : 'mixed';
   if (settings && !isViralPlatform(settings.platform)) delete settings.platform;
   const saved = record && settings ? { id: record.id, revision: record.revision, scriptsSessionId: record.scriptsSessionId,
     settings, totalCopies: settings.selections.reduce((total, item) => total + item.copies, 0), createdAt: record.createdAt } : null;
@@ -68,6 +82,7 @@ export function readFormulaSettings(db: Database.Database, projectId: string, ba
   // 待分析数按这次选中的脚本算，和生成前检查一致；还没选脚本时退回全部脚本。
   const scope = readFormulaScriptScope(db, projectId, batchId, scripts);
   return { inputRevision: inputs.revision, scriptsSessionId: inputs.scripts?.sessionId ?? null,
+    batchVoiceMode,
     scripts, editable, viralConfirmed: isViralConfirmedScripts(db, projectId, batchId, inputs.scripts?.sessionId ?? null),
     fixedCopiesOneKeys,
     hasPendingScripts: inputs.drafts.some(draft => draft.kind === 'scripts' && draft.baseRevision === inputs.revision),
@@ -118,12 +133,17 @@ export async function saveFormulaSettings(db: Database.Database, projectId: stri
     }
     if (JSON.stringify(selectFormulaMusicPool(db, settings.bgm)) !== JSON.stringify(checkedMusic)) throw new BatchDomainError('conflict', '核验期间曲库已变化，请重新保存设置');
     const revision = current.saved?.revision ?? 0;
+    const syncNow = new Date().toISOString();
     if (current.saved?.scriptsSessionId === input.scriptsSessionId && JSON.stringify(current.saved.settings) === contentJson
-      && (revision === input.expectedSettingsRevision || revision === input.expectedSettingsRevision + 1)) return current;
+      && (revision === input.expectedSettingsRevision || revision === input.expectedSettingsRevision + 1)) {
+      syncTopicPlanVoiceMode(db, projectId, batchId, settings.production.audio.mode, syncNow);
+      return readFormulaSettings(db, projectId, batchId);
+    }
     if (revision !== input.expectedSettingsRevision) throw new BatchDomainError('conflict', '设置已在其他页面更新，请重新读取后保存');
     const collection = getFormulaCollection(db, projectId, batchId)!;
     db.prepare(`INSERT INTO live_mixcut_formula_settings (id,collectionId,revision,scriptsSessionId,contentJson,createdAt) VALUES (?,?,?,?,?,?)`)
       .run(randomUUID(), collection.id, revision + 1, input.scriptsSessionId, contentJson, new Date().toISOString());
+    syncTopicPlanVoiceMode(db, projectId, batchId, settings.production.audio.mode, syncNow);
     return readFormulaSettings(db, projectId, batchId);
   }).immediate();
 }

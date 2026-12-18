@@ -21,6 +21,8 @@ export interface FormulaGenerationProgress {
   counts: FormulaGenerationCounts;
   items: Array<{ planId: string; scriptNumber: string; copyIndex: number; phase: string;
     status: 'pending' | 'running' | 'needs_attention' | 'ready'; detail: string; retryTaskId: string | null;
+    /** 现有任务尝试计数与最近一次进度说明（来自 live_mixcut_tasks/task_attempts，不编造）。 */
+    attemptCount?: number; attemptDescription?: string;
     /** 这句匹配没拿到结果：可按条重试逐句匹配，而不是整批重来。 */
     retryMatching?: boolean;
     /** 只有当前修订的内部整稿合成失败或取消时才允许逐行回退。 */
@@ -107,7 +109,8 @@ export function readFormulaGenerationProgress(db: Database.Database, projectId: 
   const outputs = db.prepare(`SELECT o.planId,o.scriptNumber,o.copyIndex FROM live_mixcut_formula_generation_outputs o
     JOIN live_mixcut_output_plans p ON p.id=o.planId WHERE o.requestId=? ORDER BY p.seq`).all(request.id) as
     Array<{ planId: string; scriptNumber: string; copyIndex: number }>;
-  const stages = db.prepare(`SELECT s.id,s.planId,s.kind,t.id AS taskId,t.status,a.errorMessage,
+  const stages = db.prepare(`SELECT s.id,s.planId,s.kind,t.id AS taskId,t.status,t.attemptCount AS taskAttemptCount,
+      a.errorMessage,a.progressJson AS attemptProgressJson,
       r.resultJson, json_extract(n.inputJson,'$.unifiedNarrationVersion') AS narrationVersion
     FROM live_mixcut_formula_execution_stages s
     JOIN live_mixcut_formula_stages latest ON latest.id=s.selectionStageId
@@ -119,9 +122,27 @@ export function readFormulaGenerationProgress(db: Database.Database, projectId: 
     WHERE s.requestId=? AND (s.kind NOT IN ('voice','voice_narration') OR s.revision=(
       SELECT MAX(v.revision) FROM live_mixcut_formula_voice_stages v WHERE v.selectionStageId=s.selectionStageId
     ))`).all(request.id) as Array<{ id: string; planId: string; kind: StageKind; taskId: string | null;
-      status: string | null; errorMessage: string | null; resultJson: string | null; narrationVersion: string | null }>;
+      status: string | null; taskAttemptCount: number | null; attemptProgressJson: string | null;
+      errorMessage: string | null; resultJson: string | null; narrationVersion: string | null }>;
   const byPlan = new Map<string, typeof stages>();
   for (const stage of stages) byPlan.set(stage.planId, [...(byPlan.get(stage.planId) ?? []), stage]);
+  const attemptsByPlan = new Map<string, { attemptCount: number; attemptDescription?: string }>();
+  for (const stage of stages) {
+    const count = Number(stage.taskAttemptCount ?? 0);
+    const existing = attemptsByPlan.get(stage.planId);
+    if (existing && existing.attemptCount >= count) continue;
+    let description: string | undefined;
+    if (stage.attemptProgressJson) {
+      try {
+        const progress = JSON.parse(stage.attemptProgressJson) as { description?: unknown; phase?: unknown };
+        if (typeof progress.description === 'string' && progress.description.trim()) description = progress.description.trim();
+      } catch { /* 旧进度说明损坏不阻断状态读取 */ }
+    }
+    attemptsByPlan.set(stage.planId, {
+      attemptCount: Math.max(existing?.attemptCount ?? 0, count),
+      ...(description ? { attemptDescription: description } : existing?.attemptDescription ? { attemptDescription: existing.attemptDescription } : {}),
+    });
+  }
   const cardMap = new Map(cards.map(card => [card.planId, card]));
   const items: FormulaGenerationProgress['items'] = outputs.map(output => {
     const card = cardMap.get(output.planId);
@@ -194,9 +215,13 @@ export function readFormulaGenerationProgress(db: Database.Database, projectId: 
     return { ...base, phase: card?.productionReady ? '生成审片封面' : chain.length ? '等待下一阶段' : '选片',
       status: card?.coverTask?.status === 'running' ? 'running' : 'pending', detail: '尚未完成制作，请等待后台处理。' };
   });
-  const counts = summarizeFormulaGeneration(items);
-  return { requestId: request.id, batchVersionId: request.batchVersionId, total: items.length,
+  const itemsWithAttempts = items.map(item => {
+    const attempt = attemptsByPlan.get(item.planId);
+    return attempt ? { ...item, ...attempt } : item;
+  });
+  const counts = summarizeFormulaGeneration(itemsWithAttempts);
+  return { requestId: request.id, batchVersionId: request.batchVersionId, total: itemsWithAttempts.length,
     ready: counts.ready, needsAttention: counts.needsReview,
-    pending: items.length - counts.ready - counts.needsReview, finished: items.length > 0 && counts.ready === items.length,
-    inputRevisionOpen: !!readFormulaInputEditing(db, projectId, batchId).revisionId, counts, items };
+    pending: itemsWithAttempts.length - counts.ready - counts.needsReview, finished: itemsWithAttempts.length > 0 && counts.ready === itemsWithAttempts.length,
+    inputRevisionOpen: !!readFormulaInputEditing(db, projectId, batchId).revisionId, counts, items: itemsWithAttempts };
 }

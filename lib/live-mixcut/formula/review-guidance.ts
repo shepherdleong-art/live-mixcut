@@ -356,10 +356,6 @@ function decisionOf(candidate: FormulaLineMatchCandidate): 'eligible' | 'rejecte
   return candidate.eligible ? 'eligible' : 'rejected';
 }
 
-function sortedUnique(values: readonly string[]): string[] {
-  return [...new Set(values.filter(Boolean))].sort((left, right) => left.localeCompare(right));
-}
-
 /**
  * 构建只读指导模型。输入全部由调用方准备；本函数不读库、不写库、不调模型。
  */
@@ -920,13 +916,15 @@ function buildMarkers(input: ReviewGuidanceInput, boundMatch: ReviewGuidanceMatc
   // 仅来自 04/共享建议输入（当前没有就完全省略 continuity_risk / suggestion）。
   for (const [index, advisory] of (input.advisories ?? []).entries()) {
     if (!advisory || !ADVISORY_KINDS.has(advisory.kind) || typeof advisory.message !== 'string' || !advisory.message.trim()) continue;
+    const anchor = advisory.lineIndex !== undefined ? anchors.get(advisory.lineIndex) ?? {} : {};
     const id = advisory.id ?? `${advisory.kind}:${advisory.lineIndex ?? ''}:${advisory.bodyTimeUs ?? ''}:${(advisory.evidenceHash ?? hashOf(advisory.message)).replace(/^sha256:/, '').slice(0, 16)}:${index}`;
     markers.push({
       id, kind: advisory.kind, level: advisory.level ?? (advisory.kind === 'suggestion' ? 'advice' : 'info'),
       message: advisory.message,
-      ...(advisory.bodyTimeUs !== undefined ? { bodyTimeUs: advisory.bodyTimeUs } : {}),
-      ...(advisory.clipId ? { clipId: advisory.clipId } : {}),
-      ...(advisory.gapId ? { gapId: advisory.gapId } : {}),
+      ...(advisory.bodyTimeUs !== undefined ? { bodyTimeUs: advisory.bodyTimeUs }
+        : anchor.bodyTimeUs !== undefined ? { bodyTimeUs: anchor.bodyTimeUs } : {}),
+      ...(advisory.clipId ? { clipId: advisory.clipId } : anchor.clipId ? { clipId: anchor.clipId } : {}),
+      ...(advisory.gapId ? { gapId: advisory.gapId } : anchor.gapId ? { gapId: anchor.gapId } : {}),
       ...(advisory.cueId ? { cueId: advisory.cueId } : {}),
       ...(advisory.soundId ? { soundId: advisory.soundId } : {}),
       ...(advisory.lineIndex !== undefined ? { lineIndex: advisory.lineIndex } : {}),

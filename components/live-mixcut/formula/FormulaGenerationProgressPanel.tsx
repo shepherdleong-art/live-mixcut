@@ -4,7 +4,8 @@ import { useState } from 'react';
 import type { FormulaGenerationProgress } from '@/lib/live-mixcut/formula/progress';
 import { NARRATION_FALLBACK_LABEL, showsNarrationFallbackAction } from '@/lib/live-mixcut/formula/trial-rules';
 
-export default function FormulaGenerationProgressPanel({ progress, controlState, busy, onControl, onRetry, onReview, onHandleItem, onManualSpeech, onRetryMatching, onFallbackNarration }: {
+export default function FormulaGenerationProgressPanel({ progress, controlState, busy, onControl, onRetry, onReview, onHandleItem, onManualSpeech, onRetryMatching, onFallbackNarration, onRetryFailed }: {
+  onRetryFailed?: (taskIds: string[]) => void | Promise<void>;
   progress: FormulaGenerationProgress; controlState: 'running' | 'paused' | 'stopped'; busy: boolean;
   onControl: (action: 'pause' | 'resume' | 'stop') => void; onRetry: (taskId: string) => void; onReview: () => void;
   /** 标红项没有可重试任务时，跳转到该成片的处理入口；阶段用于决定落到第几步。 */
@@ -19,6 +20,9 @@ export default function FormulaGenerationProgressPanel({ progress, controlState,
   const [showAll, setShowAll] = useState(false);
   const drafts = progress.items.filter(item => item.phase === '待补镜' && item.shotGaps?.length);
   const canReview = progress.ready > 0 || drafts.length > 0;
+  const failedTaskIds = [...new Set(progress.items
+    .filter(item => item.status === 'needs_attention' && item.retryTaskId)
+    .map(item => item.retryTaskId!))];
   return <section className="card sticky bottom-0 z-10 shrink-0 max-h-[min(21rem,38vh)] overflow-y-auto bg-surface px-4 py-2.5"
     aria-label="实拍制作进度" data-testid="generation-progress">
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -30,6 +34,10 @@ export default function FormulaGenerationProgressPanel({ progress, controlState,
         {!progress.finished && controlState !== 'stopped' && <>
           <button type="button" className="btn-secondary text-xs" disabled={busy} onClick={() => onControl(controlState === 'paused' ? 'resume' : 'pause')}>{controlState === 'paused' ? '继续批次' : '暂停批次'}</button>
           <button type="button" className="btn-secondary text-xs" disabled={busy} onClick={() => onControl('stop')}>停止批次</button>
+          {onRetryFailed && failedTaskIds.length > 0 && controlState === 'running' && <button type="button" className="btn-secondary text-xs"
+            disabled={busy} data-testid="generation-retry-failed" onClick={() => void onRetryFailed(failedTaskIds)}>
+            仅重试失败项（{failedTaskIds.length}）
+          </button>}
         </>}
         {/* 停止批次只让没做完的活停手；已经做好的成片仍要能进去审，所以这里只看数量。 */}
         <button type="button" className="btn-primary text-xs" disabled={!canReview}
@@ -51,7 +59,8 @@ export default function FormulaGenerationProgressPanel({ progress, controlState,
       <div className="mt-2 max-h-[min(16rem,30vh)] overflow-auto">
       {(showAll ? progress.items : progress.items.slice(0, 10)).map(item => <div key={item.planId} className="flex items-start justify-between gap-3 border-t border-hairline py-2 text-sm"
         data-testid={`progress-item-${item.planId}`} data-phase={item.phase} data-status={item.status}>
-        <div><p className={item.status === 'needs_attention' ? 'text-fail' : 'text-ink'}>脚本 {item.scriptNumber} · 第 {item.copyIndex} 份 · {item.phase}{item.status === 'needs_attention' ? '（需处理）' : ''}</p>
+        <div><p className={item.status === 'needs_attention' ? 'text-fail' : 'text-ink'}>脚本 {item.scriptNumber} · 第 {item.copyIndex} 份 · {item.phase}{item.status === 'needs_attention' ? '（需处理）' : ''}
+          {item.attemptCount ? <span className="ml-1 text-xs text-ink-secondary">· 尝试 {item.attemptCount}{item.attemptDescription ? ` · ${item.attemptDescription}` : ''}</span> : null}</p>
           <p className="mt-1 text-xs text-ink-secondary">{item.detail}</p></div>
         {item.status === 'needs_attention' && <div className="flex shrink-0 flex-wrap justify-end gap-2">
           {item.retryTaskId && <button type="button" className="btn-secondary text-xs" disabled={busy || controlState !== 'running'} onClick={() => onRetry(item.retryTaskId!)}>{item.phase === '排时间' ? '重新排时间' : '重试此步骤'}</button>}

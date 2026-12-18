@@ -463,6 +463,32 @@ try {
   await expect(page.getByTestId('script-tab-settings')).toHaveAttribute('aria-pressed', 'true', { timeout: 20_000 });
   await expect(page.getByTestId('settings-selection-summary')).toContainText('已选', { timeout: 20_000 });
 
+  // 工单 11：写稿后改声音方式 = 策划与生成设置共用批次当前值；已审正文不改并说明影响范围。
+  const planBefore = await apiJson(`/api/live-mixcut/viral/topic-plan?${query}`);
+  const changedVoice = await apiJson(`/api/live-mixcut/viral/topic-plan/settings?${query}`, {
+    expectedRevision: planBefore.revision, patch: { voiceMode: 'narration' },
+  }, 'PATCH');
+  assert.equal(changedVoice.view.settings.voiceMode, 'narration');
+  assert.match(changedVoice.impact.notes.join('；'), /声音方式已改为「统一配音」/);
+  assert.match(changedVoice.impact.notes.join('；'), /已审正文保留不改/);
+  assert.match(changedVoice.impact.notes.join('；'), /重新配镜、配音、排时间并重新审核/);
+  const sharedSettings = await apiJson(`/api/live-mixcut/batches/${b}/formula/settings?projectId=${encodeURIComponent(p)}`);
+  assert.equal(sharedSettings.batchVoiceMode, 'narration', '生成设置默认读共用批次当前声音方式');
+  const draftAfterVoice = await apiJson(`/api/live-mixcut/viral/write-runs?projectId=${encodeURIComponent(p)}&batchId=${encodeURIComponent(b)}&drafts=1`);
+  assert(draftAfterVoice.scripts.every(row => row.status !== 'ready' || row.bodyText.trim().length > 0), '改声音方式不删改已审正文');
+  await page.reload({ waitUntil: 'networkidle' });
+  await openModelAndScripts();
+  await page.getByTestId('script-tab-review').click();
+  await expect(page.getByTestId('draft-review')).toBeVisible({ timeout: 15_000 });
+  await page.getByTestId('draft-to-settings').click();
+  await expect(page.getByTestId('script-tab-settings')).toHaveAttribute('aria-pressed', 'true', { timeout: 20_000 });
+  await expect(page.getByTestId('settings-selection-summary')).toContainText('已选', { timeout: 20_000 });
+  await expect(page.getByRole('radio', { name: '统一配音', exact: true })).toBeChecked({ timeout: 10_000 });
+  await expect(page.getByRole('button', { name: '保存生成设置', exact: true })).toBeVisible();
+  await page.getByRole('radio', { name: '原声优先，其余配音', exact: true }).check();
+  await expect(page.getByTestId('voice-mode-impact')).toContainText('声音方式已改为「原声＋配音」');
+  await expect(page.getByTestId('voice-mode-impact')).toContainText('已审正文保留不改');
+
   assert.deepEqual(pageErrors, [], '页面无未处理异常');
   assert.deepEqual(state.errors, [], '假模型夹具无契约失败');
   fs.writeFileSync(path.join(evidence, 'report.json'), JSON.stringify({

@@ -11,6 +11,7 @@ import { assertFormulaBatch, getFormulaCollection } from './collection-store.ts'
 import { readFormulaSettings } from './settings-store.ts';
 import { formulaExecutionAvailable } from './execution-gate.ts';
 import { assertFormulaNarrationAudio, inspectFormulaNarrationAudio, type FormulaNarrationAudio } from './narration.ts';
+import { syncFormulaSettingsVoiceMode, syncTopicPlanVoiceMode } from '../batch-voice-mode.ts';
 
 export interface FormulaExternalNarration {
   id: string; scriptKey: string; scriptsSessionId: string; revision: number; baseInputRevision: number;
@@ -162,6 +163,11 @@ export async function saveFormulaExternalNarration(db: Database.Database, projec
         .run(id, collection.id, input.scriptsSessionId, input.scriptKey, input.expectedNarrationRevision + 1, input.expectedInputRevision, inputHash,
           JSON.stringify({ formatVersion: 1, origin: 'external', text: current.item.text, filename, srt: input.remove ? null : input.srt, audio }), now);
       db.prepare('UPDATE live_mixcut_formula_collections SET revision=revision+1,updatedAt=? WHERE id=?').run(now, collection.id);
+      // 整篇外部录音只支持统一配音；导入（非移除）即同步批次当前声音方式，策划与生成设置读同一值。
+      if (!input.remove) {
+        syncTopicPlanVoiceMode(db, projectId, batchId, 'narration', now);
+        syncFormulaSettingsVoiceMode(db, projectId, batchId, 'narration', now);
+      }
       return readFormulaExternalNarrations(db, projectId, batchId);
     }).immediate();
     committed = result.items.some(item => item.saved?.id === id);

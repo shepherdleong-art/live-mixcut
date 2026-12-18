@@ -547,6 +547,16 @@ export default function LiveMixcutTaskPanel({ projectId }: LiveMixcutTaskPanelPr
     }
   }
 
+  /** 仅重试进度里失败的指定任务；已成功与人工修改的成片保持不动。 */
+  async function retryFailedFormulaTasks(taskIds: string[]) {
+    if (!selectedBatchId || !taskIds.length) return;
+    for (const taskId of taskIds) {
+      const failure = await retryRenderTask(taskId);
+      if (failure) return;
+    }
+    setFeedback({ kind: 'success', message: `已仅重试 ${taskIds.length} 个失败步骤；已完成项与人工修改保留。` });
+  }
+
   async function reviewPlans(items: BatchReviewTarget[], decision: 'approved' | 'rework' | 'cancelled'): Promise<boolean> {
     if (!selectedBatchId) return false;
     if (items.length === 0) {
@@ -864,7 +874,8 @@ export default function LiveMixcutTaskPanel({ projectId }: LiveMixcutTaskPanelPr
       onReview={() => { setReviewFocus(null); setActiveStep(2); }}
       onHandleItem={handleProgressItem} onManualSpeech={planId => setManualSpeechPlanId(planId)}
       onRetryMatching={planId => void retryFormulaMatching(planId)}
-      onFallbackNarration={planId => void fallbackFormulaNarration(planId)} /> : null;
+      onFallbackNarration={planId => void fallbackFormulaNarration(planId)}
+      onRetryFailed={taskIds => void retryFailedFormulaTasks(taskIds)} /> : null;
   // 第三步不再用进度条重复时间轴的状态，但暂停/停止批次仍要在顶栏可用。
   const batchControls = activeStep === 2 && workspace && formulaGeneration && !formulaGeneration.finished
     && workspace.batch.controlState !== 'stopped' ? (
