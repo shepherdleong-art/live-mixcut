@@ -16,6 +16,7 @@ import { assetFingerprintDigest } from '../fingerprint-format.ts';
 import { writeLog } from '../../logger.ts';
 import { processLifecycle } from '../../process-lifecycle.ts';
 import { mediaWorkPools, withMediaLane } from '../../media-core/media-work-pool.ts';
+import { notifyPreviewProxySettled } from '../formula/preparation-wake.ts';
 
 /**
  * 预览代理后台队列。
@@ -142,9 +143,10 @@ export function waitForAnalysisProxy(db: Database.Database, assetId: string): Pr
   return promise;
 }
 
-function notifyCompletion(state: QueueState, assetId: string) {
+function notifyCompletion(state: QueueState, assetId: string, projectId: string) {
   state.completions?.get(assetId)?.resolve();
   state.completions?.delete(assetId);
+  notifyPreviewProxySettled(state.db, projectId, assetId);
 }
 
 /** 调整已排队的条目，不改变哪一批请求了它。 */
@@ -272,7 +274,7 @@ export function cancelBatchPreviewProxies(db: Database.Database, projectId: stri
     if (item.projectId !== projectId) return true;
     item.batchIds.delete(batchId);
     const keep = item.manual || item.batchIds.size > 0;
-    if (!keep) notifyCompletion(state, item.assetId);
+    if (!keep) notifyCompletion(state, item.assetId, item.projectId);
     return keep;
   });
 }
@@ -388,7 +390,7 @@ async function generateQueuedProxy(state: QueueState, next: ActiveItem, row: Pre
   } finally {
     processLifecycle.requestControllers.delete(controller);
     state.active.delete(next.assetId);
-    notifyCompletion(state, next.assetId);
+    notifyCompletion(state, next.assetId, next.projectId);
   }
 }
 
@@ -419,7 +421,7 @@ export function kickPreviewProxyQueue(db: Database.Database): void {
     }
     state.pending.splice(index, 1);
     if (!row || !target || isProxyReadable(row) || row.status === 'not_needed') {
-      notifyCompletion(state, next.assetId);
+      notifyCompletion(state, next.assetId, next.projectId);
       continue;
     }
     const active = { projectId: next.projectId, assetId: next.assetId, target, progressPercent: null };
@@ -447,6 +449,12 @@ export function holdPreviewProxyQueueForTests(db: Database.Database): () => void
   let release!: () => void;
   state.gate = new Promise<void>(resolve => { release = resolve; });
   return release;
+}
+
+/** 测试用：注入编码/探测等代理生成选项（例如用可控闸门包裹真实 FFmpeg）。 */
+export function setPreviewProxyQueueOptionsForTests(db: Database.Database, options: GenerateProxyOptions): void {
+  const state = stateFor(db);
+  state.options = { ...state.options, ...options };
 }
 
 /** 测试用：直接等待当前队列清空。 */
