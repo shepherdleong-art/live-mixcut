@@ -18,7 +18,7 @@ import { withMediaLane } from '../media-work-pool.ts';
 import { FORMULA_MATERIAL_FOLDER_METHOD } from '../../live-mixcut/formula/material-folders.ts';
 import {
   MATERIAL_VISION_GRID_METHOD, materialActionWindow, prepareMaterialActionGrids, prepareMaterialVisionGrid,
-  type MaterialGridCapacity, type MaterialGridImageReport,
+  prepareMaterialIndependentFrames, type MaterialGridCapacity, type MaterialGridImageReport,
 } from './material-vision-grid.ts';
 import type { MaterialSteadyEdges } from './material-steady-edges.ts';
 import { prepareLunaVideo } from '../luna-boundary/probe.ts';
@@ -29,8 +29,14 @@ import {
   VIDEO_ACTION_MAX_FRAMES, VIDEO_ANALYSIS_SYSTEM_PROMPT, VIDEO_BOUNDARY_REVIEW_EDGE_WINDOW_US,
   VIDEO_BOUNDARY_REVIEW_FRAMES_PER_EDGE, VIDEO_BOUNDARY_REVIEW_MAX_FRAMES, VIDEO_BOUNDARY_REVIEW_SYSTEM_PROMPT,
   VIDEO_FOLDER_CLASSIFICATION_SYSTEM_PROMPT, VIDEO_GRID_ANALYSIS_SYSTEM_PROMPT,
+  VIDEO_SELLING_POINT_ANALYSIS_SYSTEM_PROMPT,
   type VideoActionFrame, type VideoBoundaryReviewFrame,
 } from './video-analysis-prompt.ts';
+import {
+  MATERIAL_SELLING_POINT_EVIDENCE_SET_VERSION, MATERIAL_SELLING_POINT_SAMPLE_COUNT,
+  normalizeSellingPointVisionEvidence, type MaterialSellingPointEvidenceSet,
+  type SellingPointVisionRequest,
+} from '../../live-mixcut/formula/material-selling-point-evidence.ts';
 
 export {
   VIDEO_ACTION_MAX_FRAMES, VIDEO_BOUNDARY_REVIEW_EDGE_WINDOW_US,
@@ -144,6 +150,7 @@ interface RawAnalysis {
   speech?: unknown;
   effectiveRange?: unknown;
   finalSecond?: unknown;
+  sellingPointEvidence?: unknown;
 }
 
 /** 模型给的动作打点，已从帧编号换成素材里的时间。 */
@@ -293,6 +300,11 @@ export interface VideoContentAnalysis {
   folders?: unknown;
   /** 产生 folders 时使用的用途词表版本；旧分析没有该字段，视为旧词表。 */
   foldersMethod?: string;
+  /**
+   * 工单 03：方案 C 定向首轮保存的版本化逐项卖点画面证据（按库版本/摘要需求指纹/模型配置绑定）。
+   * 旧通用观察没有这个字段；缺它时不得推定任何定向结论。
+   */
+  sellingPointEvidence?: MaterialSellingPointEvidenceSet;
 }
 
 export function readVideoCombinedBoundary(raw: unknown, frames: readonly VideoActionFrame[],
@@ -1190,8 +1202,15 @@ export async function analyzeVideoWithVision(input: {
   imageCapacity?: Partial<MaterialGridCapacity>;
   /** 卖点库只是可选参考：素材分析发生在导入详情页之前，默认不传。 */
   sellingPointLibrary?: readonly string[];
+  /**
+   * 工单 03 方案 C 定向首轮：带已核验卖点库的可见要求，只发 ≤10 张按真实视频流首尾均匀取到的独立分图。
+   * 给到就走独立分图路径（默认不用宫格），一次请求同时返回基础观察与逐项画面证据。
+   */
+  sellingPointVision?: SellingPointVisionRequest;
 }, runtime: { complete?: CompleteVisualJson; assertCurrent?: () => Promise<void> } = {}): Promise<VideoContentAnalysis> {
   input.signal?.throwIfAborted();
+  const sellingPointVision = input.sellingPointVision;
+  if (sellingPointVision) return analyzeVideoWithSellingPointVision({ ...input, sellingPointVision }, runtime);
   const grid = input.dynamicGrid
     ? await prepareMaterialVisionGrid(input, { includeDenseTail: input.combinedBoundary, capacity: input.imageCapacity })
     : null;
@@ -1310,6 +1329,116 @@ export async function analyzeVideoWithVision(input: {
   };
 }
 
+/**
+ * 方案 C 定向首轮（工单 03）：真实视频流首帧到末帧均匀取 ≤10 张不同时间的独立分图，
+ * 一次视觉请求同时拿基础观察（summary/sellingPoints/qualityIssues/coverFrames/action/actions/
+ * speech/folders/初判有效片段）和逐项卖点证据；不发送宫格、不为边界重发小图，精确动作/边界
+ * 仍由后续既有局部/端点复核按需处理。时间留在输入视频流（代理）基准，随后由 originalObservation
+ * 经 analysisClock 映射回原片；去重/不足 10 张不重复由采样器与抽帧器保证。
+ */
+async function analyzeVideoWithSellingPointVision(input: {
+  filePath: string;
+  videoJobId: string;
+  providerId: string;
+  model?: string;
+  cacheDir: string;
+  signal?: AbortSignal;
+  sourceName?: string | null;
+  logicalCode?: string | null;
+  materialFields?: Record<string, string>;
+  combinedBoundary?: boolean;
+  dynamicGrid?: boolean;
+  actionEvidence?: boolean;
+  imageCapacity?: Partial<MaterialGridCapacity>;
+  sellingPointLibrary?: readonly string[];
+  sellingPointVision: SellingPointVisionRequest;
+}, runtime: { complete?: CompleteVisualJson; assertCurrent?: () => Promise<void> } = {}): Promise<VideoContentAnalysis> {
+  const request = input.sellingPointVision;
+  const sampled = await prepareMaterialIndependentFrames(input, {
+    count: MATERIAL_SELLING_POINT_SAMPLE_COUNT, capacity: input.imageCapacity,
+  });
+  input.signal?.throwIfAborted();
+  const durationUs = sampled.timing.durationUs;
+  const startUs = sampled.timing.sourceStartUs;
+  const frames: VideoActionFrame[] = sampled.frames.map(frame => ({ index: frame.index, timeUs: frame.timeUs }));
+  const gaps = frames.slice(1).map((frame, index) => frame.timeUs - frames[index]!.timeUs);
+  const stepUs = gaps.length ? Math.max(...gaps) : 0;
+  const coverage: VideoFrameCoverage = {
+    frameCount: frames.length,
+    firstFrameUs: frames[0]?.timeUs ?? 0,
+    lastFrameUs: frames[frames.length - 1]?.timeUs ?? 0,
+    frameTimesUs: frames.map(frame => frame.timeUs),
+    firstDecodableUs: sampled.firstFrameTimeUs,
+    lastDecodableUs: sampled.lastFrameTimeUs,
+    coversFirst: Boolean(frames.length) && Math.abs(frames[0]!.timeUs - sampled.firstFrameTimeUs) <= 1_000,
+    coversLast: Boolean(frames.length) && Math.abs(frames[frames.length - 1]!.timeUs - sampled.lastFrameTimeUs) <= 1_000,
+    stepUs,
+    maxGapUs: stepUs,
+    problems: [],
+  };
+  const images = sampled.images.map(image => ({
+    mimeType: 'image/jpeg' as const, imageBase64: image.imageBase64, label: image.label,
+  }));
+  const complete = runtime.complete ?? (await import('../../script-providers/index.ts')).completeJson;
+  const provider = { providerId: input.providerId, ...(input.model ? { model: input.model } : {}), signal: input.signal };
+  const raw = await complete<RawAnalysis>({
+    ...provider,
+    systemPrompt: VIDEO_SELLING_POINT_ANALYSIS_SYSTEM_PROMPT,
+    userPrompt: buildVideoAnalysisPrompt({
+      sourceName: input.sourceName ?? null, logicalCode: input.logicalCode,
+      materialFields: input.materialFields, durationUs, frames, stepUs,
+      combinedBoundary: input.combinedBoundary,
+      sellingPointLibrary: input.sellingPointLibrary,
+      sellingPointVision: request.context,
+      actionEvidence: input.actionEvidence,
+    }),
+    temperature: 0.2,
+    images,
+  });
+  input.signal?.throwIfAborted();
+  const action = readVideoActionMarks(raw.action, frames, durationUs, stepUs, false);
+  const boundary = resolveAutomaticVideoBoundary({ durationUs });
+  const summary = typeof raw.summary === 'string' ? raw.summary.trim() : '';
+  const semanticTags = strings(raw.semanticTags);
+  const coverFrameTimesUs = (Array.isArray(raw.coverFrames) ? raw.coverFrames : []).map(Number)
+    .filter(index => Number.isInteger(index) && index >= 1 && index <= frames.length)
+    .map(index => frames[index - 1]!.timeUs);
+  const speechObservation = readVideoSpeechObservation(raw.speech);
+  const actionEvidence = raw.actions === undefined ? undefined
+    : readVideoActionFactsFromResponse(raw.actions, frames, durationUs,
+      input.model ? { providerId: input.providerId, model: input.model } : undefined);
+  const combinedBoundary = input.combinedBoundary
+    ? readVideoCombinedBoundary(raw.effectiveRange, frames, durationUs, coverage) : undefined;
+  const sellingPointEvidence = normalizeSellingPointVisionEvidence(raw.sellingPointEvidence, {
+    request, frames: frames.map(frame => ({ index: frame.index, timeUs: frame.timeUs })),
+  });
+  return {
+    method: VIDEO_BOUNDARY_ANALYSIS_METHOD,
+    durationUs,
+    frameStepUs: stepUs,
+    videoStartUs: startUs,
+    frameCoverage: coverage,
+    ...(combinedBoundary ? { combinedBoundary } : {}),
+    summary,
+    sellingPoints: strings(raw.sellingPoints),
+    semanticTags,
+    usableRanges: videoEffectiveUsableRanges(boundary),
+    qualityIssues: strings(raw.qualityIssues),
+    coverFrameTimesUs,
+    scenes: [{ startUs: 0, endUs: durationUs, description: action.description || summary,
+      labels: semanticTags, qualityScore: 1 }],
+    action,
+    ...(actionEvidence ? { actionEvidence } : {}),
+    boundary,
+    speechObservation,
+    ...('folders' in raw ? { folders: raw.folders, foldersMethod: FORMULA_MATERIAL_FOLDER_METHOD } : {}),
+    sellingPointEvidence: {
+      version: MATERIAL_SELLING_POINT_EVIDENCE_SET_VERSION,
+      entries: [sellingPointEvidence],
+    },
+  };
+}
+
 export interface VideoFolderClassification {
   folders?: unknown;
   reason?: unknown;
@@ -1344,11 +1473,17 @@ export async function classifyVideoMaterialFolders(input: {
 
 export interface VideoContentModel {
   id: string; name: string; model: string;
+  /** 供应商运行方式：进入定向证据绑定指纹，换运行方式不沿用旧证据。 */
+  executionScope?: string;
+  /** 显式配置指纹（可选）；模型容量/提示词版本/采样规格也由指纹函数统一纳入。 */
+  visionConfigFingerprint?: string;
   /** 该模型本次可用的宫格图片容量；由供应商声明或保守兜底决定。 */
   imageCapacity?: MaterialGridCapacity;
   analyze(input: { filePath: string; assetId: string; cacheDir: string; signal: AbortSignal;
     sourceName?: string | null; logicalCode?: string | null; materialFields?: Record<string, string>;
-    combinedBoundary?: boolean; dynamicGrid?: boolean; actionEvidence?: boolean }): Promise<VideoContentAnalysis>;
+    combinedBoundary?: boolean; dynamicGrid?: boolean; actionEvidence?: boolean;
+    /** 工单 03：带已核验卖点可见要求的定向首轮请求（独立分图 + 逐项证据）。 */
+    sellingPointVision?: SellingPointVisionRequest }): Promise<VideoContentAnalysis>;
   /** 已有观察缓存补归类；不需要重新抽帧或上传媒体。 */
   classify?(input: { signal: AbortSignal; sourceName?: string | null; logicalCode?: string | null;
     materialFields?: Record<string, string>; summary: string; scenes: readonly string[];
@@ -1382,7 +1517,7 @@ export async function resolveVideoContentModel(providerId: string): Promise<Vide
       throw new Error('画面分析模型或运行方式已变化，请重新选择');
     }
   };
-  return { ...selected, imageCapacity,
+  return { ...selected, executionScope: executionScope ?? undefined, imageCapacity,
     analyze: async input => {
       await assertSameModel();
       return analyzeVideoWithVision({ ...input, imageCapacity, videoJobId: input.assetId, providerId: selected.id, model: selected.model },

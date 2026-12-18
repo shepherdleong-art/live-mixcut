@@ -26,6 +26,11 @@ import {
 } from '../../media-core/luna-boundary/final-method.ts';
 import { boundaryBindingInputMismatches } from './boundary-inputs.ts';
 import { formulaLunaSpeechTimestampIssue } from './luna-asr-evidence.ts';
+import {
+  MATERIAL_SELLING_POINT_EVIDENCE_SET_VERSION, readMaterialSellingPointEvidenceSet,
+  type MaterialSellingPointEvidence, type MaterialSellingPointEvidenceSet,
+  type SellingPointRequirementEvidence,
+} from './material-selling-point-evidence.ts';
 
 export interface FormulaMaterialAnalysis {
   id: string;
@@ -93,6 +98,12 @@ function toAnalysis(row: AnalysisRow): FormulaMaterialAnalysis {
   if (parsed.actionEvidence !== undefined) {
     if (normalizedActionEvidence) baseAnalysis.actionEvidence = normalizedActionEvidence;
     else delete baseAnalysis.actionEvidence;
+  }
+  // 03：定向卖点证据必须严格按版本读回；旧记录缺字段或未知版本不能当成已证实结论。
+  if (parsed.sellingPointEvidence !== undefined) {
+    const evidenceSet = readMaterialSellingPointEvidenceSet(parsed.sellingPointEvidence);
+    if (evidenceSet) baseAnalysis.sellingPointEvidence = evidenceSet;
+    else delete baseAnalysis.sellingPointEvidence;
   }
   const analysis = boundary
     ? { ...baseAnalysis, boundary, usableRanges: videoEffectiveUsableRanges(boundary) }
@@ -238,6 +249,118 @@ export function saveFormulaActionEvidence(db: Database.Database, projectId: stri
     WHERE projectId=? AND contentFingerprint=?`).run(JSON.stringify(canonical), projectId, input.contentFingerprint);
   if (result.changes < 1) throw new Error('动作证据保存失败：找不到对应分析行');
   return readFormulaActionEvidence(db, projectId, input.contentFingerprint)!;
+}
+
+/**
+ * 工单 03：定向卖点证据按内容行追加/替换（绑定键 = 卖点库版本 + 摘要/需求指纹 + 模型/配置）。
+ * 只改 analysisJson.sellingPointEvidence；不覆盖基础画面观察、动作/状态事实、边界、
+ * 人工说明或人工有效片段。同一绑定键重写为最新，不同绑定键保留为历史，按绑定精确读取。
+ */
+export function saveFormulaMaterialSellingPointEvidence(db: Database.Database, projectId: string, input: {
+  contentFingerprint: string; set: MaterialSellingPointEvidenceSet;
+}): FormulaMaterialAnalysis {
+  const existing = readFormulaMaterialAnalysis(db, projectId, input.contentFingerprint);
+  if (!existing) throw new Error('卖点证据保存失败：这段素材还没有画面分析');
+  const incoming = readMaterialSellingPointEvidenceSet(input.set);
+  if (!incoming) throw new Error('卖点证据保存失败：版本或结构不正确');
+  const current = readMaterialSellingPointEvidenceSet(existing.analysis.sellingPointEvidence);
+  const merged = new Map<string, MaterialSellingPointEvidence>();
+  for (const entry of current?.entries ?? []) merged.set(entry.bindingKey, entry);
+  for (const entry of incoming.entries) {
+    merged.delete(entry.bindingKey);
+    merged.set(entry.bindingKey, entry);
+  }
+  const entries = [...merged.values()].slice(-16);
+  const nextSet: MaterialSellingPointEvidenceSet = {
+    version: MATERIAL_SELLING_POINT_EVIDENCE_SET_VERSION, entries,
+  };
+  const result = db.prepare(`UPDATE live_mixcut_formula_material_analysis
+    SET analysisJson=json_set(analysisJson, '$.sellingPointEvidence', json(?))
+    WHERE projectId=? AND contentFingerprint=?`)
+    .run(JSON.stringify(nextSet), projectId, input.contentFingerprint);
+  if (result.changes < 1) throw new Error('卖点证据保存失败：找不到对应分析行');
+  return readFormulaMaterialAnalysis(db, projectId, input.contentFingerprint)!;
+}
+
+export interface ReadFormulaMaterialSellingPointEvidenceInput {
+  /** 按内容身份读取；或用 batchId + bindingId 按素材绑定读取。 */
+  contentFingerprint?: string;
+  batchId?: string;
+  bindingId?: string;
+  bindingKey?: string;
+  libraryId?: string;
+  libraryRevision?: number;
+  summaryFingerprint?: string;
+  requirementsFingerprint?: string;
+  providerId?: string;
+  model?: string;
+  configFingerprint?: string;
+  requirementId?: string;
+}
+
+export interface FormulaMaterialSellingPointEvidenceRead {
+  contentFingerprint: string | null;
+  matchedBindingKey: string | null;
+  evidence: MaterialSellingPointEvidence | null;
+  requirements: SellingPointRequirementEvidence[];
+  requirement: SellingPointRequirementEvidence | null;
+}
+
+function resolveBindingContentFingerprint(db: Database.Database, projectId: string,
+  input: ReadFormulaMaterialSellingPointEvidenceInput): string | null {
+  if (input.contentFingerprint) return input.contentFingerprint;
+  if (!input.bindingId) return null;
+  if (input.batchId) {
+    const row = db.prepare(`SELECT b.contentFingerprint FROM live_mixcut_formula_asset_bindings b
+      JOIN live_mixcut_formula_collections c ON c.id=b.collectionId
+      WHERE c.projectId=? AND c.batchId=? AND b.id=?`)
+      .get(projectId, input.batchId, input.bindingId) as { contentFingerprint: string } | undefined;
+    return row?.contentFingerprint ?? null;
+  }
+  const row = db.prepare(`SELECT b.contentFingerprint FROM live_mixcut_formula_asset_bindings b
+    JOIN live_mixcut_formula_collections c ON c.id=b.collectionId
+    WHERE c.projectId=? AND b.id=?`)
+    .get(projectId, input.bindingId) as { contentFingerprint: string } | undefined;
+  return row?.contentFingerprint ?? null;
+}
+
+/**
+ * 工单 03 → 04 的只读入口：按素材绑定（batchId+bindingId 或 contentFingerprint）、
+ * 卖点库版本/摘要指纹、模型/配置和需求 ID 读取已保存的定向证据；不写库、不调用模型。
+ * 旧记录、未知版本或无匹配证据时返回 evidence:null / requirements:[]，绝不伪造或猜测。
+ */
+export function readFormulaMaterialSellingPointEvidence(db: Database.Database, projectId: string,
+  input: ReadFormulaMaterialSellingPointEvidenceInput): FormulaMaterialSellingPointEvidenceRead {
+  const contentFingerprint = resolveBindingContentFingerprint(db, projectId, input);
+  if (!contentFingerprint) {
+    return { contentFingerprint: null, matchedBindingKey: null, evidence: null, requirements: [], requirement: null };
+  }
+  const row = readFormulaMaterialAnalysis(db, projectId, contentFingerprint);
+  const set = row?.analysis.sellingPointEvidence ?? null;
+  const candidates = (set?.entries ?? []).filter(entry =>
+    (!input.bindingKey || entry.bindingKey === input.bindingKey)
+    && (!input.libraryId || entry.libraryId === input.libraryId)
+    && (input.libraryRevision === undefined || entry.libraryRevision === input.libraryRevision)
+    && (!input.summaryFingerprint || entry.summaryFingerprint === input.summaryFingerprint)
+    && (!input.requirementsFingerprint || entry.requirementsFingerprint === input.requirementsFingerprint)
+    && (!input.providerId || entry.model.providerId === input.providerId)
+    && (!input.model || entry.model.model === input.model)
+    && (!input.configFingerprint || entry.model.configFingerprint === input.configFingerprint));
+  const evidence = candidates.length ? candidates[candidates.length - 1] : null;
+  if (!evidence) {
+    return { contentFingerprint, matchedBindingKey: null, evidence: null, requirements: [], requirement: null };
+  }
+  const requirements = input.requirementId
+    ? evidence.requirements.filter(item => item.requirementId === input.requirementId)
+    : evidence.requirements.slice();
+  if (input.requirementId && requirements.length === 0) {
+    // 指定了要求 ID 却没有该项记录（例如从未知/已移除要求读取）：不返回任何可被当作证实的证据。
+    return { contentFingerprint, matchedBindingKey: null, evidence: null, requirements: [], requirement: null };
+  }
+  return {
+    contentFingerprint, matchedBindingKey: evidence.bindingKey, evidence,
+    requirements, requirement: requirements[0] ?? null,
+  };
 }
 
 export function materialProfileObservation(shared: FormulaMaterialAnalysis | undefined, promptKey: string,

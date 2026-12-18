@@ -9,10 +9,12 @@ import {
   type MaterialDecoder,
 } from '../hw-decode.ts';
 import { INLINE_TAIL_FRAME_OFFSET, formatInlineTailFrameId, hasFormalTailFrameCoverage } from '../luna-boundary/formal-tail.ts';
-import { prepareLunaVideo, probeLunaVideoStreamTiming } from '../luna-boundary/probe.ts';
+import { prepareLunaVideo, probeLunaVideoStreamTiming, type LunaVideoStreamTiming } from '../luna-boundary/probe.ts';
 import { lunaReviewFrameSelection, type LunaPreparedFrame } from '../luna-boundary/sampling.ts';
-import type { VideoActionFrame } from './video-analysis-prompt.ts';
+import { videoActionFrameLabel, type VideoActionFrame } from './video-analysis-prompt.ts';
 import { MATERIAL_STEADY_FRAME_SIDE, MATERIAL_STEADY_SAMPLE_FPS, readMaterialSteadyEdges } from './material-steady-edges.ts';
+import { VISION_CONSERVATIVE_MAX_ENCODED_BYTES, VISION_CONSERVATIVE_MAX_IMAGES } from '../vision-image-capacity.ts';
+import { MATERIAL_SELLING_POINT_SAMPLE_COUNT } from '../../live-mixcut/formula/material-selling-point-evidence.ts';
 
 /** 宫格方法版本：改单格尺寸/格数策略时要升版本，否则旧缓存会被当成同一种图片布局。 */
 export const MATERIAL_VISION_GRID_METHOD = 'material-vision-grid/2';
@@ -506,4 +508,138 @@ export async function prepareMaterialActionGrids(input: GridInput, source: Prepa
   }));
   input.signal?.throwIfAborted();
   return grids;
+}
+
+/**
+ * 方案 C 定向首轮（工单 03）的独立分图采样：按真实视频流的首个到最后一个不同帧时间
+ * 均匀选最多 count 个时间点（含真实首末帧）；不同帧不足 count 时只取全部不同帧，不重复补帧。
+ * 输入时间已是解码/代理时间基准（微秒），代理→原片映射仍走 analysisClock/originalObservation。
+ */
+export function sampleUniformMaterialFrames<T extends { timeUs: number }>(
+  frames: readonly T[], count = MATERIAL_SELLING_POINT_SAMPLE_COUNT,
+): T[] {
+  const limit = Math.max(1, Math.floor(count));
+  if (!frames.length) return [];
+  const ordered = [...frames].sort((left, right) => left.timeUs - right.timeUs)
+    .filter((frame, index, list) => index === 0 || frame.timeUs > list[index - 1]!.timeUs);
+  if (ordered.length <= limit) return ordered;
+  if (limit === 1) return [ordered[0]!];
+  const first = ordered[0]!;
+  const last = ordered[ordered.length - 1]!;
+  const span = last.timeUs - first.timeUs;
+  const selectedIndexes: number[] = [];
+  const used = new Set<number>();
+  for (let index = 0; index < limit; index += 1) {
+    let chosen = -1;
+    if (index === 0) chosen = 0;
+    else if (index === limit - 1) chosen = ordered.length - 1;
+    else {
+      const target = first.timeUs + (span * index) / (limit - 1);
+      let bestDistance = Number.POSITIVE_INFINITY;
+      for (let candidate = 0; candidate < ordered.length; candidate += 1) {
+        if (used.has(candidate)) continue;
+        const distance = Math.abs(ordered[candidate]!.timeUs - target);
+        if (distance < bestDistance || (distance === bestDistance && candidate < chosen)) {
+          bestDistance = distance;
+          chosen = candidate;
+        }
+      }
+    }
+    if (chosen < 0 || used.has(chosen)) continue;
+    used.add(chosen);
+    selectedIndexes.push(chosen);
+  }
+  return selectedIndexes.sort((left, right) => left - right).map(index => ordered[index]!);
+}
+
+export interface MaterialSampleImageReport {
+  index: number;
+  label: string;
+  bytes: number;
+}
+
+/** 独立分图同样走模型容量检查：超过张数/编码字节上限时拒绝，不截画面、不用重复帧凑数。 */
+export function enforceMaterialSampleCapacity(
+  reports: readonly { bytes: number }[], capacity?: Partial<MaterialGridCapacity>,
+): void {
+  const maxImages = Number.isSafeInteger(capacity?.maxImages) && Number(capacity?.maxImages) > 0
+    ? Number(capacity?.maxImages) : VISION_CONSERVATIVE_MAX_IMAGES;
+  const maxBytes = Number.isSafeInteger(capacity?.maxEncodedBytes) && Number(capacity?.maxEncodedBytes) > 0
+    ? Number(capacity?.maxEncodedBytes) : VISION_CONSERVATIVE_MAX_ENCODED_BYTES;
+  if (reports.length > maxImages) {
+    throw new Error(`分图需要 ${reports.length} 张图，超过所选模型 ${maxImages} 张容量；未截掉画面或降低采样率`);
+  }
+  const bytes = reports.reduce((total, report) => total + report.bytes, 0);
+  if (bytes > maxBytes) {
+    throw new Error(`分图输入 ${bytes} 字节，超过所选模型 ${maxBytes} 字节容量；未压缩或稀释输入`);
+  }
+}
+
+export interface PreparedMaterialIndependentFrames {
+  timing: LunaVideoStreamTiming;
+  /** index 是本次首轮请求里的 1-based 图号；timeUs 是输入视频流相对时间（微秒）。 */
+  frames: Array<{ index: number; timeUs: number; sourcePtsUs: number; file: string }>;
+  images: Array<{ mimeType: 'image/jpeg'; imageBase64: string; label: string }>;
+  reports: MaterialSampleImageReport[];
+  firstFrameTimeUs: number;
+  lastFrameTimeUs: number;
+}
+
+export async function prepareMaterialIndependentFrames(input: GridInput, options?: {
+  count?: number;
+  capacity?: Partial<MaterialGridCapacity>;
+  decoder?: MaterialDecodePlan | MaterialDecodeController;
+  run?: typeof runFfmpeg;
+}): Promise<PreparedMaterialIndependentFrames> {
+  return withMediaLane('analysis', () => prepareMaterialIndependentFramesInner(input, options), input.signal);
+}
+
+async function prepareMaterialIndependentFramesInner(input: GridInput, options?: {
+  count?: number;
+  capacity?: Partial<MaterialGridCapacity>;
+  decoder?: MaterialDecodePlan | MaterialDecodeController;
+  run?: typeof runFfmpeg;
+}): Promise<PreparedMaterialIndependentFrames> {
+  const stat = fs.statSync(input.filePath);
+  const streamTiming = await probeLunaVideoStreamTiming(input);
+  const source = await prepareLunaVideo(input);
+  if (stat.size !== source.source.size || stat.mtimeMs !== source.source.mtimeMs) {
+    throw new Error('素材分图抽帧期间原片发生变化，请重新分析');
+  }
+  const count = options?.count ?? MATERIAL_SELLING_POINT_SAMPLE_COUNT;
+  const selected = sampleUniformMaterialFrames(source.frames, count);
+  if (!selected.length) throw new Error('素材画面抽取失败：没有可抽取的视频帧');
+  const controller = decodeControllerOf(options?.decoder);
+  const rotation = streamTiming.rotation;
+  // 与原有独立分图输入一致的 960 像素缩放框；标签由请求里每张图的 label/提示词时间表提供，不烧进画面。
+  const cell: GridCellResolution = { width: 960, height: 960, labelHeight: 0 };
+  const select = selected.map(frame => `eq(n,${frame.sourceIndex})`).join('+');
+  const { capture } = await captureWithDecode(input, controller, decode =>
+    captureMaterialFrames(input, select, stat, { maxFrames: selected.length, cell, decode, run: options?.run, rotation }),
+  { forceCpuReason: rotation === null ? '显示方向无法确认（镜像或未知 display matrix），改软解' : undefined });
+  if (capture.files.length !== selected.length || capture.times.length !== selected.length) {
+    throw new Error('素材分图抽帧数量与所选时间点不一致，请重试');
+  }
+  for (const [index, frame] of selected.entries()) {
+    if (Math.abs(capture.times[index]! - frame.sourcePtsUs) > 1_000) {
+      throw new Error('素材分图抽帧时刻与视频流时间戳不一致，请重试');
+    }
+  }
+  const images = capture.files.map((file, index) => {
+    const jpeg = fs.readFileSync(file);
+    const label = videoActionFrameLabel({ index: index + 1, timeUs: selected[index]!.timeUs });
+    return { mimeType: 'image/jpeg' as const, imageBase64: jpeg.toString('base64'), label, bytes: jpeg.length };
+  });
+  const reports = images.map((image, index) => ({ index: index + 1, label: image.label, bytes: image.bytes }));
+  enforceMaterialSampleCapacity(reports, options?.capacity);
+  return {
+    timing: { ...source.timing, rotation: streamTiming.rotation },
+    frames: selected.map((frame, index) => ({
+      index: index + 1, timeUs: frame.timeUs, sourcePtsUs: frame.sourcePtsUs, file: capture.files[index]!,
+    })),
+    images: images.map(({ mimeType, imageBase64, label }) => ({ mimeType, imageBase64, label })),
+    reports,
+    firstFrameTimeUs: source.frames[0]!.timeUs,
+    lastFrameTimeUs: source.frames[source.frames.length - 1]!.timeUs,
+  };
 }
