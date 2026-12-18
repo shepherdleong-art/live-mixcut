@@ -1,5 +1,5 @@
 Status: ready-for-agent
-Execution: pending
+Execution: claimed
 Blocked by: 11
 
 # 桌面联调、旧批次兼容与交付验收
