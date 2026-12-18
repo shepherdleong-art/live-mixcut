@@ -1,20 +1,20 @@
 {
   "formal": {
     "video": {
-      "id": "ad086e2c-b407-4d29-b171-01fe09630beb",
-      "outputVersionId": "a42f9e07-4439-4dca-ac50-55930a71d9b8",
+      "id": "7544f81f-ab05-4ed8-b81e-90a980c8108e",
+      "outputVersionId": "36f4bc95-f284-4845-8d0a-2fa0fe54b340",
       "kind": "video",
-      "relativePath": "live-mixcut\\exports\\20261218-K店-SCHEME12-实拍混剪-技术验收\\成片\\XQ15A 云朵床-脚本1-第01份-无包装.mp4",
+      "relativePath": "live-mixcut\\exports\\20261219-K店-SCHEME12-实拍混剪-技术验收\\成片\\XQ15A 云朵床-脚本1-第01份-无包装.mp4",
       "checksum": "sha256:03b1672f904f9a8213dc602e999755d8ec6aafb3515bb75bb079f2383282a844",
-      "createdAt": "2026-12-18T15:12:22.543Z"
+      "createdAt": "2026-12-18T17:20:54.912Z"
     },
     "cover": {
-      "id": "bfc5f288-f0f1-4b3a-91fe-5306bd2fc9d7",
-      "outputVersionId": "a42f9e07-4439-4dca-ac50-55930a71d9b8",
+      "id": "6eaa0d06-a710-457f-9b3d-02ee9abf4901",
+      "outputVersionId": "36f4bc95-f284-4845-8d0a-2fa0fe54b340",
       "kind": "cover",
-      "relativePath": "live-mixcut\\exports\\20261218-K店-SCHEME12-实拍混剪-技术验收\\成片\\XQ15A 云朵床-脚本1-第01份-无包装-封面.jpg",
+      "relativePath": "live-mixcut\\exports\\20261219-K店-SCHEME12-实拍混剪-技术验收\\成片\\XQ15A 云朵床-脚本1-第01份-无包装-封面.jpg",
       "checksum": "sha256:f85db9b955265148be09e8ff19cbfce85bbb0eb1d2ac0916dfe5d35c93fc0561",
-      "createdAt": "2026-12-18T15:12:22.543Z"
+      "createdAt": "2026-12-18T17:20:54.912Z"
     }
   },
   "probe": {
