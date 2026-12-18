@@ -2,7 +2,7 @@
   "checks": [
     {
       "name": "scheme C write → settings handoff → real generation ready",
-      "planId": "6f5abf1c-1543-4e90-bdd9-5d63e95ff2ec"
+      "planId": "d40864ff-64b7-4717-a78c-865ae3652428"
     },
     {
       "name": "real four-region editor edits subtitle + narration gain and persists"
@@ -16,32 +16,32 @@
     }
   ],
   "timing": {
-    "prepareMaterialsMs": 3378,
-    "topicWriteMs": 243,
-    "generationMs": 3370,
-    "formalExportMs": 7106
+    "prepareMaterialsMs": 3275,
+    "topicWriteMs": 244,
+    "generationMs": 3431,
+    "formalExportMs": 6062
   },
   "project": {
-    "projectId": "454e55f4-c500-46d2-9d51-9c69e3d6dc25",
-    "batchId": "52582156-e280-4ca6-ae25-4f4bfaf1803c",
-    "providerId": "959544b5-2d7f-4d46-9097-34884167f7d4"
+    "projectId": "a0c6fc59-0538-4891-8943-a974456460b4",
+    "batchId": "34ffac63-bfda-4aaa-b367-062b99d0093a",
+    "providerId": "039cd986-f666-464a-9d79-791a97fd43cb"
   },
   "generation": {
-    "planId": "6f5abf1c-1543-4e90-bdd9-5d63e95ff2ec",
+    "planId": "d40864ff-64b7-4717-a78c-865ae3652428",
     "seq": 1,
     "clips": 4,
     "subtitleCues": 4,
     "visualDurationUs": 8760000
   },
   "v1": {
-    "relativePath": "live-mixcut\\exports\\20261219-K店-SCHEME12-实拍混剪-技术验收\\成片\\XQ15A 云朵床-脚本1-第01份-无包装.mp4",
-    "coverPath": "live-mixcut\\exports\\20261219-K店-SCHEME12-实拍混剪-技术验收\\成片\\XQ15A 云朵床-脚本1-第01份-无包装-封面.jpg",
+    "relativePath": "live-mixcut\\exports\\20261218-K店-SCHEME12-实拍混剪-技术验收\\成片\\XQ15A 云朵床-脚本1-第01份-无包装.mp4",
+    "coverPath": "live-mixcut\\exports\\20261218-K店-SCHEME12-实拍混剪-技术验收\\成片\\XQ15A 云朵床-脚本1-第01份-无包装-封面.jpg",
     "checksum": "sha256:03b1672f904f9a8213dc602e999755d8ec6aafb3515bb75bb079f2383282a844",
     "frames": 239,
     "container": "成片"
   },
   "v2": {
-    "relativePath": "live-mixcut\\exports\\20261219-K店-SCHEME12-实拍混剪-技术验收\\成片\\XQ15A 云朵床-脚本1-第01份-无包装-v2.mp4",
+    "relativePath": "live-mixcut\\exports\\20261218-K店-SCHEME12-实拍混剪-技术验收\\成片\\XQ15A 云朵床-脚本1-第01份-无包装-v2.mp4",
     "checksum": "sha256:87e13b90442f82dd2c3e2f4d8e419c16431d0eb91504a803829f41936deaf9df",
     "archived": [
       "XQ15A 云朵床-脚本1-第01份-无包装-封面.jpg",
@@ -122,5 +122,5 @@
   },
   "pageErrors": [],
   "fixtureErrors": [],
-  "elapsedMs": 3621
+  "elapsedMs": 3519
 }
