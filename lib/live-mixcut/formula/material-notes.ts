@@ -246,6 +246,32 @@ function sleepUnlessAborted(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
+/** 工单 05：该素材分析运行是否由当前数据库句柄在进程内实际驱动（用于区分重启遗留的孤儿运行）。 */
+export function isFormulaMaterialAnalysisRunActive(db: Database.Database, runId: string): boolean {
+  return Boolean(activeAnalyses.get(db)?.has(runId));
+}
+
+/**
+ * 工单 05：把当前进程/数据库句柄里没有实际执行者的「运行中」素材分析标为已停止。
+ * 只更新运行状态，不删除任何已保存结果、不调用模型；下次继续分析时只补未完成项。
+ */
+export function settleOrphanedFormulaMaterialAnalysisRuns(db: Database.Database, projectId: string, batchId: string): number {
+  const collection = getFormulaCollection(db, projectId, batchId);
+  if (!collection) return 0;
+  const rows = db.prepare("SELECT id FROM live_mixcut_formula_material_organize_runs WHERE collectionId=? AND state='running'")
+    .all(collection.id) as Array<{ id: string }>;
+  let settled = 0;
+  const now = new Date().toISOString();
+  for (const row of rows) {
+    if (activeAnalyses.get(db)?.has(row.id)) continue;
+    const result = db.prepare(`UPDATE live_mixcut_formula_material_organize_runs
+      SET state='cancelled',message=?,updatedAt=? WHERE id=? AND state='running'`)
+      .run('上次分析因应用退出中断，已保存结果保留，可继续未完成项', now, row.id);
+    settled += result.changes;
+  }
+  return settled;
+}
+
 function emptyProgress(): FormulaMaterialRunProgress {
   const boundaryCounter = (): FormulaMaterialProgressCounter => ({ total: 0, done: 0, failed: 0, reused: 0 });
   return { organize: { total: 0, done: 0, failed: 0 }, video: { total: 0, done: 0, failed: 0 },

@@ -521,6 +521,32 @@ function discardDraftLibrary(db: Database.Database, run: RunRow): void {
   db.prepare('DELETE FROM live_mixcut_viral_selling_point_libraries WHERE id=?').run(run.libraryId);
 }
 
+/** 工单 05：该提取运行是否由当前数据库句柄在进程内实际驱动。 */
+export function isSellingPointExtractionRunActive(db: Database.Database, runId: string): boolean {
+  return Boolean(activeRuns.get(db)?.has(runId));
+}
+
+/**
+ * 工单 05：把当前进程/数据库句柄里没有实际执行者的「运行中」提取标为已停止。
+ * 已完成的切片批次断点保留，草稿版本丢弃；显式继续时只补未完成批次。
+ */
+export function settleOrphanedSellingPointExtraction(db: Database.Database, projectId: string): number {
+  const rows = db.prepare(`SELECT * FROM live_mixcut_viral_extract_runs
+    WHERE projectId=? AND state='running'`).all(projectId) as RunRow[];
+  let settled = 0;
+  for (const row of rows) {
+    if (activeRuns.get(db)?.has(row.id)) continue;
+    db.transaction(() => {
+      const result = db.prepare(`UPDATE live_mixcut_viral_extract_runs
+        SET state='cancelled',message=?,updatedAt=? WHERE id=? AND state='running'`)
+        .run('上次提取因应用退出中断，已完成的切片批次保留，可继续提取只补未完成批次', nowIso(), row.id);
+      if (result.changes === 1) discardDraftLibrary(db, row);
+      settled += result.changes;
+    }).immediate();
+  }
+  return settled;
+}
+
 export function readSellingPointsView(db: Database.Database, projectId: string, libraryId?: string,
   resumeModel?: ViralSellingPointModelIdentity | null): ViralSellingPointsView {
   assertProject(db, projectId);
