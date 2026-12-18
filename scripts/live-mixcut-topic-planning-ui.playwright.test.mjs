@@ -514,15 +514,17 @@ try {
   await expect(panel.getByTestId('planning-detail-blocked-reason')).toContainText(/手按压床沿展示防撞处理|缺镜|没有/);
   await expect(panel.getByTestId('planning-candidates-empty')).toContainText(/暂无已验证候选镜头|补拍|文字/);
   assert.equal(await panel.getByTestId('planning-candidate-M03-0').count(), 0, '未验证/缺镜不提供候选');
-  await expect(panel.getByTestId('planning-write-script')).toBeDisabled();
-  await expect(panel.getByTestId('planning-write-disabled-reason')).toContainText('写稿入口尚未绑定');
+  // 工单 10 已把真实写稿入口绑定到 09 的「AI 写脚本」：全部就绪范围下按钮可用；
+  // 选中不可用计划（selected 范围）时仍必须禁用并说明原因。
+  await expect(panel.getByTestId('planning-write-hint')).toContainText('已绑定');
+  await expect(panel.getByTestId('planning-write-script')).toBeEnabled();
   await panel.getByTestId('planning-write-scope').selectOption('selected');
+  await expect(panel.getByTestId('planning-write-script')).toBeDisabled();
   await expect(panel.getByTestId('planning-write-disabled-reason')).toContainText('当前选中的选题未就绪');
   await panel.getByTestId('planning-write-scope').selectOption('ready');
 
-  // AI 写脚本：未绑定禁用且 0 写入/0 模型；绑定受控处理器后只交接已就绪计划 id/修订，不出正文/不显示假进度。
+  // AI 写脚本：受控桥接处理器（window 事件）可覆盖默认入口；点击只交接已就绪计划 id/修订，不出正文/不显示假进度。
   await expect(panel.getByTestId('planning-write-hint')).toContainText('3 条已就绪计划');
-  await expect(panel.getByTestId('planning-write-hint')).toContainText('未绑定（工单 10）');
   const callsBeforeHandoff = fixtureCalls.length;
   const writesBeforeHandoff = requests.filter(item => item.method !== 'GET' && (item.path.includes('/write-runs') || item.path.includes('/viral/review') || item.path.includes('/formula/generation'))).length;
   await page.evaluate(({ projectId, batchId }) => {

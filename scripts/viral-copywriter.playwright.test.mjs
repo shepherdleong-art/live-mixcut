@@ -432,6 +432,9 @@ try {
   assert.equal((await page.locator('body').innerText()).includes('REASONING_BODY_MARKER'), false,
     '审脚本表不得显示推理正文');
   await page.screenshot({ path: path.join(evidence, '05-reasoning-failure-card.png'), fullPage: true });
+  // 工单 10 收尾：旧写稿（非选题快照运行）仍只提供失败稿上的单条重试，不显示按选题的整批重试入口。
+  await expect(page.getByTestId('draft-retry-one')).toBeVisible();
+  assert.equal(await page.getByTestId('draft-retry-failed').count(), 0, '旧写稿运行不显示按选题的整批重试入口');
 
   assert.deepEqual(pageErrors, []);
   assert.deepEqual(fixtureErrors, []);

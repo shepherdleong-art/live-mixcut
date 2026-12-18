@@ -47,7 +47,8 @@ export interface TopicWriteRequest {
   requestedAt: string;
 }
 
-export type TopicWriteHandler = (request: TopicWriteRequest) => void | Promise<void>;
+/** 绑定处理器可返回一句给策划页的提示（如“已开始写稿/已取消”）；返回 void 用默认交接提示。 */
+export type TopicWriteHandler = (request: TopicWriteRequest) => void | string | Promise<void | string>;
 
 export const TOPIC_WRITE_BRIDGE_EVENT = 'live-mixcut:topic-write-bridge';
 
