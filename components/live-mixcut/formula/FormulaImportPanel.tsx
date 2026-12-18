@@ -410,7 +410,7 @@ export default function FormulaImportPanel({ projectId, batchId, step, onSummary
       </p>}
       <div hidden={step !== 1 || scriptTab !== 'prepare'} className={step === 1 && scriptTab === 'prepare' ? 'min-h-0 flex-1 overflow-y-auto px-1 pb-4' : 'hidden'}>
       <div className="mx-auto w-full max-w-[90rem]">
-      {scriptsVisited && <ViralScriptPanel navigation={{
+      {scriptsVisited && <ViralScriptPanel active={step === 1 && scriptTab === 'prepare'} navigation={{
         onOpenReview: openReview, reviewRevision: scriptTab === 'prepare' ? prepareNonce : 0,
         onWriteStart: previousId => { setWriting({ previousId, pending: true }); setScriptSource('viral'); openReview(); },
         onWriteEnd: error => setWriting(current => current && { ...current, pending: false, error }),

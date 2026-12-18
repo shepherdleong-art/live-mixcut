@@ -26,8 +26,20 @@ export default function DetailPageSection({ projectId, readOnly, onChanged, resu
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [failures, setFailures] = useState<Array<{ name: string; message: string }>>([]);
+  const [previewImage, setPreviewImage] = useState<DetailImageView | null>(null);
+  const previewRef = useRef<HTMLDialogElement | null>(null);
+  useEffect(() => {
+    const dialog = previewRef.current;
+    if (!dialog) return;
+    if (previewImage && !dialog.open) dialog.showModal();
+    else if (!previewImage && dialog.open) dialog.close();
+  }, [previewImage]);
   const controllerRef = useRef<AbortController | null>(null);
   const url = `/api/live-mixcut/viral/detail-pages?projectId=${encodeURIComponent(projectId)}`;
+  const announceChanged = (fingerprint: string) => {
+    onChanged(fingerprint);
+    window.dispatchEvent(new CustomEvent('live-mixcut:detail-pages-changed', { detail: { projectId } }));
+  };
 
   useEffect(() => {
     const controller = new AbortController();
@@ -52,7 +64,7 @@ export default function DetailPageSection({ projectId, readOnly, onChanged, resu
         errors: Array<{ index: number; message: string }>;
       }>(await fetch(url, { method: 'POST', body: data, signal: controller.signal }));
       setView(result);
-      onChanged(result.sourceFingerprint);
+      announceChanged(result.sourceFingerprint);
       const reused = result.receipts.filter(receipt => receipt.reused).length;
       const imported = result.receipts.length - reused;
       setMessage(`本次导入 ${imported} 张${reused ? `，复用 ${reused} 张` : ''}，当前共 ${result.images.length} 张`);
@@ -71,10 +83,37 @@ export default function DetailPageSection({ projectId, readOnly, onChanged, resu
     try {
       const next = await read<DetailPagesView>(await fetch(`${url}&imageId=${encodeURIComponent(image.id)}`, { method: 'DELETE' }));
       setView(next);
-      onChanged(next.sourceFingerprint);
+      announceChanged(next.sourceFingerprint);
       setMessage(`已删除「${image.sourceName}」`);
     } catch (err) { setError(err instanceof Error ? err.message : '删除失败'); }
     finally { setBusy(false); }
+  }
+
+  /** 调整读取顺序：只保存排列，不读图、不触发任何模型调用。 */
+  async function move(image: DetailImageView, delta: -1 | 1) {
+    if (!view || busy || readOnly) return;
+    const index = view.images.findIndex(item => item.id === image.id);
+    const target = index + delta;
+    if (index < 0 || target < 0 || target >= view.images.length) return;
+    setBusy(true); setError(''); setMessage('');
+    const order = [...view.images];
+    const [moved] = order.splice(index, 1);
+    order.splice(target, 0, moved);
+    try {
+      const next = await read<DetailPagesView>(await fetch(url, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'reorder', imageIds: order.map(item => item.id) }),
+      }));
+      setView(next);
+      announceChanged(next.sourceFingerprint);
+      setMessage('已调整详情页顺序，后续提取会按新顺序读取。');
+    } catch (err) { setError(err instanceof Error ? err.message : '排序保存失败'); await loadView().catch(() => {}); }
+    finally { setBusy(false); }
+  }
+  async function loadView() {
+    const next = await read<DetailPagesView>(await fetch(url, { cache: 'no-store' }));
+    setView(next);
+    return next;
   }
 
   return <section aria-label="详情页" className="card space-y-3 p-4">
@@ -105,15 +144,40 @@ export default function DetailPageSection({ projectId, readOnly, onChanged, resu
       <ol className="mt-2 space-y-2">
       {view.images.map(image => <li key={image.id} className="flex items-start gap-3 rounded-lg border border-hairline bg-surface p-2">
         <span className="w-6 shrink-0 pt-1 text-center text-xs text-ink-tertiary">{image.sortOrder + 1}</span>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={image.url} alt={`详情页 ${image.sortOrder + 1}`} className="h-24 w-24 shrink-0 rounded object-cover object-top" loading="lazy" />
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm text-ink" title={image.sourceName}>{image.sourceName}</p>
           <p className="text-xs text-ink-secondary">{image.width} × {image.height} 像素 · 内容指纹 {image.contentFingerprint.slice(0, 8)}</p>
           <p className="mt-1 text-xs text-ink-tertiary">按顺序读取；长图会自动切片。</p>
         </div>
-        <button type="button" className="btn-secondary shrink-0" disabled={busy || readOnly} onClick={() => void remove(image)}>删除</button>
+        <div className="flex shrink-0 flex-wrap items-center justify-end gap-1">
+          <button type="button" className="btn-secondary" disabled={busy || readOnly || image.sortOrder === 0}
+            aria-label={`上移 ${image.sourceName}`} title="上移一位，改变读取顺序"
+            onClick={() => void move(image, -1)}>上移</button>
+          <button type="button" className="btn-secondary" disabled={busy || readOnly || image.sortOrder === view.images.length - 1}
+            aria-label={`下移 ${image.sourceName}`} title="下移一位，改变读取顺序"
+            onClick={() => void move(image, 1)}>下移</button>
+          <button type="button" className="btn-secondary" onClick={() => setPreviewImage(image)}
+            aria-label={`查看 ${image.sourceName}`} title="查看详情页大图">查看</button>
+          <button type="button" className="btn-secondary" disabled={busy || readOnly} onClick={() => void remove(image)}>删除</button>
+        </div>
       </li>)}
       </ol>
     </details> : <p className="text-sm text-ink-secondary">支持 JPG、PNG、WebP，每张最多 32 MiB。导入后点「提取卖点」开始读图。</p>}
+    <dialog ref={previewRef} aria-label="详情页预览" onClose={() => setPreviewImage(null)}
+      className="m-auto max-h-[92vh] max-w-[92vw] overflow-hidden rounded-xl border border-hairline bg-surface p-4 text-ink shadow-xl backdrop:bg-black/50">
+      {previewImage && <div className="flex max-h-[86vh] flex-col gap-3">
+        <div className="flex items-center justify-between gap-3">
+          <p className="min-w-0 truncate text-sm font-medium" title={previewImage.sourceName}>{previewImage.sourceName}</p>
+          <button type="button" className="btn-secondary shrink-0" onClick={() => setPreviewImage(null)}
+            aria-label="关闭详情页预览">关闭</button>
+        </div>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={previewImage.url} alt={`详情页预览 ${previewImage.sourceName}`}
+          className="mx-auto min-h-0 max-h-[74vh] max-w-full object-contain" />
+        <p className="text-xs text-ink-secondary">第 {previewImage.sortOrder + 1} 张 · {previewImage.width} × {previewImage.height} 像素</p>
+      </div>}
+    </dialog>
   </section>;
 }
