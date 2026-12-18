@@ -1,5 +1,5 @@
 Status: ready-for-agent
-Execution: pending
+Execution: claimed
 Blocked by: 02
 
 # 带卖点的 10 张独立分图与证据保存
@@ -23,4 +23,3 @@ Blocked by: 02
 回归重点为 scripts/live-mixcut-material-analysis.test.ts、scripts/live-mixcut-material-analysis-concurrency.test.ts。优先扩展现有夹具，记录新增测试、命令、结论及未覆盖项。
 
 ## Comments
-
