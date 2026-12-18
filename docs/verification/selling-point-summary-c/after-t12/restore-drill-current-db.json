@@ -1,0 +1,62 @@
+{
+  "source": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\summary-c-t12\\.t12tmp\\desktop-root\\data\\workbench.db",
+  "work": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\summary-c-t12\\.t12tmp\\drill",
+  "startedAt": "2026-12-18T15:15:15.920Z",
+  "before": {
+    "bytes": 1396736,
+    "totals": {
+      "all": 95,
+      "business": 79,
+      "appConfig": 10,
+      "usage": 3,
+      "migrationMetadata": 3,
+      "other": 0
+    },
+    "versions": [
+      1
+    ],
+    "tasks": 1,
+    "productions": 1,
+    "scripts": 0,
+    "outputPlans": 0,
+    "artifacts": 0,
+    "assets": 0,
+    "assetSources": 0,
+    "luts": null
+  },
+  "upgrade": {
+    "state": "current",
+    "appliedVersions": [
+      1
+    ],
+    "seconds": 0,
+    "versionsAfter": [
+      1
+    ],
+    "afterBytes": 1396736,
+    "after": {
+      "totals": {
+        "all": 95,
+        "business": 79,
+        "appConfig": 10,
+        "usage": 3,
+        "migrationMetadata": 3,
+        "other": 0
+      },
+      "tasks": 1,
+      "assets": 0,
+      "stageResults": 0,
+      "lutCatalog": 0,
+      "asrProviders": 1,
+      "templateLibraries": 0,
+      "templateEntries": 0
+    },
+    "integrity": [
+      {
+        "integrity_check": "ok"
+      }
+    ],
+    "foreignKeyViolations": 0
+  },
+  "finishedAt": "2026-12-18T15:15:15.940Z"
+}

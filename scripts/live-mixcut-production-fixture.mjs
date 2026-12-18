@@ -120,6 +120,38 @@ export async function createProductionFixture(options = {}) {
             if (controls.holdJudgment) await new Promise(resolve => { pendingJudgments.push(resolve); });
             answer = { similar: prompt.voiceOvers.some(item => item.logicalCode === 'VO1') ? [{ lineIndex: 0, logicalCode: 'VO1' }] : [],
               bestVo: null, related: prompt.script.lines.map(line => ({ lineIndex: line.lineIndex, assetIds: prompt.materials.map(item => item.assetId) })) };
+          } else if (prompt.kind === 'viral_template_analysis') {
+            calls.push({ kind: 'template_analysis', model: payload.model });
+            answer = { 说话感觉: '像朋友聊天', 开头词: ['你家'], 句长: '短句', 钩子套路: '先问一句', 结尾方式: '给理由', 禁用词: ['绝了'] };
+          } else if (prompt.kind === 'viral_point_filter') {
+            calls.push({ kind: 'point_filter', model: payload.model });
+            answer = { keep: Array.from({ length: prompt.sellingPoints?.length ?? 0 }, (_, index) => index + 1) };
+          } else if (prompt.kind === 'viral_draft') {
+            // 方案 C 按选题写稿：只回固定合成文案，围绕传入的策划场景/痛点/买家问题，数字与功效只用事实原文。
+            calls.push({ kind: 'draft', model: payload.model, topicPlan: prompt.topicPlan, buyerQuestion: prompt.buyerQuestion, prompt });
+            const t = prompt.topicPlan ?? {};
+            const sceneText = String(t.scene ?? '床边收纳').replace(/[^\u4e00-\u9fff]/g, '');
+            const tail = sceneText.slice(-2);
+            const anchor = sceneText.slice(-4);
+            const cta = `点下方链接看看${tail}。`;
+            const segments = [
+              { label: '钩子', text: `${t.scene ?? '床边收纳'}。`, refs: [], evidenceRefs: [], actionRefs: [] },
+              { label: '痛点', text: `${t.painPoint ?? '书没处放'}。`, refs: [], evidenceRefs: [], actionRefs: [] },
+              { label: '卖点', text: `${anchor}时床头置物板可放绘本。`, refs: [1], evidenceRefs: [1], actionRefs: [] },
+              { label: '逼单', text: cta, refs: [], evidenceRefs: [], actionRefs: [] },
+            ];
+            answer = { title: sceneText.slice(0, 10), coverTitleParts: { primary: String(t.primaryPointTitle ?? '床头置物').slice(0, 12), secondary: '床头好收纳' },
+              note: `围绕「${t.audience?.name ?? ''}」的场景回答；保留模板结构。`,
+              buyerQuestion: { id: prompt.buyerQuestion?.id ?? 'tq', text: prompt.buyerQuestion?.text ?? String(t.buyerQuestion ?? '') },
+              ending: { type: 'cta', text: cta }, segments };
+          } else if (prompt.kind === 'viral_repair') {
+            calls.push({ kind: 'repair', model: payload.model });
+            answer = prompt.currentDraft;
+          } else if (prompt.kind === 'viral_ranking') {
+            calls.push({ kind: 'ranking', model: payload.model });
+            const codes = (prompt.materials ?? []).map(item => item.code);
+            answer = { lines: (prompt.lines ?? []).map(line => ({ lineIndex: line.lineIndex,
+              candidates: codes.map(code => ({ code, score: 8 })), voiceOverIndex: null })) };
           } else throw new Error(`Unknown chat request kind: ${prompt.kind}`);
         }
         response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ choices: [{ message: { content: JSON.stringify(answer) } }] }));

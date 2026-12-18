@@ -1,0 +1,204 @@
+{
+  "projectId": "dbd38104-2f79-43d6-8eae-fd6477ba9854",
+  "batchId": "43f442f0-f42f-40e4-b01a-2c63142ad666",
+  "writePosts": [
+    {
+      "planIds": [
+        "tp_e2e_1",
+        "tp_e2e_2",
+        "tp_e2e_3"
+      ],
+      "expectedRevision": 1,
+      "providerId": "5a06f0f8-429c-4a26-ad56-6b3908bad717",
+      "mode": "append"
+    },
+    {
+      "planIds": [
+        "tp_e2e_1",
+        "tp_e2e_2",
+        "tp_e2e_3"
+      ],
+      "expectedRevision": 1,
+      "providerId": "5a06f0f8-429c-4a26-ad56-6b3908bad717",
+      "mode": "replace",
+      "confirmOverwrite": true,
+      "confirmManualOverwrite": true
+    }
+  ],
+  "draftCalls": [
+    {
+      "scene": "孩子刚睡着，家长手里还拿着绘本",
+      "painPoint": "起身去书桌收书怕惊动孩子",
+      "buyerQuestion": "孩子刚睡着，手里的绘本怎么就近收好？",
+      "audience": "亲子共读家庭",
+      "facts": [
+        "f1"
+      ],
+      "limits": [
+        {
+          "kind": "model",
+          "text": "仅适用云朵款"
+        }
+      ],
+      "voiceMode": "mixed",
+      "copies": 1
+    },
+    {
+      "scene": "小卧室里衣柜紧挨床边，床边摆不下床头柜",
+      "painPoint": "多摆一个床头柜会挡衣柜门",
+      "buyerQuestion": "床边放不下柜子，睡前看的书该放哪儿？",
+      "audience": "小卧室家庭",
+      "facts": [
+        "f1"
+      ],
+      "limits": [
+        {
+          "kind": "model",
+          "text": "仅适用云朵款"
+        }
+      ],
+      "voiceMode": "mixed",
+      "copies": 1
+    },
+    {
+      "scene": "每晚读几页就睡，书压在被子下，第二天难找",
+      "painPoint": "书压在被子下，明晚想续读翻半天",
+      "buyerQuestion": "书压在被子下，明晚怎么才能一眼找到继续读？",
+      "audience": "睡前阅读者",
+      "facts": [
+        "f1"
+      ],
+      "limits": [
+        {
+          "kind": "model",
+          "text": "仅适用云朵款"
+        }
+      ],
+      "voiceMode": "mixed",
+      "copies": 1
+    },
+    {
+      "scene": "孩子刚睡着，家长手里还拿着绘本",
+      "painPoint": "起身去书桌收书怕惊动孩子",
+      "buyerQuestion": "孩子刚睡着，手里的绘本怎么就近收好？",
+      "audience": "亲子共读家庭",
+      "facts": [
+        "f1"
+      ],
+      "limits": [
+        {
+          "kind": "model",
+          "text": "仅适用云朵款"
+        }
+      ],
+      "voiceMode": "mixed",
+      "copies": 1
+    },
+    {
+      "scene": "孩子刚睡着，家长手里还拿着绘本",
+      "painPoint": "起身去书桌收书怕惊动孩子",
+      "buyerQuestion": "孩子刚睡着，手里的绘本怎么就近收好？",
+      "audience": "亲子共读家庭",
+      "facts": [
+        "f1"
+      ],
+      "limits": [
+        {
+          "kind": "model",
+          "text": "仅适用云朵款"
+        }
+      ],
+      "voiceMode": "mixed",
+      "copies": 1
+    },
+    {
+      "scene": "小卧室里衣柜紧挨床边，床边摆不下床头柜",
+      "painPoint": "多摆一个床头柜会挡衣柜门",
+      "buyerQuestion": "床边放不下柜子，睡前看的书该放哪儿？",
+      "audience": "小卧室家庭",
+      "facts": [
+        "f1"
+      ],
+      "limits": [
+        {
+          "kind": "model",
+          "text": "仅适用云朵款"
+        }
+      ],
+      "voiceMode": "mixed",
+      "copies": 1
+    },
+    {
+      "scene": "每晚读几页就睡，书压在被子下，第二天难找",
+      "painPoint": "书压在被子下，明晚想续读翻半天",
+      "buyerQuestion": "书压在被子下，明晚怎么才能一眼找到继续读？",
+      "audience": "睡前阅读者",
+      "facts": [
+        "f1"
+      ],
+      "limits": [
+        {
+          "kind": "model",
+          "text": "仅适用云朵款"
+        }
+      ],
+      "voiceMode": "mixed",
+      "copies": 1
+    },
+    {
+      "scene": "小卧室里衣柜紧挨床边，床边摆不下床头柜",
+      "painPoint": "多摆一个床头柜会挡衣柜门",
+      "buyerQuestion": "床边放不下柜子，睡前看的书该放哪儿？",
+      "audience": "小卧室家庭",
+      "facts": [
+        "f1"
+      ],
+      "limits": [
+        {
+          "kind": "model",
+          "text": "仅适用云朵款"
+        }
+      ],
+      "voiceMode": "mixed",
+      "copies": 1
+    },
+    {
+      "scene": "小卧室里衣柜紧挨床边，床边摆不下床头柜",
+      "painPoint": "多摆一个床头柜会挡衣柜门",
+      "buyerQuestion": "床边放不下柜子，睡前看的书该放哪儿？",
+      "audience": "小卧室家庭",
+      "facts": [
+        "f1"
+      ],
+      "limits": [
+        {
+          "kind": "model",
+          "text": "仅适用云朵款"
+        }
+      ],
+      "voiceMode": "mixed",
+      "copies": 1
+    },
+    {
+      "scene": "小卧室里衣柜紧挨床边，床边摆不下床头柜",
+      "painPoint": "多摆一个床头柜会挡衣柜门",
+      "buyerQuestion": "床边放不下柜子，睡前看的书该放哪儿？",
+      "audience": "小卧室家庭",
+      "facts": [
+        "f1"
+      ],
+      "limits": [
+        {
+          "kind": "model",
+          "text": "仅适用云朵款"
+        }
+      ],
+      "voiceMode": "mixed",
+      "copies": 1
+    }
+  ],
+  "draftCallCount": 10,
+  "repairCallCount": 0,
+  "pageErrors": [],
+  "fixtureErrors": []
+}

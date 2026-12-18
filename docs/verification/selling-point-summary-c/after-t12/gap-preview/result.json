@@ -1,0 +1,19 @@
+{
+  "checks": [
+    "进度把缺口条计入待补、就绪 1 条，草稿带 shotGaps",
+    "检查成片直达第二条的第二句，预览显示台词/句序/声音状态",
+    "播放头跨过缺口继续走，占位卡和声音状态一直在",
+    "缺口条不可勾选，全选只含就绪条；待补镜筛选可用",
+    "刷新后重新读回同一份缺口草稿与入口"
+  ],
+  "root": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\summary-c-t12\\.t12tmp\\t\\live-mixcut-production-gGbQnl",
+  "gap": {
+    "planId": "ec0956fa-ef6a-4ec7-8654-307ef8040964",
+    "lineIndex": 1,
+    "text": "缺口演示这句话没有画面",
+    "status": "no_candidate"
+  },
+  "ready": {
+    "planId": "6ba61db1-4e6f-455e-bbf1-7268c996b477"
+  }
+}

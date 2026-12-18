@@ -45,6 +45,21 @@ function productionFromView(next: FormulaSettingsView): ReturnType<typeof defaul
   return { ...base, audio: { ...base.audio, mode: next.batchVoiceMode === 'narration' ? 'narration' : 'mixed' } };
 }
 
+/** 已保存的共享勾选/份数；签名带保存修订，供另一页签显式保存后回来时识别。 */
+function selectionFromView(next: FormulaSettingsView) {
+  const previous = next.saved && !next.stale
+    ? next.saved.settings.selections : next.scripts.map(row => ({ key: row.key, copies: 1 }));
+  const counts = new Map(previous.map(item => [item.key, item.copies]));
+  const fixed = new Set(next.fixedCopiesOneKeys);
+  return {
+    keys: [...new Set(previous.map(item => item.key))],
+    copies: Object.fromEntries(next.scripts.map(row => [row.key, fixed.has(row.key) ? '1'
+      : String(counts.get(row.key) ?? 1)])),
+    signature: JSON.stringify({ stale: next.stale, revision: next.saved?.revision ?? null,
+      items: previous.map(item => [item.key, item.copies]).sort() }),
+  };
+}
+
 type FormulaAudioSettings = FormulaProductionSettings['audio'];
 
 function audioImpactText(from: FormulaAudioSettings, to: FormulaAudioSettings, selectedCount: number, externalNarration: boolean): string {
@@ -112,19 +127,23 @@ export default function FormulaGenerationSettings({ aiModelId, projectId, batchI
     setHasExternalNarration(hasExternalAudio);
     if (hasExternalAudio) setDirty(true);
   }, []);
+  const serverSelectionRef = useRef('');
   const apply = useCallback((next: FormulaSettingsView, preserveLocal = false) => {
     setView(next);
+    const selection = selectionFromView(next);
     if (preserveLocal) {
       // 往返处理素材会让输入版本变化；正在调整、尚未保存的声音、包装和时长
-      // 必须留在界面上，只刷新素材就绪和版本号。
+      // 必须留在界面上，只刷新素材就绪和版本号。另一页签已保存的新勾选仍要同步。
+      if (selection.signature !== serverSelectionRef.current) {
+        serverSelectionRef.current = selection.signature;
+        setSelected(new Set(selection.keys));
+        setCopies(selection.copies);
+      }
       return;
     }
-    const previous = next.saved && !next.stale ? next.saved.settings.selections : next.scripts.map(row => ({ key: row.key, copies: 1 }));
-    setSelected(new Set(previous.map(item => item.key)));
-    const counts = new Map(previous.map(item => [item.key, item.copies]));
-    // 只有 AI 确认稿每行固定 1 份；追加到同一批次的手写稿保留自己的份数。
-    const fixed = new Set(next.fixedCopiesOneKeys);
-    setCopies(Object.fromEntries(next.scripts.map(row => [row.key, fixed.has(row.key) ? '1' : String(counts.get(row.key) ?? 1)])));
+    serverSelectionRef.current = selection.signature;
+    setSelected(new Set(selection.keys));
+    setCopies(selection.copies);
     setPlatform(next.saved && !next.stale ? next.saved.settings.platform ?? '' : '');
     setMusic(next.saved?.settings.bgm ?? { ...FORMULA_DEFAULT_BGM });
     // 包装与封面是一体的：封面跟随包装模板，不再单独保存封面预设。
@@ -156,18 +175,22 @@ export default function FormulaGenerationSettings({ aiModelId, projectId, batchI
       void fetch(url, { cache: 'no-store', signal: controller.signal }).then(responseBody<FormulaSettingsView>).then(next => {
         if (controller.signal.aborted) return;
         setView(next);
+        const selection = selectionFromView(next);
         if (!dirtyRef.current) {
-          const previous = next.saved && !next.stale
-            ? next.saved.settings.selections : next.scripts.map(row => ({ key: row.key, copies: 1 }));
-          setSelected(new Set(previous.map(item => item.key)));
-          const counts = new Map(previous.map(item => [item.key, item.copies]));
-          const fixed = new Set(next.fixedCopiesOneKeys);
-          setCopies(Object.fromEntries(next.scripts.map(row => [row.key, fixed.has(row.key) ? '1'
-            : String(counts.get(row.key) ?? 1)])));
+          serverSelectionRef.current = selection.signature;
+          setSelected(new Set(selection.keys));
+          setCopies(selection.copies);
           setPlatform(next.saved && !next.stale ? next.saved.settings.platform ?? '' : '');
           setMusic(next.saved?.settings.bgm ?? { ...FORMULA_DEFAULT_BGM });
           setProduction(productionFromView(next));
           setDirty(Boolean(viralDraft) || !next.saved || next.stale);
+        } else if (selection.signature !== serverSelectionRef.current) {
+          // 审脚本表/「只选可生成」等页签已保存新的勾选或份数：必须同步过来，
+          // 但本页未保存的声音、包装、平台和时长设置继续保留。
+          serverSelectionRef.current = selection.signature;
+          setSelected(new Set(selection.keys));
+          setCopies(selection.copies);
+          setDirty(true);
         } else {
           // 未保存的勾选/份数与声音包装设置一样保留；脚本列表若删除了旧键，只剔除失效项。
           const validKeys = new Set(next.scripts.map(row => row.key));

@@ -1,0 +1,1093 @@
+{
+  "projectId": "eb4b6304-0c32-4ce2-bdde-0dea7a14a611",
+  "batchId": "533f62f3-9c81-407a-8349-d9e380685d77",
+  "libraryId": "8313f0dc-053f-4799-ad47-194bd88486ef",
+  "modelCalls": [
+    {
+      "task": "plan_viral_topics",
+      "audienceMode": "auto",
+      "platformRequests": [
+        {
+          "platform": "淘宝信息流",
+          "requestedCount": 4,
+          "missingCount": 4,
+          "templates": [
+            {
+              "entryId": "tpl-b",
+              "scriptCode": "J2",
+              "name": "小卧室也能放",
+              "title": "床边空间怎么省"
+            }
+          ]
+        }
+      ],
+      "facts": [
+        "323c5f93-0f6b-4a3a-9854-039540d0ba8b",
+        "948f0d4e-4a71-4697-b35c-24d8271fa9b7",
+        "d57e753e-6c86-46d8-aff2-f1d79031db05"
+      ],
+      "existingPlans": 0,
+      "variant": "success"
+    },
+    {
+      "task": "plan_viral_topics",
+      "audienceMode": "auto",
+      "platformRequests": [
+        {
+          "platform": "淘宝信息流",
+          "requestedCount": 4,
+          "missingCount": 4,
+          "templates": [
+            {
+              "entryId": "tpl-b",
+              "scriptCode": "J2",
+              "name": "小卧室也能放",
+              "title": "床边空间怎么省"
+            }
+          ]
+        }
+      ],
+      "facts": [
+        "323c5f93-0f6b-4a3a-9854-039540d0ba8b",
+        "948f0d4e-4a71-4697-b35c-24d8271fa9b7",
+        "d57e753e-6c86-46d8-aff2-f1d79031db05"
+      ],
+      "existingPlans": 0,
+      "variant": "success"
+    },
+    {
+      "task": "plan_viral_topics",
+      "audienceMode": "auto",
+      "platformRequests": [
+        {
+          "platform": "淘宝信息流",
+          "requestedCount": 4,
+          "missingCount": 2,
+          "templates": [
+            {
+              "entryId": "tpl-b",
+              "scriptCode": "J2",
+              "name": "小卧室也能放",
+              "title": "床边空间怎么省"
+            }
+          ]
+        }
+      ],
+      "facts": [
+        "323c5f93-0f6b-4a3a-9854-039540d0ba8b",
+        "948f0d4e-4a71-4697-b35c-24d8271fa9b7",
+        "d57e753e-6c86-46d8-aff2-f1d79031db05"
+      ],
+      "existingPlans": 2,
+      "variant": "failOnce"
+    },
+    {
+      "task": "plan_viral_topics",
+      "audienceMode": "auto",
+      "platformRequests": [
+        {
+          "platform": "淘宝信息流",
+          "requestedCount": 4,
+          "missingCount": 2,
+          "templates": [
+            {
+              "entryId": "tpl-b",
+              "scriptCode": "J2",
+              "name": "小卧室也能放",
+              "title": "床边空间怎么省"
+            }
+          ]
+        }
+      ],
+      "facts": [
+        "323c5f93-0f6b-4a3a-9854-039540d0ba8b",
+        "948f0d4e-4a71-4697-b35c-24d8271fa9b7",
+        "d57e753e-6c86-46d8-aff2-f1d79031db05"
+      ],
+      "existingPlans": 2,
+      "variant": "retry"
+    }
+  ],
+  "suggestionPosts": 4,
+  "finalRevision": 30,
+  "finalPlans": [
+    {
+      "id": "tp_271e97bb-25fe-423b-b1f5-2665d48d2646",
+      "source": "manual",
+      "locked": true,
+      "audience": "亲子共读家庭",
+      "question": "孩子午睡醒来，床头的绘本怎么收？",
+      "evidenceStatus": "available",
+      "candidates": [
+        "M01"
+      ]
+    },
+    {
+      "id": "tp_ebbcac1b-ea76-4947-8114-4935fa93a8b1",
+      "source": "manual",
+      "locked": true,
+      "audience": "小卧室家庭",
+      "question": "听完故事，绘本顺手放哪儿？",
+      "evidenceStatus": "available",
+      "candidates": [
+        "M01"
+      ]
+    },
+    {
+      "id": "tp_2391fc76-dc73-48e0-b587-59f4354abb92",
+      "source": "ai",
+      "locked": false,
+      "audience": "周末大扫除家庭",
+      "question": "周末收拾卧室，床边散落的小物怎么归置？",
+      "evidenceStatus": "available",
+      "candidates": [
+        "M01"
+      ]
+    },
+    {
+      "id": "tp_d50f3fec-a11a-4a99-9c64-60b06a92f090",
+      "source": "ai",
+      "locked": false,
+      "audience": "合租小房间租客",
+      "question": "合租房放不下床头柜，睡前小物放哪儿？",
+      "evidenceStatus": "available",
+      "candidates": [
+        "M01"
+      ]
+    }
+  ],
+  "finalAudiences": [
+    {
+      "name": "亲子共读家庭",
+      "source": "ai"
+    },
+    {
+      "name": "小卧室家庭",
+      "source": "ai"
+    },
+    {
+      "name": "睡前阅读者",
+      "source": "ai"
+    },
+    {
+      "name": "安全防护家庭",
+      "source": "ai"
+    },
+    {
+      "name": "周末大扫除家庭",
+      "source": "ai"
+    },
+    {
+      "name": "合租小房间租客",
+      "source": "ai"
+    }
+  ],
+  "finalSettings": {
+    "platformCounts": {
+      "淘宝信息流": 4,
+      "抖音": 0,
+      "小红书": 0,
+      "详情页": 0
+    },
+    "durations": {
+      "淘宝信息流": 45,
+      "抖音": 15,
+      "小红书": 30,
+      "详情页": 30
+    },
+    "copies": 2,
+    "templateEntryIdsByPlatform": {
+      "淘宝信息流": [
+        "tpl-b"
+      ]
+    },
+    "voiceMode": "narration",
+    "audienceMode": "auto",
+    "assignedAudienceIds": [
+      "aud_ai_c5df5db4b2f95187f3dcbd1d"
+    ]
+  },
+  "pageErrors": [],
+  "fixtureErrors": [],
+  "viewports": [
+    "1440x900",
+    "1280x720"
+  ],
+  "screenshots": [
+    "01-generating-progress.png",
+    "02-planning-three-columns.png",
+    "03-after-explicit-replace.png",
+    "04-three-columns-1280x720.png",
+    "04-three-columns-1440x900.png"
+  ],
+  "requests": [
+    {
+      "method": "GET",
+      "path": "/live-mixcut/eb4b6304-0c32-4ce2-bdde-0dea7a14a611"
+    },
+    {
+      "method": "GET",
+      "path": "/_next/static/chunks/1pw2z410p6uv9.css"
+    },
+    {
+      "method": "GET",
+      "path": "/_next/static/chunks/3y4g-yx-um4et.css"
+    },
+    {
+      "method": "GET",
+      "path": "/_next/static/chunks/1_jm_83u6emha.css"
+    },
+    {
+      "method": "GET",
+      "path": "/_next/static/chunks/0rly3kx62ji-s.css"
+    },
+    {
+      "method": "GET",
+      "path": "/_next/static/chunks/3n4yvl1lwwtfl.js"
+    },
+    {
+      "method": "GET",
+      "path": "/_next/static/chunks/27jktro2p5rq9.js"
+    },
+    {
+      "method": "GET",
+      "path": "/_next/static/chunks/3w-yeg-j2cv2a.js"
+    },
+    {
+      "method": "GET",
+      "path": "/_next/static/chunks/3p08o9maj16m3.js"
+    },
+    {
+      "method": "GET",
+      "path": "/_next/static/chunks/turbopack-1j_rven_z1yqq.js"
+    },
+    {
+      "method": "GET",
+      "path": "/_next/static/chunks/1mi7z8v3cfuga.js"
+    },
+    {
+      "method": "GET",
+      "path": "/_next/static/chunks/2gu1_uh8lj6x3.js"
+    },
+    {
+      "method": "GET",
+      "path": "/_next/static/chunks/3t_6s1-1vp_p2.js"
+    },
+    {
+      "method": "GET",
+      "path": "/_next/static/chunks/0la6aqotdq9-d.js"
+    },
+    {
+      "method": "GET",
+      "path": "/api/final-edit/capabilities"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/projects/eb4b6304-0c32-4ce2-bdde-0dea7a14a611"
+    },
+    {
+      "method": "GET",
+      "path": "/settings"
+    },
+    {
+      "method": "GET",
+      "path": "/"
+    },
+    {
+      "method": "GET",
+      "path": "/settings"
+    },
+    {
+      "method": "GET",
+      "path": "/"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/batches"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/topic-plan/write-runs"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/ai-model"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/batches/533f62f3-9c81-407a-8349-d9e380685d77/formula/imports"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/batches/533f62f3-9c81-407a-8349-d9e380685d77/tasks"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/batches/533f62f3-9c81-407a-8349-d9e380685d77/workspace"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/detail-pages"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/selling-points"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/batches/533f62f3-9c81-407a-8349-d9e380685d77/formula/materials"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/batches/533f62f3-9c81-407a-8349-d9e380685d77/formula/material-notes"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/batches/533f62f3-9c81-407a-8349-d9e380685d77/formula/material-view"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/batches/533f62f3-9c81-407a-8349-d9e380685d77/formula/preparation"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/batches/533f62f3-9c81-407a-8349-d9e380685d77/formula/material-readiness"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/selling-points"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/batches/533f62f3-9c81-407a-8349-d9e380685d77/formula/material-readiness"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/comparisons"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/assets/d8efc24c-4bd0-43f8-879d-965b4d5778d0/thumbnail"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/assets/f6d66ea9-272e-4139-9ad0-a22321affe66/thumbnail"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/assets/e230c523-0f52-4eed-ad8b-13a2ba81f941/thumbnail"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/assets/d8efc24c-4bd0-43f8-879d-965b4d5778d0/preview"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/batches/533f62f3-9c81-407a-8349-d9e380685d77/formula/preparation"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/batches/533f62f3-9c81-407a-8349-d9e380685d77/formula/material-readiness"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/live-mixcut/ai-model"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/selling-points"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/batches/533f62f3-9c81-407a-8349-d9e380685d77/formula/material-view"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/selling-points"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/selling-points"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/topic-plan/write-runs"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/write-runs"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/batches/533f62f3-9c81-407a-8349-d9e380685d77/formula/imports"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/topic-plan"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/write-runs"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/comparisons"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/comparisons"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/write-runs"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/batches/533f62f3-9c81-407a-8349-d9e380685d77/formula/script-review"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/selling-points"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/comparisons"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/batches"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/live-mixcut/viral/topic-plan/settings"
+    },
+    {
+      "method": "POST",
+      "path": "/api/live-mixcut/viral/topic-plan/suggestions"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/topic-plan/suggestions"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/topic-plan/suggestions"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/live-mixcut/viral/topic-plan/suggestions"
+    },
+    {
+      "method": "POST",
+      "path": "/api/live-mixcut/viral/topic-plan/suggestions"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/topic-plan/suggestions"
+    },
+    {
+      "method": "GET",
+      "path": "/live-mixcut/eb4b6304-0c32-4ce2-bdde-0dea7a14a611"
+    },
+    {
+      "method": "GET",
+      "path": "/_next/static/chunks/1pw2z410p6uv9.css"
+    },
+    {
+      "method": "GET",
+      "path": "/_next/static/chunks/3y4g-yx-um4et.css"
+    },
+    {
+      "method": "GET",
+      "path": "/_next/static/chunks/1_jm_83u6emha.css"
+    },
+    {
+      "method": "GET",
+      "path": "/_next/static/chunks/0rly3kx62ji-s.css"
+    },
+    {
+      "method": "GET",
+      "path": "/_next/static/chunks/3n4yvl1lwwtfl.js"
+    },
+    {
+      "method": "GET",
+      "path": "/_next/static/chunks/27jktro2p5rq9.js"
+    },
+    {
+      "method": "GET",
+      "path": "/_next/static/chunks/3w-yeg-j2cv2a.js"
+    },
+    {
+      "method": "GET",
+      "path": "/_next/static/chunks/3p08o9maj16m3.js"
+    },
+    {
+      "method": "GET",
+      "path": "/_next/static/chunks/turbopack-1j_rven_z1yqq.js"
+    },
+    {
+      "method": "GET",
+      "path": "/_next/static/chunks/1mi7z8v3cfuga.js"
+    },
+    {
+      "method": "GET",
+      "path": "/_next/static/chunks/2gu1_uh8lj6x3.js"
+    },
+    {
+      "method": "GET",
+      "path": "/_next/static/chunks/3t_6s1-1vp_p2.js"
+    },
+    {
+      "method": "GET",
+      "path": "/_next/static/chunks/0la6aqotdq9-d.js"
+    },
+    {
+      "method": "GET",
+      "path": "/api/final-edit/capabilities"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/projects/eb4b6304-0c32-4ce2-bdde-0dea7a14a611"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/batches"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/topic-plan/write-runs"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/ai-model"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/batches/533f62f3-9c81-407a-8349-d9e380685d77/formula/imports"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/batches/533f62f3-9c81-407a-8349-d9e380685d77/tasks"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/batches/533f62f3-9c81-407a-8349-d9e380685d77/workspace"
+    },
+    {
+      "method": "GET",
+      "path": "/"
+    },
+    {
+      "method": "GET",
+      "path": "/settings"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/detail-pages"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/selling-points"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/batches/533f62f3-9c81-407a-8349-d9e380685d77/formula/materials"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/batches/533f62f3-9c81-407a-8349-d9e380685d77/formula/material-notes"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/batches/533f62f3-9c81-407a-8349-d9e380685d77/formula/material-view"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/batches/533f62f3-9c81-407a-8349-d9e380685d77/formula/preparation"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/batches/533f62f3-9c81-407a-8349-d9e380685d77/formula/material-readiness"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/selling-points"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/batches/533f62f3-9c81-407a-8349-d9e380685d77/formula/material-readiness"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/assets/d8efc24c-4bd0-43f8-879d-965b4d5778d0/thumbnail"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/assets/f6d66ea9-272e-4139-9ad0-a22321affe66/thumbnail"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/assets/e230c523-0f52-4eed-ad8b-13a2ba81f941/thumbnail"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/batches/533f62f3-9c81-407a-8349-d9e380685d77/formula/material-readiness"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/comparisons"
+    },
+    {
+      "method": "GET",
+      "path": "/"
+    },
+    {
+      "method": "GET",
+      "path": "/settings"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/batches/533f62f3-9c81-407a-8349-d9e380685d77/formula/material-view"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/selling-points"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/selling-points"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/topic-plan/write-runs"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/write-runs"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/batches/533f62f3-9c81-407a-8349-d9e380685d77/formula/imports"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/topic-plan"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/write-runs"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/comparisons"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/comparisons"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/write-runs"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/batches/533f62f3-9c81-407a-8349-d9e380685d77/formula/script-review"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/selling-points"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/comparisons"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/detail-pages"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/topic-plan/write-runs"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/batches/533f62f3-9c81-407a-8349-d9e380685d77/formula/preparation"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/selling-points"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/batches/533f62f3-9c81-407a-8349-d9e380685d77/formula/material-view"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/selling-points"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/topic-plan/write-runs"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/batches/533f62f3-9c81-407a-8349-d9e380685d77/formula/imports"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/topic-plan"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/write-runs"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/selling-points"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/comparisons"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/selling-points"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/comparisons"
+    },
+    {
+      "method": "POST",
+      "path": "/api/live-mixcut/viral/topic-plan/bulk"
+    },
+    {
+      "method": "POST",
+      "path": "/api/live-mixcut/viral/topic-plan/bulk"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/live-mixcut/viral/topic-plan/plans/tp_271e97bb-25fe-423b-b1f5-2665d48d2646"
+    },
+    {
+      "method": "POST",
+      "path": "/api/live-mixcut/viral/topic-plan/bulk"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/detail-pages"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/topic-plan/write-runs"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/batches/533f62f3-9c81-407a-8349-d9e380685d77/formula/preparation"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/selling-points"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/batches/533f62f3-9c81-407a-8349-d9e380685d77/formula/material-view"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/selling-points"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/topic-plan/write-runs"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/batches/533f62f3-9c81-407a-8349-d9e380685d77/formula/imports"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/topic-plan"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/write-runs"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/selling-points"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/batches"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/comparisons"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/selling-points"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/comparisons"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/live-mixcut/viral/topic-plan/plans/tp_ebbcac1b-ea76-4947-8114-4935fa93a8b1"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/topic-plan"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/live-mixcut/viral/topic-plan/plans/tp_ebbcac1b-ea76-4947-8114-4935fa93a8b1"
+    },
+    {
+      "method": "POST",
+      "path": "/api/live-mixcut/viral/topic-plan/plans"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/live-mixcut/viral/topic-plan/plans/tp_c4953ab1-c5ce-4d64-88e6-25f905835041"
+    },
+    {
+      "method": "POST",
+      "path": "/api/live-mixcut/viral/topic-plan/audiences"
+    },
+    {
+      "method": "POST",
+      "path": "/api/live-mixcut/viral/topic-plan/audiences"
+    },
+    {
+      "method": "POST",
+      "path": "/api/live-mixcut/viral/topic-plan/audiences"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/live-mixcut/viral/topic-plan/audiences/aud_088013c7-582f-4656-933d-c4c3652d79c0"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/live-mixcut/viral/topic-plan/audience-mode"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/live-mixcut/viral/topic-plan/audience-mode"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/live-mixcut/viral/topic-plan/audience-mode"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/live-mixcut/viral/topic-plan/audiences/aud_088013c7-582f-4656-933d-c4c3652d79c0"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/live-mixcut/viral/topic-plan/audience-mode"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/selling-points"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/live-mixcut/viral/selling-points"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/selling-points"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/selling-points"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/selling-points"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/topic-plan"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/write-runs"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/selling-points"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/live-mixcut/viral/selling-points"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/selling-points"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/selling-points"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/selling-points"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/topic-plan"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/batches"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/write-runs"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/detail-pages"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/topic-plan/write-runs"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/batches/533f62f3-9c81-407a-8349-d9e380685d77/formula/preparation"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/selling-points"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/batches/533f62f3-9c81-407a-8349-d9e380685d77/formula/material-view"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/selling-points"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/topic-plan/write-runs"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/batches/533f62f3-9c81-407a-8349-d9e380685d77/formula/imports"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/topic-plan"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/write-runs"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/selling-points"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/comparisons"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/selling-points"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/comparisons"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/selling-points"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/detail-pages"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/topic-plan/write-runs"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/batches/533f62f3-9c81-407a-8349-d9e380685d77/formula/preparation"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/selling-points"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/batches/533f62f3-9c81-407a-8349-d9e380685d77/formula/material-view"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/selling-points"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/topic-plan/write-runs"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/batches/533f62f3-9c81-407a-8349-d9e380685d77/formula/imports"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/topic-plan"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/write-runs"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/selling-points"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/comparisons"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/selling-points"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/selling-points"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/comparisons"
+    },
+    {
+      "method": "POST",
+      "path": "/api/live-mixcut/viral/topic-plan/suggestions"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/topic-plan/suggestions"
+    },
+    {
+      "method": "POST",
+      "path": "/api/live-mixcut/viral/topic-plan/suggestions"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/viral/topic-plan/suggestions"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live-mixcut/batches"
+    }
+  ]
+}

@@ -465,15 +465,18 @@ try {
   await page.getByRole('button', { name: '去生成设置', exact: true }).click();
   await expect(page.getByTestId('script-tab-settings')).toHaveAttribute('aria-pressed', 'true', { timeout: 60_000 });
   assert.equal((await json(reviewUrl, undefined, 'GET')).state, 'needs_schedule');
+  assert.equal(calls.filter(call => call.kind === 'ranking').length, 0, '打开审稿表与进入生成设置不请求排序模型');
   await page.route('**/formula/generation?**', route => route.fulfill({ status: 409,
     json: { message: '测试已捕获制作请求' } }));
   await page.getByRole('button', { name: '生成', exact: true }).click();
   await expect(page.getByRole('alert').filter({ hasText: '测试已捕获制作请求' })).toBeVisible({ timeout: 15_000 });
-  assert(!calls.some(call => call.kind === 'ranking'), '生成开始前不请求排序模型');
+  // 工单 10/11 起：明确点击「生成」后，确认脚本表前按本机规则逐句配镜并冻结 M 编号公式；
+  // 进入审稿表/生成设置本身不调用排序模型。
+  assert.equal(calls.filter(call => call.kind === 'ranking').length, 1, '点生成后只调用一次本机排序配镜');
 
   const review = await json(reviewUrl, undefined, 'GET');
   assert.equal(review.state, 'confirmed');
-  assert.equal(review.model, null);
+  assert.equal(review.model?.model, 'fixture-handoff', '确认配镜记录本机排序模型');
   const film = review.films.find(item => item.status === 'planned');
   assert(film, '审脚本表有真实成片');
   assert.equal(film.formula.split(' ')[0], 'M1', '编号公式从 M1 开始');
