@@ -1,0 +1,34 @@
+build	npm run build	exit=0	elapsed_s=78.4	worktree .next/standalone produced
+independent-review-editing.playwright.test.mjs	attempt1: node scripts/independent-review-editing.playwright.test.mjs (default TEMP on C:)	exit=1	elapsed_s=11.7	failed at prepareMixed (standalone ffmpeg EACCES writing C:\...\Temp)
+independent-review-editing.playwright.test.mjs	attempt2: same command/env	exit=1	elapsed_s=7.3	same prepareMixed ffmpeg failure
+independent-review-editing.playwright.test.mjs	attempt3: node scripts/independent-review-editing.playwright.test.mjs (TEMP=<worktree>\.tmp-baseline-tests)	exit=0	elapsed_s=44.6	PASS
+independent-review-recheck.playwright.test.mjs	node scripts/independent-review-recheck.playwright.test.mjs (TEMP=<worktree>\.tmp-baseline-tests)	exit=0	elapsed_s=24.6	PASS
+independent-export-versioning.playwright.test.mjs	attempt1: node scripts/independent-export-versioning.playwright.test.mjs (TEMP=<worktree>\.tmp-baseline-tests)	exit=1	elapsed_s=622.4	timed out waiting UI auto-publication; render task failed packaging: sharp ENOENT on .cover-packaged-*.jpg.tmp (path length 260 > MAX_PATH)
+independent-export-versioning.playwright.test.mjs	attempt2: same script (TEMP=I:\scb-tmp-base, outside workspace)	exit=1	elapsed_s=10.4	failed at prepareMixed (standalone ffmpeg cannot write outside workspace)
+independent-export-versioning.playwright.test.mjs	attempt3: node scripts/independent-export-versioning.playwright.test.mjs (TEMP=<worktree>\t)	exit=0	elapsed_s=62.6	PASS
+live-mixcut-export-progress.playwright.test.mjs	node scripts/live-mixcut-export-progress.playwright.test.mjs	exit=0	elapsed_s=6.4	PASS
+live-mixcut-script-handoff.playwright.test.mjs	node scripts/live-mixcut-script-handoff.playwright.test.mjs (TEMP=<worktree>\t)	exit=1	elapsed_s=16.9	FAIL line 472: ranking model requested before generation
+live-mixcut-script-review-edit.playwright.test.mjs	node scripts/live-mixcut-script-review-edit.playwright.test.mjs (TEMP=<worktree>\t)	exit=0	elapsed_s=9.1	PASS
+viral-review-confirm.playwright.test.mjs	node scripts/viral-review-confirm.playwright.test.mjs (TEMP=<worktree>\t)	exit=0	elapsed_s=12.3	PASS
+viral-review-edit.playwright.test.mjs	node scripts/viral-review-edit.playwright.test.mjs (TEMP=<worktree>\t)	exit=0	elapsed_s=17.5	PASS
+viral-selling-points.playwright.test.mjs	node scripts/viral-selling-points.playwright.test.mjs (TEMP=<worktree>\t)	exit=1	elapsed_s=18.2	FAIL line 342: viewport ratio 0.5625 (known pre-existing)
+live-mixcut-gap-preview.playwright.test.mjs	node scripts/live-mixcut-gap-preview.playwright.test.mjs (TEMP=<worktree>\t)	exit=1	elapsed_s=159.8	FAIL: timed out waiting for gap draft; both items ready, no line_matching calls
+live-mixcut-manual-shot-recovery.playwright.test.mjs	node scripts/live-mixcut-manual-shot-recovery.playwright.test.mjs (TEMP=<worktree>\t)	exit=0	elapsed_s=32.4	PASS
+independent-batch-status.playwright.test.mjs	node scripts/independent-batch-status.playwright.test.mjs (TEMP=<worktree>\t)	exit=0	elapsed_s=54.3	PASS
+independent-packaging.playwright.test.mjs	node scripts/independent-packaging.playwright.test.mjs (TEMP=<worktree>\t)	exit=0	elapsed_s=68.9	PASS
+live-mixcut-gap-roundtrip.playwright.test.mjs	node scripts/live-mixcut-gap-roundtrip.playwright.test.mjs (TEMP=<worktree>\t)	exit=0	elapsed_s=14.0	PASS
+live-mixcut-preview-proxy.playwright.test.mjs	node scripts/live-mixcut-preview-proxy.playwright.test.mjs (TEMP=<worktree>\t)	exit=0	elapsed_s=23.2	PASS
+live-mixcut-generation.test.ts	node scripts/live-mixcut-port/run-tests.mjs scripts/live-mixcut-generation.test.ts (TEMP=<worktree>\t)	exit=0	elapsed_s=5.4	PASS 1/1
+live-mixcut-material-flow-acceptance.test.ts	node scripts/live-mixcut-port/run-tests.mjs scripts/live-mixcut-material-flow-acceptance.test.ts	exit=0	elapsed_s=9.7	PASS 1/1
+live-mixcut-review-ux.test.ts	node scripts/live-mixcut-port/run-tests.mjs scripts/live-mixcut-review-ux.test.ts	exit=0	elapsed_s=0.4	PASS 1/1
+live-mixcut-preview-two-track.test.ts	node scripts/live-mixcut-port/run-tests.mjs scripts/live-mixcut-preview-two-track.test.ts	exit=0	elapsed_s=2.4	PASS 1/1
+live-mixcut-export-identity.test.ts	node scripts/live-mixcut-port/run-tests.mjs scripts/live-mixcut-export-identity.test.ts	exit=0	elapsed_s=18.4	PASS 1/1
+live-mixcut-export-quality.test.ts	node scripts/live-mixcut-port/run-tests.mjs scripts/live-mixcut-export-quality.test.ts	exit=0	elapsed_s=0.4	PASS 1/1
+live-mixcut-output-edit.test.ts	node scripts/live-mixcut-port/run-tests.mjs scripts/live-mixcut-output-edit.test.ts	exit=0	elapsed_s=4.3	PASS 1/1
+live-mixcut-output-versions.test.ts	node scripts/live-mixcut-port/run-tests.mjs scripts/live-mixcut-output-versions.test.ts	exit=0	elapsed_s=1.6	PASS 1/1
+live-mixcut-output-self-check.test.ts	node scripts/live-mixcut-port/run-tests.mjs scripts/live-mixcut-output-self-check.test.ts	exit=0	elapsed_s=0.3	PASS 1/1
+live-mixcut-review-guidance.test.ts	node scripts/live-mixcut-port/run-tests.mjs scripts/live-mixcut-review-guidance.test.ts	exit=0	elapsed_s=6.0	PASS 1/1
+live-mixcut-script-handoff.test.ts	node scripts/live-mixcut-port/run-tests.mjs scripts/live-mixcut-script-handoff.test.ts	exit=0	elapsed_s=6.1	PASS 1/1
+live-mixcut-script-review-edit.test.ts	node scripts/live-mixcut-port/run-tests.mjs scripts/live-mixcut-script-review-edit.test.ts	exit=0	elapsed_s=2.2	PASS 1/1
+live-mixcut-script-review.test.ts	node scripts/live-mixcut-port/run-tests.mjs scripts/live-mixcut-script-review.test.ts	exit=0	elapsed_s=3.3	PASS 1/1
+live-mixcut-manual-script-draft.test.ts	node scripts/live-mixcut-port/run-tests.mjs scripts/live-mixcut-manual-script-draft.test.ts	exit=0	elapsed_s=0.8	PASS 1/1

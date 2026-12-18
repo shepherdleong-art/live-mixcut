@@ -1,0 +1,117 @@
+DEBUG_GENERATION {
+  "calls": [
+    {
+      "kind": "judgment",
+      "model": "fixture-model",
+      "lines": [
+        {
+          "lineIndex": 0,
+          "text": "坐得稳。"
+        },
+        {
+          "lineIndex": 1,
+          "text": "轻松擦洗。"
+        }
+      ],
+      "voiceOvers": [],
+      "materials": [
+        "175b0daa-cc5b-4bb2-b26b-380e6b821cb0"
+      ]
+    },
+    {
+      "kind": "judgment",
+      "model": "fixture-model",
+      "lines": [
+        {
+          "lineIndex": 0,
+          "text": "开场展示。"
+        },
+        {
+          "lineIndex": 1,
+          "text": "缺口演示这句话没有画面"
+        }
+      ],
+      "voiceOvers": [],
+      "materials": [
+        "175b0daa-cc5b-4bb2-b26b-380e6b821cb0"
+      ]
+    },
+    {
+      "kind": "tts",
+      "text": "开场展示。",
+      "voice": "Cherry"
+    },
+    {
+      "kind": "tts",
+      "text": "坐得稳。",
+      "voice": "Cherry"
+    },
+    {
+      "kind": "tts",
+      "text": "缺口演示这句话没有画面",
+      "voice": "Cherry"
+    },
+    {
+      "kind": "tts",
+      "text": "轻松擦洗。",
+      "voice": "Cherry"
+    }
+  ],
+  "errors": [],
+  "items": [
+    {
+      "planId": "26e9dafa-9db9-46b5-81e3-1e1c8919d9c4",
+      "scriptNumber": "72",
+      "copyIndex": 1,
+      "retryTaskId": null,
+      "phase": "待审片",
+      "status": "ready",
+      "detail": "制作检查和封面已完成，可预览并确认；正式视频在导出时渲染。"
+    },
+    {
+      "planId": "7b0df295-6adc-44ad-aa29-74c9e5721c86",
+      "scriptNumber": "73",
+      "copyIndex": 1,
+      "retryTaskId": null,
+      "phase": "待审片",
+      "status": "ready",
+      "detail": "制作检查和封面已完成，可预览并确认；正式视频在导出时渲染。"
+    }
+  ],
+  "cards": [
+    {
+      "planId": "26e9dafa-9db9-46b5-81e3-1e1c8919d9c4",
+      "status": "needs_attention",
+      "nextAction": "待审核",
+      "blockers": [],
+      "shotGapCount": 0
+    },
+    {
+      "planId": "7b0df295-6adc-44ad-aa29-74c9e5721c86",
+      "status": "needs_attention",
+      "nextAction": "待审核",
+      "blockers": [],
+      "shotGapCount": 0
+    }
+  ]
+}
+node : file:///I:/%E5%AE%9E%E6%8B%8D%E6%B7%B7%E5%89%AA%E5%B7%A5%E4%BD%9C%E5%8F%B0-PUIKIN/.worktrees/summary-c-baseline/
+scripts/live-mixcut-production-fixture.mjs:296
+所在位置 行:5 字符: 1
++ node scripts/live-mixcut-gap-preview.playwright.test.mjs *> "$ev/live ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (file:///I:/%E5%...fixture.mjs:296:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+  throw new Error(`Timed out: ${description}; last=${JSON.stringify(latest)}`);
+        ^
+
+Error: Timed out: 缺口草稿与就绪成片同时存在; last=null
+    at poll (file:///I:/%E5%AE%9E%E6%8B%8D%E6%B7%B7%E5%89%AA%E5%B7%A5%E4%BD%9C%E5%8F%B0-PUIKIN/.worktrees/summary-c-bas
+eline/scripts/live-mixcut-production-fixture.mjs:296:9)
+    at async file:///I:/%E5%AE%9E%E6%8B%8D%E6%B7%B7%E5%89%AA%E5%B7%A5%E4%BD%9C%E5%8F%B0-PUIKIN/.worktrees/summary-c-bas
+eline/scripts/live-mixcut-gap-preview.playwright.test.mjs:40:14
+    at async file:///I:/%E5%AE%9E%E6%8B%8D%E6%B7%B7%E5%89%AA%E5%B7%A5%E4%BD%9C%E5%8F%B0-PUIKIN/.worktrees/summary-c-bas
+eline/scripts/live-mixcut-gap-preview.playwright.test.mjs:38:17
+
+Node.js v22.22.3

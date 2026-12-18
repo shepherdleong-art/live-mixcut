@@ -1,0 +1,3 @@
+PASS live-mixcut-generation.test.ts 5s
+
+1/1 通过

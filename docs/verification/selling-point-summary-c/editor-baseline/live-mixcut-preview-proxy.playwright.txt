@@ -1,0 +1,1 @@
+preview proxy browser: first-run prompt, skip/enable, per-item status, VFR frame alignment, filmstrip reuse, offline proxy save passed

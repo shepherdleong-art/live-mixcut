@@ -1,0 +1,5 @@
+workspace after trim [
+  [ 'partially_completed', 'running', false ],
+  [ 'completed', 'succeeded', true ]
+]
+PASS single retry, manual trim, partial batch recheck, approval and picture recovery
