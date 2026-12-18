@@ -124,8 +124,9 @@ async function verifyPreviewSource(
   signal?: AbortSignal,
 ): Promise<fs.Stats> {
   const before = fileIdentity(sourcePath);
-  if (!statMatchesIdentityJson(before, lastVerifiedIdentityJson)) {
-    if (isLinkedFileFingerprint(fingerprint)) throw new Error('原片内容与登记时不同，请重新链接或登记正确的原片');
+  const linked = isLinkedFileFingerprint(fingerprint);
+  if (!statMatchesIdentityJson(before, lastVerifiedIdentityJson, linked ? 'linked' : 'strict')) {
+    if (linked) throw new Error('原片内容与登记时不同，请重新链接或登记正确的原片');
     const digest = await computeFileSha256(sourcePath, signal).catch((error: unknown) => {
       if (error instanceof Error && error.name === 'AbortError') throw error;
       throw new Error('原片不可读或已离线', { cause: error });

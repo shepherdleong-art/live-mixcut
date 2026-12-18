@@ -115,20 +115,25 @@ export function parseStatIdentityJson(value: string | null): FileStatIdentity | 
   }
 }
 
-/** 当前文件 stat 是否与持久化的核验身份一致(快速路径的核心判定)。 */
-export function statMatchesIdentityJson(stat: Stats, identityJson: string | null): boolean {
+/**
+ * Windows 文件属性变化也会推进 ctime。跨次读取的原路径登记与重新定位采用同一文件判据，
+ * 必须能确认设备、非零文件编号、大小和修改时间。代理缓存及一次读取前后的检查不放宽。
+ */
+export function statMatchesIdentityJson(stat: Stats, identityJson: string | null,
+  scope: 'strict' | 'linked' = 'strict'): boolean {
   const expected = parseStatIdentityJson(identityJson);
   if (!expected) return false;
+  const stableWindowsId = scope === 'linked' && process.platform === 'win32' && stat.dev !== 0 && stat.ino !== 0;
   return stat.dev === expected.dev
     && stat.ino === expected.ino
     && stat.size === expected.size
     && stat.mtimeMs === expected.mtimeMs
-    && (expected.ctimeMs === undefined || stat.ctimeMs === expected.ctimeMs);
+    && (expected.ctimeMs === undefined || stat.ctimeMs === expected.ctimeMs || stableWindowsId);
 }
 
 export function matchesLinkedFileIdentity(stat: Stats, source: Pick<BatchAssetSourceView, 'sourceKind' | 'lastVerifiedIdentityJson'>): boolean {
   return source.sourceKind === 'linked' && stat.isFile() && !stat.isSymbolicLink() && stat.size > 0
-    && statMatchesIdentityJson(stat, source.lastVerifiedIdentityJson);
+    && statMatchesIdentityJson(stat, source.lastVerifiedIdentityJson, 'linked');
 }
 
 /** Resolve the identity according to the way the asset was first registered. */
@@ -627,7 +632,7 @@ async function linkedFileDuplicateAssetId(
     let before: Stats;
     try {
       before = readVideoFileStat(candidatePath);
-      if (!statMatchesIdentityJson(before, candidate.lastVerifiedIdentityJson)) continue;
+      if (!statMatchesIdentityJson(before, candidate.lastVerifiedIdentityJson, 'linked')) continue;
       if (await linkedFileSample(candidatePath, before) !== sample) continue;
     } catch {
       continue;
@@ -675,7 +680,7 @@ export async function registerLinkedFile(
     ORDER BY s.createdAt DESC, s.id
   `).all(projectId, locationJson) as LinkedSourceRow[];
   const unchanged = (rows: LinkedSourceRow[]) => rows.find(source => source.health !== 'changed'
-    && statMatchesIdentityJson(stat, source.lastVerifiedIdentityJson));
+    && statMatchesIdentityJson(stat, source.lastVerifiedIdentityJson, 'linked'));
   // 内容核验要读原片，放在事务外；事务内再确认一次同路径来源，避免并发登记竞争。
   const duplicate = unchanged(sameLocation()) ? null : await linkedFileDuplicateAssetId(db, projectId, absolutePath, stat);
 
@@ -1015,12 +1020,13 @@ export async function relocateLinkedSource(
       && registered.dev === before.dev && registered.size === before.size && registered.mtimeMs === before.mtimeMs;
     if (!matches && registered?.size === before.size) {
       const original = resolveSourceFilePath(parseSourceLocation('linked', source.locationJson));
-      if (!existsSync(original) || !statMatchesIdentityJson(readVideoFileStat(original), source.lastVerifiedIdentityJson)) {
+      const originalBefore = existsSync(original) ? readVideoFileStat(original) : null;
+      if (!originalBefore || !statMatchesIdentityJson(originalBefore, source.lastVerifiedIdentityJson, 'linked')) {
         throw new BatchDomainError('conflict', '无法确认所选副本与离线原片一致。请选择移动后的同一文件，或把副本作为新素材登记。');
       }
       const originalHash = await computeFileSha256(original);
       matches = originalHash === await computeFileSha256(input.newFilePath)
-        && statMatchesIdentityJson(readVideoFileStat(original), source.lastVerifiedIdentityJson);
+        && sameFileIdentity(originalBefore, readVideoFileStat(original));
     }
   } else {
     matches = asset.contentFingerprint === `sha256:${await computeFileSha256(input.newFilePath)}`;
