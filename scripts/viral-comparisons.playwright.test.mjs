@@ -61,6 +61,15 @@ const fixture = http.createServer(async (request, response) => {
       calls.push({ kind: 'organize' });
       answer = { sellingPoints: [{ title: '加厚坐垫', detail: '坐垫填充更厚实',
         factIds: prompt.facts.map(fact => fact.id) }] };
+    } else if (prompt.task === 'summarize_product_selling_points') {
+      const groupIds = prompt.groups.map(group => group.id);
+      answer = {
+        productSummary: '这款沙发采用加厚坐垫。',
+        themes: [{
+          title: '加厚坐垫', detail: '坐垫填充更厚实', kind: 'core', groupIds,
+          visibleRequirements: [{ text: '近看坐垫填充厚度', groupIds }],
+        }],
+      };
     } else if (prompt.task === 'compare_selling_points_with_materials') {
       calls.push({ kind: 'materials', points: prompt.sellingPoints.map(point => point.pointId),
         materials: prompt.materials.map(material => material.logicalCode) });

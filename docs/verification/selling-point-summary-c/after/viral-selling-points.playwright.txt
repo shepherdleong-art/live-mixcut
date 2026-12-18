@@ -1,0 +1,56 @@
+﻿node : node:internal/modules/run_main:123
+所在位置 行:1 字符: 534
++ ... StartNew(); node scripts/viral-selling-points.playwright.test.mjs 2>& ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (node:internal/modules/run_main:123:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    triggerUncaughtException(
+    ^
+
+ExpectError: expect(locator).toBeInViewport() failed
+
+Locator:  getByRole('button', { name: '生成脚本', exact: true })
+Expected: in viewport
+Received: viewport ratio 0.5625
+Timeout:  5000ms
+
+Call log:
+  - Expect "to.be.in.viewport" with timeout 5000ms
+  - waiting for getByRole('button', { name: '生成脚本', exact: true })
+    13 × locator resolved to <button disabled type="button" class="btn-primary">生成脚本</button>
+       - unexpected value "viewport ratio 0.5625"
+
+    at captureRawStack (I:\实拍混剪工作台-PUIKIN\node_modules\playwright-core\lib\coreBundle.js:3172:17)
+    at callMatcherAsStep (I:\实拍混剪工作台-PUIKIN\node_modules\playwright\lib\matchers\expect.js:12877:57)
+    at Object.toBeInViewport (I:\实拍混剪工作台-PUIKIN\node_modules\playwright\lib\matchers\expect.js:12867:23)
+    at I:\实拍混剪工作台-PUIKIN\.worktrees\summary-c-t02\scripts\viral-selling-points.playwright.test.mjs:351:26 {
+  matcherResult: {
+    message: 'expect(locator).toBeInViewport() failed\n' +
+      '\n' +
+      "Locator:  getByRole('button', { name: '生成脚本', exact: true })\n" +
+      'Expected: in viewport\n' +
+      'Received: viewport ratio 0.5625\n' +
+      'Timeout:  5000ms\n' +
+      '\n' +
+      'Call log:\n' +
+      '  - Expect "to.be.in.viewport" with timeout 5000ms\n' +
+      "  - waiting for getByRole('button', { name: '生成脚本', exact: true })\n" +
+      '    13 × locator resolved to <button disabled type="button" class="btn-primary">生成脚本</button>\n' +
+      '       - unexpected value "viewport ratio 0.5625"\n',
+    pass: false,
+    actual: 'viewport ratio 0.5625',
+    name: 'toBeInViewport',
+    expected: 'in viewport',
+    log: [
+      '  - Expect "to.be.in.viewport" with timeout 5000ms',
+      "  - waiting for getByRole('button', { name: '生成脚本', exact: true })",
+      '    13 × locator resolved to <button disabled type="button" class="btn-primary">生成脚本</button>',
+      '       - unexpected value "viewport ratio 0.5625"'
+    ],
+    timeout: 5000,
+    ariaSnapshot: '- button "生成脚本" [disabled]'
+  }
+}
+
+Node.js v22.22.3

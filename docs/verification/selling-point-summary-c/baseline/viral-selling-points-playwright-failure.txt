@@ -1,0 +1,110 @@
+Error: expect(locator).toBeInViewport() failed
+
+Locator:  getByRole('button', { name: '生成脚本', exact: true })
+Expected: in viewport
+Received: viewport ratio 0.5625
+Timeout:  5000ms
+
+Call log:
+  - Expect "to.be.in.viewport" with timeout 5000ms
+  - waiting for getByRole('button', { name: '生成脚本', exact: true })
+    14 × locator resolved to <button disabled type="button" class="btn-primary">生成脚本</button>
+       - unexpected value "viewport ratio 0.5625"
+
+实拍混剪
+实拍任务
+辅助 AI 设置
+返回任务列表
+20261218-K店-VIRAL05-实拍混剪-技术验收
+/
+批次 2
+待确认
+准备素材
+脚本与口播
+检查成片
+导出成片
+批次概览
+‹
+新建批次
+新建批次
+20261218-K店-VIRAL05-实拍混剪-技术验收
+0
+已导入文件
+0
+已导入脚本
+待生成
+目标成片
+0
+可审片
+批次列表
+20261218-K店-VIRAL05-实拍混剪-技术验收
+待生成
+归档
+批次 2
+待生成
+归档
+显示已归档
+AI 模型
+验收看图模型 · fixture-vision
+验收第二看图模型 · fixture-vision-2
+准备脚本
+卖点、平台与条数
+审脚本表
+通读、改稿、勾选
+生成设置
+声音、包装、生成
+脚本来源
+AI 写脚本
+导入脚本表
+＋ 手动添加脚本
+详情页
+
+可按顺序导入多张商品长图，同一任务的各批次共用。
+
+继续导入详情页图片
+重新提取卖点
+2 张详情页
+预计看图调用 3～5 次，大约 1～1 分钟。需核验的卖点多或整理重试时会更久。
+
+本次导入 1 张，当前共 2 张
+
+已导入的详情页（2 张）
+卖点清单
+
+勾选要写入脚本的卖点。
+
+版本
+第 2 版 · 1 条（当前）
+第 1 版 · 1 条
+1 条卖点
+1 条勾选
+全部展开
+▸
+加厚坐垫与小 Q 簧内芯
+限定 1 条
+含数字或功效说法 · 已复看证据
+第 2 版用 验收看图模型 提取
+对照素材和口播：
+这个批次还没有素材，先导入素材并「分析素材」。
+写脚本
+
+选择投放平台，并填写每个平台的脚本条数。
+
+还不能写脚本
+
+当前素材池还没有可用素材，请先在「准备素材」导入并分析正式视频
+模板库还没有导入模板
+去准备素材
+淘宝信息流
+抖音
+小红书
+详情页
+更多设置 · 时长与份数
+按买家问题规划写稿（试验）
+先分配主卖点和实拍动作，再核对原文。只影响新生成或追加的脚本，重试沿用原设置。
+
+预计 1 条文案 · 产出 1 行 · 缓存命中时首稿 1 次，模板与卖点准备复用缓存 · 每条最多再修补一次（上限共 2 次） · 按当前 4 路并发约 5 秒
+
+生成脚本
+口播台词
+[{"kind":"extract","pageIndex":0,"images":3,"start":1},{"kind":"recheck","claim":"座垫厚 12cm"},{"kind":"organize","factIds":["F1"]},{"kind":"extract","pageIndex":0,"images":3,"start":1},{"kind":"extract","pageIndex":1,"images":3,"start":1},{"kind":"recheck","claim":"座垫厚 12cm"},{"kind":"organize","factIds":["F1","F2"]}]
