@@ -1,5 +1,5 @@
 Status: ready-for-agent
-Execution: pending
+Execution: claimed
 Blocked by: 07, 08
 
 # 接入人群来源与三栏选题策划
