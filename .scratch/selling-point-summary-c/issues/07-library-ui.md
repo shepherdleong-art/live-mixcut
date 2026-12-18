@@ -1,5 +1,5 @@
 Status: ready-for-agent
-Execution: pending
+Execution: claimed
 Blocked by: 04, 06
 
 # 共享卖点库、按明细勾选与回看镜头
@@ -21,4 +21,3 @@ Blocked by: 04, 06
 回归重点为 scripts/viral-selling-points.playwright.test.mjs、scripts/viral-comparisons.playwright.test.mjs。优先扩展现有夹具，记录新增测试、命令、结论及未覆盖项。
 
 ## Comments
-
