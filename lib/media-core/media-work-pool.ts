@@ -67,7 +67,8 @@ function configuredLimit(environment: string, fallback: number): number {
 
 export const mediaWorkPools: Record<MediaLane, MediaLanePool> = {
   export: new MediaLanePool(configuredLimit('CREATIVE_STUDIO_EXPORT_ENCODER_CONCURRENCY', 2)),
-  proxy: new MediaLanePool(configuredLimit('CREATIVE_STUDIO_PROXY_CONCURRENCY', 4)),
+  // 批量、手动和分析请求共用一个转码位置，避免多条代理抢占机器资源。
+  proxy: new MediaLanePool(1),
   interactive: new MediaLanePool(configuredLimit('CREATIVE_STUDIO_INTERACTIVE_MEDIA_CONCURRENCY', 2)),
   // 素材分析的本机解码（ffmpeg 抽帧 + sharp 渲染）单独限并发：
   // 在线调用并发自适应到 10～12 时，同时解码的素材数量仍有硬上限。

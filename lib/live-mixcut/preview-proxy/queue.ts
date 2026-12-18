@@ -15,12 +15,12 @@ import { listAssetSources, resolveSourceFilePath } from '../media-catalog.ts';
 import { assetFingerprintDigest } from '../fingerprint-format.ts';
 import { writeLog } from '../../logger.ts';
 import { processLifecycle } from '../../process-lifecycle.ts';
-import { withMediaLane } from '../../media-core/media-work-pool.ts';
+import { mediaWorkPools, withMediaLane } from '../../media-core/media-work-pool.ts';
 
 /**
  * 预览代理后台队列。
  *
- * - 限制同时准备代理的素材数量，同一目标文件只交给一个任务；
+ * - 逐条准备代理，未开始的素材留在待处理队列，方便随时调整顺序；
  * - 用户点开尚在排队的素材时把它提到队首（已开始的任务不会被打断）；
  * - 同一素材只排一次；同一原片在多个批次同时排队时只生成一份文件，
  *   其他批次读到同一份登记和成品；
@@ -29,7 +29,6 @@ import { withMediaLane } from '../../media-core/media-work-pool.ts';
 
 type QueuedItem = { projectId: string; assetId: string };
 type ActiveItem = QueuedItem & { target: string; progressPercent: number | null };
-const MAX_ACTIVE_PREVIEW_PROXIES = 4;
 
 /** 已开始的生成顺序；验收用它确认被点开的素材确实先处理。 */
 const startedOrder = new WeakMap<Database.Database, string[]>();
@@ -410,7 +409,7 @@ export function kickPreviewProxyQueue(db: Database.Database): void {
   }
 
   const targets = new Set([...state.active.values()].map(item => item.target));
-  for (let index = 0; index < state.pending.length && state.active.size < MAX_ACTIVE_PREVIEW_PROXIES;) {
+  for (let index = 0; index < state.pending.length && state.active.size < mediaWorkPools.proxy.limit;) {
     const next = state.pending[index];
     const row = getPreviewProxyRow(db, next.projectId, next.assetId);
     const target = process.platform === 'win32' ? row?.proxyPath.toLowerCase() : row?.proxyPath;

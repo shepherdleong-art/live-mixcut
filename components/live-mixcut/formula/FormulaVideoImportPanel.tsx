@@ -454,12 +454,12 @@ export default function FormulaVideoImportPanel({ projectId, batchId, stepActive
             ? <button type="button" className="btn-secondary" disabled={readOnly || stopping} onClick={() => void stopOrganize()}>{stopping ? '正在停止…' : '停止本次分析'}</button>
             : <button type="button" className="btn-primary" disabled={analyzeDisabled}
               onClick={startAnalysis}>分析素材</button>}
-          <label className="inline-flex items-center gap-1.5 text-xs text-ink-secondary" title="对本次新分析的素材发送全片宫格图（可核验片尾时附末秒密集宫格）">
+          <label className="inline-flex items-center gap-1.5 text-xs text-ink-secondary" title="把同一条素材不同时刻的画面按顺序拼成一张图，让 AI 对比动作变化、判断可用的起止时间。仅用于本次新分析。">
             <input type="checkbox" checked={dynamicGrid} disabled={readOnly || running || organizing}
               onChange={event => setDynamicGrid(event.target.checked)} />
             宫格分析（试用）
           </label>
-          <label className="inline-flex items-center gap-1.5 text-xs text-ink-secondary" title="仅本次新分析向视觉模型请求动作/状态证据事实，供新规则试验使用；旧设置和已缓存分析不受影响">
+          <label className="inline-flex items-center gap-1.5 text-xs text-ink-secondary" title="让 AI 额外标出动作和状态出现的时间，区分“正在打开”和“已经打开”，供试验版配镜和取段规则使用。仅用于本次新分析。">
             <input type="checkbox" data-testid="trial-action-evidence-toggle" checked={trialActionEvidence}
               disabled={readOnly || running || organizing}
               onChange={event => setTrialActionEvidence(event.target.checked)} />

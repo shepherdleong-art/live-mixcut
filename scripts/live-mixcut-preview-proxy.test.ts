@@ -557,7 +557,7 @@ try {
   assert.deepEqual(grouped.batches.flat().map(file => file.name), ['IMG_9959.MP4'], '重新导入只保留原片');
   assert.equal(grouped.rejected.length, 0, '代理与未完成文件静默跳过，不报错');
 
-  // 用全新批次和素材，覆盖四个并发位置和一条待处理素材。
+  // 多条素材逐条生成，开始后仍能调整下一条的顺序。
   const priorityBatch = createBatchProduction(getDb(), projectId, '代理优先批次', undefined, { planningMode: 'formula' });
   const sharedPriorityBatch = createBatchProduction(getDb(), projectId, '代理优先共享批次', undefined, { planningMode: 'formula' });
   resetPreviewProxyQueueForTests(getDb());
@@ -597,12 +597,19 @@ try {
   assert.equal(queuedOrder.length, 5, '五条素材各排队一次');
   releaseGate();
   await Promise.resolve();
-  const firstWave = previewProxyStartedOrder(getDb());
-  assert.deepEqual(firstWave, queuedOrder.slice(0, 4), '同时领取四条，优先项占用第一个位置');
-  assert.deepEqual(pendingPreviewProxyItems(getDb()).map(item => item.assetId), queuedOrder.slice(4), '第五条等待空位');
+  assert.deepEqual(previewProxyStartedOrder(db), [priorityAssetId], '一次只领取一条代理');
+  assert.deepEqual(pendingPreviewProxyItems(db).map(item => item.assetId), queuedOrder.slice(1));
+  const nextAssetId = queuedOrder[4];
+  const prioritized = await proxyRoutes.PATCH(proxyRequest(priorityBatch, { action: 'prioritize', assetId: nextAssetId }), {
+    params: Promise.resolve({ id: priorityBatch }),
+  });
+  assert.equal(prioritized.status, 200);
+  assert.deepEqual(previewProxyStartedOrder(db), [priorityAssetId], '优先处理不能启动第二条转码');
+  const remaining = [nextAssetId, ...queuedOrder.slice(1, 4)];
+  assert.deepEqual(pendingPreviewProxyItems(db).map(item => item.assetId), remaining);
   await waitForPreviewProxyQueue(getDb());
   const started = previewProxyStartedOrder(getDb());
-  assert.deepEqual(started, queuedOrder, '有空位后继续生成第五条');
+  assert.deepEqual(started, [priorityAssetId, ...remaining], '当前代理完成后按调整后的顺序逐条生成');
   const priorityRow = getPreviewProxyRow(getDb(), projectId, priorityAssetId)!;
   assert.equal(priorityRow.status, 'ready', '被优先的素材必须完成');
   const readyPreview = await activeAssetState();
@@ -744,13 +751,11 @@ try {
   assert.equal(modulePreview.headers.get('x-preview-source'), 'original');
   assert.equal((await modulePreview.arrayBuffer()).byteLength, 10);
 
-  // 关停服务时清理四条在途任务的半成品，尚未领取的任务保持待处理。
+  // 关停服务时清理当前半成品，尚未领取的任务保持待处理。
   resetPreviewProxyQueueForTests(db);
-  const activeAtShutdown = incidentAssets.map(item => item.assetId);
-  const queuedAtShutdown = queued[0];
-  const transcodeStarted = Promise.withResolvers<string[]>();
-  const temporaries: string[] = [];
-  enqueuePreviewProxy(db, projectId, activeAtShutdown[0], { generate: {
+  const shutdownAssets = [...incidentAssets.map(item => item.assetId), queued[0]];
+  const transcodeStarted = Promise.withResolvers<string>();
+  enqueuePreviewProxy(db, projectId, shutdownAssets[0], { generate: {
     async encode(args, options) {
       if (args.includes('lavfi')) return;
       const temporary = args.at(-1)!;
@@ -758,27 +763,26 @@ try {
       const sourcePath = args[args.indexOf('-i') + 1];
       const work = runFfmpeg(['-re', '-stream_loop', '-1', '-i', sourcePath, '-an', '-f', 'null', '-'], options);
       fs.writeFileSync(temporary, 'incomplete mp4');
-      temporaries.push(temporary);
-      if (temporaries.length === activeAtShutdown.length) transcodeStarted.resolve(temporaries);
+      transcodeStarted.resolve(temporary);
       await work;
     },
   } });
-  for (const assetId of [...activeAtShutdown, queuedAtShutdown]) {
+  for (const assetId of shutdownAssets) {
     updatePreviewProxyRow(db, getPreviewProxyRow(db, projectId, assetId)!.id, { status: 'pending', failureReason: null });
     enqueuePreviewProxy(db, projectId, assetId);
   }
   kickPreviewProxyQueue(db);
-  const activeFiles = await Promise.race([
+  const activeFile = await Promise.race([
     transcodeStarted.promise,
     delay(10_000, undefined, { ref: false }).then(() => { throw new Error('等待关停测试编码超时'); }),
   ]);
-  assert.ok(activeFiles.every(file => fs.existsSync(file)));
+  assert.ok(fs.existsSync(activeFile));
   assert.deepEqual(await gracefulShutdown({ timeoutMs: 5_000 }), { stopped: true, pendingTasks: 0 });
-  assert.deepEqual(previewProxyStartedOrder(db), activeAtShutdown, '服务关停后不能领取第五条');
-  assert.ok(activeFiles.every(file => !fs.existsSync(file)), '服务关停必须清理半成品');
+  assert.deepEqual(previewProxyStartedOrder(db), [shutdownAssets[0]], '服务关停后不能领取下一条');
+  assert.ok(!fs.existsSync(activeFile), '服务关停必须清理半成品');
   const reopened = new Database(path.join(root, 'data', 'workbench.db'), { readonly: true });
   try {
-    for (const assetId of [...activeAtShutdown, queuedAtShutdown]) {
+    for (const assetId of shutdownAssets) {
       assert.equal(getPreviewProxyRow(reopened, projectId, assetId)?.status, 'pending');
     }
   } finally {
