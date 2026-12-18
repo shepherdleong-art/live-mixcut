@@ -26,7 +26,6 @@ let browser, page;
 const pageErrors = [];
 const dialogs = [];
 const INTRO = 0.8;
-const bodyBase = url => url.split('/api')[1]?.split('?')[0] ?? url;
 const requests = [];
 const clipResponses = [];
 const clipRequests = [];
@@ -67,6 +66,20 @@ try {
   const tracks = await fixture.request('/api/live-mixcut/bgm');
   assert.equal(tracks.tracks.length, 1);
   const bgmTrackId = tracks.tracks[0].id;
+
+  // 另导入一首 0.2s（短于 0.4s 响度测量下限）的真实配乐：用于 R11「只有黄色自检的成片」。
+  const shortMusicFile = path.join(fixture.inputsDir, '矩阵短配乐.wav');
+  mediaCommand(['-f', 'lavfi', '-i', 'sine=frequency=440:duration=0.2:sample_rate=48000', '-ac', '1', shortMusicFile]);
+  const shortMusicForm = new FormData();
+  shortMusicForm.append('files', new Blob([fs.readFileSync(shortMusicFile)], { type: 'audio/wav' }), path.basename(shortMusicFile));
+  const importedShortMusicResponse = await fetch(`${fixture.origin}/api/final-edit-bgm`, { method: 'POST', body: shortMusicForm });
+  assert(importedShortMusicResponse.ok, await importedShortMusicResponse.clone().text());
+  const importedShortMusic = await importedShortMusicResponse.json();
+  assert.equal(importedShortMusic.imported.length, 1);
+  const tracksAfterShort = await fixture.request('/api/live-mixcut/bgm');
+  assert.equal(tracksAfterShort.tracks.length, 2);
+  const shortBgmTrackId = tracksAfterShort.tracks.map(track => track.id).find(id => id !== bgmTrackId);
+  assert(shortBgmTrackId, 'short bgm track present in library');
 
   // 通过真实 LUT 资产入口导入 identity.cube（FFmpeg 真实校验并写受管文件）。
   await fixture.stop();
@@ -792,20 +805,51 @@ try {
   assert.equal(film1AfterReassign.packaging.template, alternateTemplate, 'locked film1 packaging skipped by batch reassign');
   assert.deepEqual(film1AfterReassign.packaging, film1BeforeReassign.packaging, 'locked film1 packaging config byte-identical after reassign');
   assert.equal(film1AfterReassign.presentationLocks.packaging, true, 'film1 packaging lock persists after reassign');
-  const coverChanged = JSON.stringify(film1AfterReassign.cover) !== JSON.stringify(film1BeforeReassign.cover)
-    || JSON.stringify(film1AfterReassign.formulaPresentation) !== JSON.stringify(film1BeforeReassign.formulaPresentation);
-  if (film1AfterReassign.editRevision !== film1BeforeReassign.editRevision) {
-    assert(coverChanged, 'editRevision of partially-locked film only advances because its unlocked cover was reassigned');
-  }
+  const film2AfterReassign = (await view2()).packaging.template;
+  // 两项都锁：整条被跳过，editRevision 不再变化，而另一条未锁成片仍被重新分配。
+  const lockCover = inspector.getByRole('checkbox', { name: '锁定封面', exact: true });
+  if (!(await lockCover.isChecked())) await lockCover.check();
+  await poll(async () => (await view1()).presentationLocks.cover === true, 'cover lock set for film1', 20_000);
+  await page.waitForTimeout(500);
+  const fullyLockedBefore = await view1();
+  await batchReassign.click();
+  await poll(async () => (await view2()).packaging.template !== film2AfterReassign, 'film2 reassigned again while film1 fully locked', 25_000);
+  const fullyLockedAfter = await view1();
+  assert.equal(fullyLockedAfter.editRevision, fullyLockedBefore.editRevision, 'fully locked film1 untouched (editRevision unchanged) by batch reassign');
+  assert.deepEqual(fullyLockedAfter.packaging, fullyLockedBefore.packaging, 'fully locked film1 packaging unchanged');
   // 解锁后再批量重分配：film1 包装被换回另一模板。
   await lockPackaging.uncheck();
   await poll(async () => (await view1()).presentationLocks.packaging === false, 'packaging lock released', 20_000);
   await page.waitForTimeout(400);
   await batchReassign.click();
   await poll(async () => (await view1()).packaging.template !== alternateTemplate, 'unlocked film1 packaging reassigned to batch alternate', 25_000);
-  // 恢复默认文案（清空 varsOverrides）。
-  await inspector.getByRole('button', { name: '恢复默认文案', exact: true }).click();
-  await poll(async () => Object.keys((await view1()).packaging.varsOverrides ?? {}).length === 0, 'packaging vars restored to default', 25_000);
+  // 等检查器收到重分配后的新视图（模板 radio 回读 + 新修订），再点单条保存，避免拿旧 editRevision。
+  await expect(inspector.getByRole('radio').filter({ hasText: pkgTitles[pkgBefore.template] }))
+    .toHaveAttribute('aria-checked', 'true', { timeout: 15_000 });
+  await page.waitForTimeout(400);
+  // 恢复默认文案（清空单条 varsOverrides）。
+  // 注意：arrangement 视图会把批次默认文案合并进 varsOverrides，空对象读回来也非空；
+  // 因此先用同一 set_packaging 编辑端点写入一条真实的单条文案覆盖，再点界面「恢复默认文案」验证覆盖被清掉。
+  const defaultsBeforeRestore = (await view1()).packaging.varsOverrides;
+  const seedView = await view1();
+  const seededConfig = { ...seedView.packaging, varsOverrides: { ...defaultsBeforeRestore, point1: '矩阵临时覆盖卖点' } };
+  const seededResult = await fixture.request(`${c.base}/outputs/${plan1}/clips${c.q}`, {
+    type: 'set_packaging', config: seededConfig, reextract: false,
+    expectedEditRevision: seedView.editRevision, expectedOutputVersionId: seedView.outputVersionId,
+  }, 'POST');
+  assert.equal(seededResult.changed, true, 'seeded single-film packaging var override');
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.getByRole('button', { name: '检查成片', exact: true }).click();
+  await expect(timeline).toBeVisible({ timeout: 30_000 });
+  await expect(filmRows).toHaveCount(2);
+  const afterSeedView = await view1();
+  assert.equal(afterSeedView.packaging.varsOverrides.point1, '矩阵临时覆盖卖点', 'seeded override visible in arrangement view');
+  await inspector.getByRole('button', { name: '包装', exact: true }).click();
+  const restoreCopyBtn = inspector.getByRole('button', { name: '恢复默认文案', exact: true });
+  await expect(restoreCopyBtn).toBeVisible();
+  await restoreCopyBtn.click();
+  await poll(async () => (await view1()).packaging.varsOverrides?.point1 === defaultsBeforeRestore.point1, 'packaging vars restored to default', 25_000);
+  assert.notEqual((await view1()).packaging.varsOverrides.point1, '矩阵临时覆盖卖点', 'single-film vars override cleared by restore-default-copy');
   check('R09 packaging: batch random assignment, single-film template override auto-locks, batch reassign skips locked film and updates unlocked film, unlock reassigns, restore default copy', {
     pkgBefore: pkgBefore.template, film2PkgBefore: film2PkgBefore.template, alternateTemplate,
   });
@@ -824,8 +868,21 @@ try {
   for (const key of ['audioPlan', 'narration', 'music']) {
     assert.deepEqual(audioAfter[key], audioBefore[key], `${key} unchanged by subtitle text edit`);
   }
-  assert.deepEqual(audioAfter.formulaPreview.audioTimeline, audioBefore.formulaPreview.audioTimeline,
-    'formulaPreview.audioTimeline (source/narration voice hashes) unchanged by subtitle text edit');
+  // formulaPreview.audioTimeline 的 revisionId 是 outputVersionId:editRevision:N 缓存键，随本次编辑推进；
+  // 实际发声内容（voiceTrack.contentHash/url、clips 的媒体/区间/增益、bodyDurationUs）必须逐字不变。
+  const audioTimelineContent = timelineValue => {
+    if (!timelineValue) return timelineValue;
+    const content = { ...timelineValue };
+    delete content.revisionId;
+    return content;
+  };
+  assert.deepEqual(audioTimelineContent(audioAfter.formulaPreview.audioTimeline),
+    audioTimelineContent(audioBefore.formulaPreview.audioTimeline),
+    'formulaPreview.audioTimeline content (source/narration voice hashes, clips, gains, durations) unchanged by subtitle text edit');
+  assert.notEqual(audioAfter.formulaPreview.audioTimeline.revisionId, audioBefore.formulaPreview.audioTimeline.revisionId,
+    'audioTimeline revision key advances with editRevision only');
+  assert.equal(audioAfter.formulaPreview.audioTimeline.voiceTrack.contentHash,
+    audioBefore.formulaPreview.audioTimeline.voiceTrack.contentHash, 'voice track content hash unchanged');
   assert.equal(fixture.calls.filter(call => call.kind === 'tts').length, ttsCallsBefore, 'no TTS re-synthesis triggered by subtitle text edit');
   await poll(async () => (await view1()).reviewContext?.issues?.some(issue => issue.kind === 'self_check' && issue.tone === 'red' && issue.code === 'source_clapper'),
     'red self-check source_clapper appears after clapper subtitle edit', 20_000);
@@ -836,17 +893,51 @@ try {
   });
 
   // ============================ R11 审核/红黄自检 ============================
-  // 第二份成片字幕改单字「好」→ 黄色自检 single_char_subtitle。
+  // 第二份成片：先把字幕改成单字「床」验证黄色 single_char_subtitle 呈现（该条只有一条字幕，
+  // 单字同时会撞上「末尾单字口令」的红色清洗规则），随后恢复原字幕清掉红色，
+  // 再用一首 0.2s 短配乐（短于 0.4s 响度测量下限）触发只属于黄色的 unleveled_music，得到「无红有黄」的成片。
   await filmRows.nth(1).click();
   await expect(inspector).toContainText('成片 02', { timeout: 10_000 });
+  const film2OriginalCue = (await view2()).subtitleCues[0].text;
+  assert(film2OriginalCue.length > 1, 'film2 original cue text captured');
   await filmRows.nth(1).locator('[data-subtitle-cue-id]').first().click();
   await inspector.getByRole('button', { name: '字幕', exact: true }).click();
-  await inspector.locator('textarea').first().fill('好');
+  await inspector.locator('textarea').first().fill('床');
+  await page.waitForTimeout(300);
   await inspector.locator('textarea').first().press('Tab');
   await poll(async () => {
     const arr = await view2();
-    return arr.subtitleCues[0].text === '好' && arr.reviewContext?.issues?.some(issue => issue.kind === 'self_check' && issue.tone === 'yellow' && issue.code === 'single_char_subtitle');
+    return arr.subtitleCues[0].text === '床' && arr.reviewContext?.issues?.some(issue => issue.kind === 'self_check' && issue.tone === 'yellow' && issue.code === 'single_char_subtitle');
   }, 'yellow self-check single_char_subtitle on film2', 25_000);
+  // 恢复原字幕（真实 UI 改回并失焦保存），红色口令提示与单字黄标应消失。
+  await inspector.locator('textarea').first().fill(film2OriginalCue);
+  await page.waitForTimeout(300);
+  await inspector.locator('textarea').first().press('Tab');
+  let restoreCheck = null;
+  for (let attempt = 0; attempt < 50; attempt++) {
+    const arr = await view2();
+    restoreCheck = { text: arr.subtitleCues[0].text, issues: arr.reviewContext?.issues?.map(issue => ({ kind: issue.kind, tone: issue.tone, code: issue.code })) };
+    if (arr.subtitleCues[0].text === film2OriginalCue
+      && !arr.reviewContext?.issues?.some(issue => issue.kind === 'self_check' && issue.tone === 'red')
+      && !arr.reviewContext?.issues?.some(issue => issue.kind === 'self_check' && issue.code === 'single_char_subtitle')) break;
+    await page.waitForTimeout(500);
+  }
+  assert.equal(restoreCheck.text, film2OriginalCue, 'film2 subtitle restored to original text');
+  assert.equal(restoreCheck.issues.some(issue => issue.kind === 'self_check' && issue.tone === 'red'), false, `film2 red cleared after revert: ${JSON.stringify(restoreCheck.issues)}`);
+  assert.equal(restoreCheck.issues.some(issue => issue.kind === 'self_check' && issue.code === 'single_char_subtitle'), false, 'film2 single-char yellow cleared after revert');
+  // 仅黄色：选 0.2s 短配乐并应用 → 响度 too_short → yellow unleveled_music，无红色自检。
+  await inspector.getByRole('button', { name: '配音BGM', exact: true }).click();
+  await inspector.getByRole('combobox', { name: '成片背景音乐', exact: true }).selectOption(shortBgmTrackId);
+  await inspector.getByRole('button', { name: '应用 BGM 更改', exact: true }).click();
+  await poll(async () => {
+    const arr = await view2();
+    return arr.music.trackId === shortBgmTrackId
+      && arr.reviewContext?.issues?.some(issue => issue.kind === 'self_check' && issue.tone === 'yellow' && issue.code === 'unleveled_music')
+      && !arr.reviewContext?.issues?.some(issue => issue.kind === 'self_check' && issue.tone === 'red');
+  }, 'film2 yellow-only unleveled_music from too-short BGM, no red', 30_000);
+  const film2Review = await view2();
+  assert.equal(film2Review.reviewContext?.issues?.some(issue => issue.kind === 'self_check' && issue.tone === 'red'), false,
+    `film2 yellow-only review has no red self-check: ${JSON.stringify(film2Review.reviewContext?.issues)}`);
   // 红/黄行筛选出现且各定位一条。
   const redFilter = timeline.getByRole('button', { name: /^有红色 / });
   const yellowFilter = timeline.getByRole('button', { name: /^有黄色 / });
@@ -877,8 +968,9 @@ try {
   const reviewCards = (await fixture.request(`${c.base}/workspace${c.q}`)).cards;
   assert.equal(reviewCards.find(card => card.planId === plan1)?.approved, false, 'dismissed red confirm leaves film1 unapproved');
   assert.equal(reviewCards.find(card => card.planId === plan2)?.approved, true, 'other film remains independently approved');
-  check('R11 review/self-check: red source_clapper + yellow single_char_subtitle surfaced, red/yellow row filters work; batch select-all approves yellow film2 but rejects red film1 with explicit message; single red confirm dialog presented and dismissed', {
-    redIssues: redIssues.map(issue => issue.code), yellowIssue: 'single_char_subtitle',
+  check('R11 review/self-check: red source_clapper + yellow single_char_subtitle surfaced and cleared on revert; yellow-only unleveled_music from too-short BGM; red/yellow row filters work; batch select-all approves yellow film2 but rejects red film1 with explicit message; single red confirm dialog presented and dismissed', {
+    redIssues: redIssues.map(issue => issue.code), yellowIssues: ['single_char_subtitle', 'unleveled_music'],
+    film2FinalIssues: (await view2()).reviewContext?.issues?.map(issue => ({ kind: issue.kind, tone: issue.tone, code: issue.code })),
     dialogs: dialogs.slice(-3),
   });
 
