@@ -1,5 +1,7 @@
 # 方案 C · 工单 12 验收矩阵（R01–R15、全链路与三路径）
 
+> 2026-12-19 复验更正。下文记录工单 12 当时的结果。`c91e4da` 已含 02–11，不能用于排除整个 PR 的回归。以 `main` 的 `a52d823` 独立构建对照，原先失败的 8 项在主线均通过。修复结果及真实模型验证见 [PR #21 复验](./pr21-acceptance.md)。
+
 [主报告 t12.md](./t12.md) · [改前基线 baseline.md](./baseline.md) · [改前剪辑/导出基线 editor-baseline.md](./editor-baseline.md) · [回归清单](../../../.scratch/selling-point-summary-c/editor-regression.md)
 
 - 分支/起点：`summary-c/t12`（起点 `c91e4da`，领取 `0965d61`）；所有改后证据均在最终构建（`npm run build` + `npm run build:desktop`）与最终 TS 上复测。

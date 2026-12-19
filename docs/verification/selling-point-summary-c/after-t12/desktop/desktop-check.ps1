@@ -1,21 +1,27 @@
 $ErrorActionPreference = 'Stop'
-$worktree = (Get-Location).Path
+$worktree = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\..\..\..\..')).Path
+if (-not (Test-Path -LiteralPath (Join-Path $worktree 'dist-desktop\main.js'))) {
+  throw '请先在仓库根运行 npm run build:desktop 和 npm run build'
+}
 $ev = Join-Path $worktree 'docs\verification\selling-point-summary-c\after-t12\desktop'
 New-Item -ItemType Directory -Force -Path $ev | Out-Null
-$root = Join-Path $worktree '.t12tmp\desktop-root'
-if (Test-Path $root) { Remove-Item -Recurse -Force $root }
+$root = Join-Path $worktree ('.cache\desktop-check-' + [guid]::NewGuid().ToString())
 New-Item -ItemType Directory -Force -Path $root | Out-Null
 $script:log = @()
 function Log($m) { $script:log += $m; Write-Host $m }
 $savedRunAsNode = $env:ELECTRON_RUN_AS_NODE
+$savedDataRoot = $env:LIVE_MIXCUT_DATA_ROOT
+$savedStudioRoot = $env:CREATIVE_STUDIO_DATA_ROOT
+$savedPackaging = $env:CREATIVE_STUDIO_PACKAGING_DIR
+$savedNode = $env:CREATIVE_STUDIO_NODE
 $env:LIVE_MIXCUT_DATA_ROOT = $root
 $env:CREATIVE_STUDIO_DATA_ROOT = $root
-$env:CREATIVE_STUDIO_PACKAGING_DIR = (Resolve-Path 'packaging').Path
+$env:CREATIVE_STUDIO_PACKAGING_DIR = (Join-Path $worktree 'packaging')
 $env:CREATIVE_STUDIO_NODE = (Get-Command node).Source
 $electronExe = Join-Path $worktree 'node_modules\electron\dist\electron.exe'
 function Start-App() {
   Remove-Item Env:ELECTRON_RUN_AS_NODE -ErrorAction SilentlyContinue
-  $p = Start-Process -FilePath $electronExe -ArgumentList '.' -WorkingDirectory $worktree `
+  $p = Start-Process -WindowStyle Hidden -FilePath $electronExe -ArgumentList @('.', ('"--user-data-dir=' + $root + '\profile"')) -WorkingDirectory $worktree `
     -RedirectStandardOutput (Join-Path $root 'electron.out.log') -RedirectStandardError (Join-Path $root 'electron.err.log') -PassThru
   $state = Join-Path $root 'storage\run\electron-service.json'
   $deadline = (Get-Date).AddSeconds(50)
@@ -60,6 +66,10 @@ try {
   Log "restart project readback id=$($away.project.id) batch=$($away.project.batchId)"
   $sh2 = Invoke-RestMethod -Uri "$($b.origin)/api/shutdown" -Method Post -TimeoutSec 20
   Log "shutdown2 stopped=$($sh2.stopped)"
+  if (!$sh.stopped -or !$sh2.stopped -or !$proj.project.id -or !$proj.project.batchId -or
+    $away.project.id -ne $proj.project.id -or $away.project.batchId -ne $proj.project.batchId) {
+    throw '重启后任务或批次不一致，或服务未正常停止'
+  }
   $deadline = (Get-Date).AddSeconds(25)
   while ((Get-Date) -lt $deadline -and (Get-Process -Id $b.proc.Id -ErrorAction SilentlyContinue)) { Start-Sleep -Milliseconds 400 }
   Log "electron2 exited=$(-not (Get-Process -Id $b.proc.Id -ErrorAction SilentlyContinue))"
@@ -74,6 +84,8 @@ try {
   throw
 } finally {
   if ($savedRunAsNode) { $env:ELECTRON_RUN_AS_NODE = $savedRunAsNode }
-  $env:LIVE_MIXCUT_DATA_ROOT = 'I:\LiveMixcutData'
-  $env:CREATIVE_STUDIO_DATA_ROOT = $null
+  $env:LIVE_MIXCUT_DATA_ROOT = $savedDataRoot
+  $env:CREATIVE_STUDIO_DATA_ROOT = $savedStudioRoot
+  $env:CREATIVE_STUDIO_PACKAGING_DIR = $savedPackaging
+  $env:CREATIVE_STUDIO_NODE = $savedNode
 }
