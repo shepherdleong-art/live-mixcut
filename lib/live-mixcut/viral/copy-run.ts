@@ -472,6 +472,7 @@ function collectSetup(db: Database.Database, projectId: string, batchId: string,
       hasFootage,
       materialCodes,
       ...(targetedFootage ? { footageVerified: true } : {}),
+      ...(hint?.verificationStatus ? { verificationStatus: hint.verificationStatus } : {}),
       relatedVoiceLines: relatedVoiceLines.get(point.id),
       };
     });

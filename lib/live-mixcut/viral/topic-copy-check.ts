@@ -10,6 +10,7 @@
  *
  * 所有提示带段/句位置；不硬编码任何产品、人群或样例文案。
  */
+import { demoShowcaseHitsOf, guaranteeHitsOf, specUnitMatchesOf } from './copy-rules.ts';
 
 export interface ViralTopicCopyFact {
   factId: string;
@@ -101,10 +102,6 @@ export interface ViralTopicCopyCheckInput {
 }
 
 const HAN = /[\u3400-\u4dbf\u4e00-\u9fff]/;
-const GUARANTEE_RE = /(?:一定|保证|肯定|绝对|百分百|100%|百分之百|彻底|永远|永久|绝不|绝不能)(?:不|不会|能|可以|会|让|把|解决)?[\u4e00-\u9fff0-9A-Za-z]{0,6}/g;
-const EFFECT_PROMISE_RE = /(?:不会|不|没|零|免)(?:吵醒|惊醒|打扰|刮花|抓坏|变形|掉色|褪色|塌陷|晃动|磕到|撞到|伤到)/g;
-const DEMO_RE = /实拍演示|实拍|现场演示|现场实测|镜头里|镜头中|画面里|画面中|视频里|视频中|演示给你看|给你演示|展示给你看/g;
-const SPEC_UNIT_RE = /\d+(?:\.\d+)?\s*(?:厘米|毫米|cm|mm|kg|公斤|斤|米|万|亿|次|年|天|个月|小时|分钟|级|%|％|升|毫升|瓦)/gi;
 
 function normalizeCue(value: string): string {
   return String(value ?? '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
@@ -174,7 +171,7 @@ function specHeavySegments(segments: ReadonlyArray<{ text: string }>): number[] 
   const result: number[] = [];
   for (const [index, segment] of segments.entries()) {
     const text = String(segment.text ?? '').normalize('NFKC');
-    const units = text.match(SPEC_UNIT_RE)?.length ?? 0;
+    const units = specUnitMatchesOf(text).length;
     const specs = /(?:规格|尺寸|参数|毫米|厘米|材质|承重|厚度|高度|宽度|长度|直径|容量|功率|型号|适用)/.test(text) ? 1 : 0;
     if (units >= 1 || specs) result.push(index);
   }
@@ -192,22 +189,8 @@ export function checkViralTopicCopy(input: ViralTopicCopyCheckInput): ViralTopic
   const facts = allFactsText(topic);
   const factsNormalized = normalizeCue(facts);
 
-  // 1) 承诺原文没有保证的效果（一定不吵醒/保证…/绝不会…）。
-  const guaranteeHits: string[] = [];
-  for (const match of body.matchAll(GUARANTEE_RE)) {
-    const hit = match[0];
-    if (!hit || hit.length < 2) continue;
-    if (factsNormalized.includes(normalizeCue(hit))) continue;
-    // 过于泛的「一定要…」不是效果承诺，跳过。
-    if (/^一定要/.test(hit)) continue;
-    guaranteeHits.push(hit);
-  }
-  for (const match of body.matchAll(EFFECT_PROMISE_RE)) {
-    const hit = match[0];
-    if (!hit) continue;
-    if (factsNormalized.includes(normalizeCue(hit))) continue;
-    if (!guaranteeHits.includes(hit)) guaranteeHits.push(hit);
-  }
+  // 1) 承诺原文没有保证的效果（一定不吵醒/保证…/绝不会…）。规则集中在 copy-rules.ts。
+  const guaranteeHits = guaranteeHitsOf(body).filter(hit => !factsNormalized.includes(normalizeCue(hit)));
   if (guaranteeHits.length) {
     const hits = [...new Set(guaranteeHits)];
     const indexes = segmentsWriting(segments, new RegExp(hits.map(escapeRegExp).join('|')));
@@ -220,7 +203,7 @@ export function checkViralTopicCopy(input: ViralTopicCopyCheckInput): ViralTopic
 
   // 2) 没有已验证演示，却写成实拍演示/镜头里看到。
   if (!topic.boundary.canClaimDemo || topic.evidenceStatus === 'text_only' || topic.evidenceStatus === 'unavailable') {
-    const demoHits = [...new Set([...body.matchAll(DEMO_RE)].map(match => match[0]).filter(Boolean))];
+    const demoHits = demoShowcaseHitsOf(body);
     if (demoHits.length) {
       const indexes = segmentsWriting(segments, new RegExp(demoHits.map(escapeRegExp).join('|')));
       issues.push({

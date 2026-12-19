@@ -12,7 +12,10 @@
 import { BatchDomainError } from '../errors.ts';
 import { VIRAL_PLATFORMS, VIRAL_DEFAULT_DURATIONS, isViralPlatform, type ViralPlatform } from './platforms.ts';
 import { VIRAL_WRITE_MAX_COPIES_PER_SCRIPT, VIRAL_WRITE_MAX_SCRIPTS } from './write-estimate.ts';
-import { CLAIM_RULES } from './copy-check.ts';
+import {
+  CLAIM_RULES, DEMO_ACTION_RE, MEASUREMENT_RE, demoClaimHitsOf,
+  quantityPairsOf, unitKeyOf,
+} from './copy-rules.ts';
 import { CERT_WORDS, MATERIAL_WORDS, normalizeSellingPointLimits } from './selling-point-rules.ts';
 import type { ViralSellingPointView } from './selling-points.ts';
 import type { ViralCopyPlanLimit } from './copy-plan.ts';
@@ -417,6 +420,9 @@ export interface ViralTopicSuggestionProgress {
   reusedExisting: number;
 }
 
+// 文字事实依据规则放在无服务端依赖的纯模块中，由客户端策划模型与写稿入口共用。
+export { viralTopicPlanHasTextBasis } from './topic-plan-text-basis.ts';
+
 export interface ViralTopicSuggestionIssue {
   index?: number;
   code: string;
@@ -686,42 +692,7 @@ export function findViralTopicDuplicate(plan: {
 // 文本证据校验（数字/材质/认证/功效/极限词/实测/型号/演示）
 // ---------------------------------------------------------------------------
 
-const UNIT_WORDS: Array<[string, RegExp]> = [
-  ['平方米', /^平方米/], ['平方厘米', /^平方厘米/], ['立方厘米', /^立方厘米/],
-  ['厘米', /^(?:厘米|cm)/i], ['毫米', /^(?:毫米|mm)/i], ['公里', /^(?:公里|km)/i],
-  ['千克', /^(?:千克|公斤|kg)/i], ['克', /^(?:克|g)(?![a-z])/i], ['毫升', /^(?:毫升|ml)/i],
-  ['升', /^(?:升|l)(?![a-z])/i], ['小时', /^小时/], ['分钟', /^分钟/], ['个月', /^个月/],
-  ['万次', /^万次/], ['万元', /^万元/], ['万', /^万/], ['年', /^年/], ['天', /^天/],
-  ['次', /^次/], ['倍', /^倍/], ['斤', /^斤/], ['级', /^级/], ['秒', /^秒/], ['岁', /^岁/],
-  ['%', /^(?:%|％|percent)/i], ['℃', /^(?:℃|°c)/i],
-];
-
-function unitKeyOf(unit: string): string {
-  const key = unit.toLowerCase();
-  if (key === '厘米' || key === 'cm') return 'cm';
-  if (key === '毫米' || key === 'mm') return 'mm';
-  if (key === '公斤' || key === '千克' || key === 'kg') return 'kg';
-  if (key === '克' || key === 'g') return 'g';
-  if (key === '万次') return '万次';
-  return key;
-}
-
-function quantityPairsOf(text: string): Array<{ number: string; unit: string | null }> {
-  const normalized = String(text ?? '').normalize('NFKC');
-  const result: Array<{ number: string; unit: string | null }> = [];
-  for (const match of normalized.matchAll(/\d+(?:\.\d+)?/g)) {
-    const at = (match.index ?? 0) + match[0].length;
-    const tail = normalized.slice(at).replace(/^\s+/, '');
-    const unit = UNIT_WORDS.find(([, re]) => re.test(tail))?.[0] ?? null;
-    result.push({ number: match[0], unit });
-  }
-  return result;
-}
-
-const MEASUREMENT_RE = /现场实测|现场测量|现场测试|现场验证|现场量|当场测|当场量|我量了|我量过|我测了|我测过|实测过|测出来|量出来|亲测|实测数据|实际测量|用尺子量|拿尺子量|卡尺量|实测|测量|测试/g;
-const DEMO_CLAIM_RE = /实拍|画面中|画面里|镜头里|镜头中|镜头展示|视频里|演示了?|亲测|实测|测试过|已验证|验证过|实验证明|拍到|拍到了|清楚地看到|能看出(?:.*)(?:动作|过程)/;
 const MODEL_CODE_RE = /[A-Za-z]{1,8}[-_]?\d{1,8}[A-Za-z0-9-]*/g;
-const DEMO_ACTION_RE = /放进|放入|放回|放下|放好|放上|放到|放在|取出|拿出|拿起|拿走|拿开|取下|移走|打开|关上|合上|拉开|推上|盖上|掀开|装入|抽出|推入|拉出|升起|降下|铺上|叠好|抱起|搬起|擦掉|擦净|放|取|拿|推|拉|收|挂|盖|掀|搬|抬|翻|插|拔|拧|按|叠/;
 
 export interface ViralTopicTextEvidenceIssue {
   code: 'unsupported_number' | 'unsupported_unit' | 'unsupported_claim' | 'unsupported_measurement' | 'unsupported_model' | 'unsupported_demo';
@@ -821,7 +792,7 @@ export function checkViralTopicTextEvidence(input: ViralTopicTextEvidenceInput):
       push({ code: 'unsupported_model', field, token: code,
         message: `型号/代码「${code}」不在所选事实原文或当前任务型号里，不能套用另一款参数` });
     }
-    if (DEMO_CLAIM_RE.test(text)) {
+    if (demoClaimHitsOf(text).length > 0) {
       const actions = [...new Set(text.matchAll(new RegExp(DEMO_ACTION_RE.source, 'g')).map(match => match[0]))];
       if (!input.verifiedCandidates.length) {
         push({ code: 'unsupported_demo', field, token: actions[0] ?? text.slice(0, 12),

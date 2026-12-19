@@ -2,7 +2,8 @@
  * 方案 C 工单 08：消费人群建议与可追溯选题计划的持久化、乐观锁与模型生成。
  *
  * - 数据落在既有 SQLite 的独立小表 `live_mixcut_viral_topic_plans`（每任务+批次一行，
- *   文档 JSON + revision）。首次写入时按需建表，既有 v1 数据库无需重导即可打开旧批次。
+ *   文档 JSON + revision）。表由集中式 schema 层（`schema.ts` 的 v1 兼容补建）负责建好；
+ *   本模块绝不执行 DDL：读接口只读（缺表按空视图），写事务在缺表时明确报错。
  * - 读接口纯只读：不写库、不建表、不调模型；显式 POST 才调用文本模型。
  * - 商品事实/画面观察/卖点库永不被本模块写入；人群、场景、痛点、买家问题与切入角度
  *   只作为计划快照与创作假设保存。
@@ -51,7 +52,6 @@ import {
   type ViralTopicPromptInput, type ViralTopicPromptPlatformFact,
   buildViralTopicSuggestionPrompt,
 } from './topic-plan.ts';
-import { LIVE_MIXCUT_VIRAL_TOPIC_PLANS_TABLE_SQL } from '../schema-v1-sql.ts';
 import { readSharedBatchVoiceMode, syncFormulaSettingsVoiceMode } from '../batch-voice-mode.ts';
 
 // ---------------------------------------------------------------------------
@@ -255,8 +255,11 @@ function topicTableExists(db: Database.Database): boolean {
   return Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='live_mixcut_viral_topic_plans'").get());
 }
 
-function ensureTopicPlanTable(db: Database.Database): void {
-  if (!topicTableExists(db)) db.exec(LIVE_MIXCUT_VIRAL_TOPIC_PLANS_TABLE_SQL);
+/** 表结构由集中的 `ensureBatchSchemaReady` / `ensureLiveMixcutV1Compat` 负责；这里只做 fail-closed 守卫。 */
+function assertTopicPlanTable(db: Database.Database): void {
+  if (!topicTableExists(db)) {
+    throw new BatchDomainError('conflict', '选题计划存储尚未初始化：请重新打开批次并完成数据库结构校验后再试');
+  }
 }
 
 function assertProject(db: Database.Database, projectId: string): void {
@@ -313,7 +316,7 @@ function loadDocument(db: Database.Database, projectId: string, batchId: string,
 
 function writeDocument(db: Database.Database, projectId: string, batchId: string, row: TopicPlanRow | null,
   doc: ViralTopicPlanDocument, nextRevision: number, now: string): void {
-  ensureTopicPlanTable(db);
+  assertTopicPlanTable(db);
   if (row) {
     const result = db.prepare(`UPDATE live_mixcut_viral_topic_plans SET revision=?, documentJson=?, updatedAt=?
       WHERE projectId=? AND batchId=? AND revision=?`).run(nextRevision, JSON.stringify(doc), now, projectId, batchId, row.revision);
@@ -1255,7 +1258,7 @@ function commitDocument(db: Database.Database, projectId: string, batchId: strin
   const now = nowIso();
   db.transaction(() => {
     assertEditable(db, projectId, batchId);
-    ensureTopicPlanTable(db);
+    assertTopicPlanTable(db);
     const loaded = loadDocument(db, projectId, batchId, now);
     if (loaded.revision !== expected) {
       throw new BatchDomainError('conflict', `选题计划已更新（当前修订 ${loaded.revision}），请刷新后重试`);
@@ -2328,7 +2331,7 @@ export async function generateViralTopicSuggestions(db: Database.Database, proje
 
   const begin = db.transaction((): BeginGeneration => {
     assertEditable(db, projectId, batchId);
-    ensureTopicPlanTable(db);
+    assertTopicPlanTable(db);
     const loaded = loadDocument(db, projectId, batchId, beginNow);
     if (loaded.revision !== expected) {
       throw new BatchDomainError('conflict', `选题计划已更新（当前修订 ${loaded.revision}），请刷新后重试`);
@@ -2455,7 +2458,7 @@ export async function generateViralTopicSuggestions(db: Database.Database, proje
     const now = nowIso();
     try {
       db.transaction(() => {
-        ensureTopicPlanTable(db);
+        assertTopicPlanTable(db);
         const loaded = loadDocument(db, projectId, batchId, now);
         const current = loaded.doc.suggestionRun;
         if (!current || current.id !== run.id || current.state !== 'running') return;
@@ -2507,7 +2510,7 @@ export async function generateViralTopicSuggestions(db: Database.Database, proje
       }
       const settleNow = nowIso();
       const committed = db.transaction(() => {
-        ensureTopicPlanTable(db);
+        assertTopicPlanTable(db);
         const loaded = loadDocument(db, projectId, batchId, settleNow);
         const currentRun = loaded.doc.suggestionRun;
         if (!currentRun || currentRun.id !== run.id || currentRun.state !== 'running') return { kind: 'superseded' as const };

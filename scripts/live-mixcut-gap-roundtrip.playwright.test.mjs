@@ -130,6 +130,8 @@ try {
   await expect(page.getByTestId('settings-readiness-summary')).toContainText('有缺口 1 条');
   await expect(page.getByTestId('settings-blocked-script')).toContainText('脚本 2');
   await expect(page.getByTestId('settings-blocked-script')).toContainText('M128');
+  // 最终审查修复（finding 3）：从未保存过设置时应为脏（未保存），不是恒显示。
+  await expect(page.getByText('当前设置尚未保存', { exact: true })).toBeVisible();
   await page.getByTestId('settings-readiness').scrollIntoViewIfNeeded();
   await page.screenshot({ path: path.join(evidence, '01-settings-gap.png'), fullPage: true });
 
@@ -164,9 +166,12 @@ try {
   await page.getByTestId('script-review-to-settings').click();
   await expect(page.getByTestId('settings-selection-summary')).toContainText('已选 2 条', { timeout: 20_000 });
   await expect(page.getByTestId('settings-readiness-summary')).toContainText('有缺口 1 条', { timeout: 20_000 });
+  // 从审稿表保存新选择后返回：服务端已保存的选择成为新快照，不应再显示「尚未保存」。
+  await expect(page.getByText('设置已保存', { exact: true })).toBeVisible({ timeout: 20_000 });
 
   // 未保存设置：先把输出画幅改掉，往返后应仍保留。
   await page.getByLabel('输出画幅', { exact: true }).selectOption('9x16');
+  await expect(page.getByText('当前设置尚未保存', { exact: true })).toBeVisible();
 
   // 点缺口跳到那一段实际绑定的原片。
   await page.getByTestId('settings-blocked-script').getByRole('button', { name: '去处理这段素材', exact: true }).click();
@@ -200,8 +205,30 @@ try {
   await expect(page.getByTestId('settings-selection-summary')).toContainText('已选 2 条', { timeout: 20_000 });
   await expect(page.getByLabel('输出画幅', { exact: true })).toHaveValue('9x16');
   await expect(page.getByTestId('settings-readiness-summary')).toContainText('可生成 2 条', { timeout: 20_000 });
+  await expect(page.getByText('当前设置尚未保存', { exact: true })).toBeVisible();
   await page.getByTestId('settings-readiness').scrollIntoViewIfNeeded();
   await page.screenshot({ path: path.join(evidence, '03-back-to-settings.png'), fullPage: true });
+
+  // 保存成功后立即显示已保存（旧实现因恒真 dirty 一直显示「当前设置尚未保存」）。
+  await page.getByRole('button', { name: '保存生成设置', exact: true }).click();
+  await expect(page.getByText('设置已保存', { exact: true })).toBeVisible({ timeout: 20_000 });
+  // 刷新回读：保存后的勾选、画幅与已保存状态都保留。
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.getByRole('button', { name: '脚本与口播', exact: true }).click();
+  await page.getByTestId('script-tab-settings').click();
+  await expect(page.getByTestId('settings-selection-summary')).toContainText('已选 2 条', { timeout: 20_000 });
+  await expect(page.getByLabel('输出画幅', { exact: true })).toHaveValue('9x16');
+  await expect(page.getByText('设置已保存', { exact: true })).toBeVisible({ timeout: 20_000 });
+  // 切页返回仍是已保存；再修改任一项（画幅）应变脏，改回已保存值又恢复干净。
+  await page.getByRole('button', { name: '准备素材', exact: true }).click();
+  await page.getByRole('button', { name: '脚本与口播', exact: true }).click();
+  await page.getByTestId('script-tab-settings').click();
+  await expect(page.getByLabel('输出画幅', { exact: true })).toHaveValue('9x16', { timeout: 20_000 });
+  await expect(page.getByText('设置已保存', { exact: true })).toBeVisible({ timeout: 20_000 });
+  await page.getByLabel('输出画幅', { exact: true }).selectOption('3x4');
+  await expect(page.getByText('当前设置尚未保存', { exact: true })).toBeVisible();
+  await page.getByLabel('输出画幅', { exact: true }).selectOption('9x16');
+  await expect(page.getByText('设置已保存', { exact: true })).toBeVisible();
 
   // 往返期间生成请求数仍为 0。
   const inspection = new Database(path.join(root, 'data', 'workbench.db'), { readonly: true });

@@ -4,6 +4,10 @@
  * 只做「形状/字段白名单/类型」校验，把领域语义（勾选事实、适用款式、候选画面、
  * 去重、乐观锁等）留给 `lib/live-mixcut/viral/topic-plan-store.ts`。
  * 所有非法输入统一抛 BatchDomainError('invalid_input') → HTTP 400。
+ *
+ * 字段白名单、必填/可空规则与错误文案都由同一份字段描述推导：
+ * 新增/修改选题、内联人群、自定义人群共用 `PLAN_*` / `AUDIENCE_*` 描述表与通用校验函数，
+ * 不再在 create/patch/audience 之间各抄一遍。
  */
 import type { NextRequest } from 'next/server';
 import { BatchDomainError } from '@/lib/live-mixcut/errors';
@@ -14,16 +18,48 @@ export const TOPIC_SETTINGS_KEYS = [
   'voiceMode', 'audienceMode', 'assignedAudienceIds',
 ] as const;
 
-const AUDIENCE_FIELDS = ['name', 'scene', 'painPoint', 'buyerQuestion', 'angle'] as const;
-const AUDIENCE_PATCH_KEYS = [...AUDIENCE_FIELDS, 'primaryPointId'] as const;
-const PLAN_CREATE_KEYS = [
-  'platform', 'audienceId', 'audience', 'templateEntryId', 'voiceMode',
-  'scene', 'painPoint', 'buyerQuestion', 'primaryPointId', 'auxiliaryPointIds', 'selectedFactIds',
-  'howProductSolves', 'benefit', 'angle', 'candidateMaterialCodes', 'uncertainties', 'locked',
+// ---------------------------------------------------------------------------
+// 字段描述：一处声明 → 白名单与校验/文案共用
+// ---------------------------------------------------------------------------
+
+type PlanFieldMode = 'create' | 'patch';
+
+/** 选题的必填文本字段：新增必须全带；修改只校验出现的字段。 */
+const PLAN_TEXT_FIELDS = [
+  ['platform', '平台'], ['scene', '生活场景'], ['painPoint', '具体痛点'], ['buyerQuestion', '买家问题'],
+  ['primaryPointId', '主卖点'], ['howProductSolves', '产品解法'], ['benefit', '消费者利益'], ['angle', '切入角度'],
 ] as const;
-const PLAN_PATCH_KEYS = [
-  ...PLAN_CREATE_KEYS,
+
+/** 选题的文本数组字段（可省略；出现时必须是文本数组）。 */
+const PLAN_LIST_FIELDS = [
+  ['auxiliaryPointIds', '辅助卖点'], ['selectedFactIds', '选中事实'],
+  ['candidateMaterialCodes', '候选镜头'], ['uncertainties', '不确定项'],
 ] as const;
+
+/** 选题的可选字段：新增/修改都用同一套类型校验，标签按 create/patch 前缀拼。 */
+const PLAN_OPTION_FIELDS = [
+  { key: 'audienceId', label: '人群 id', kind: 'string' },
+  { key: 'audience', label: '内联人群', kind: 'audience' },
+  { key: 'templateEntryId', label: '模板', kind: 'nullableString' },
+  { key: 'voiceMode', label: '声音方式', kind: 'string' },
+  { key: 'locked', label: '锁定状态', kind: 'boolean' },
+] as const;
+
+const PLAN_FIELD_KEYS: readonly string[] = [
+  ...PLAN_TEXT_FIELDS.map(([key]) => key),
+  ...PLAN_LIST_FIELDS.map(([key]) => key),
+  ...PLAN_OPTION_FIELDS.map(field => field.key),
+];
+
+/** 人群文本字段：内联人群、自定义人群新增与修改共用。 */
+const AUDIENCE_TEXT_FIELDS = [
+  ['scene', '场景'], ['painPoint', '痛点'], ['buyerQuestion', '买家问题'], ['angle', '切入角度'],
+] as const;
+const AUDIENCE_FIELD_KEYS: readonly string[] = [
+  'name', ...AUDIENCE_TEXT_FIELDS.map(([key]) => key),
+];
+const AUDIENCE_PATCH_KEYS: readonly string[] = [...AUDIENCE_FIELD_KEYS, 'primaryPointId'];
+const AUDIENCE_CREATE_BODY_KEYS: readonly string[] = ['expectedRevision', ...AUDIENCE_FIELD_KEYS, 'primaryPointId'];
 
 export function topicExpectedRevision(value: unknown): number {
   if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) {
@@ -102,17 +138,60 @@ export function topicOptionalNumber(value: unknown, label: string): number | und
   return value;
 }
 
+// ---------------------------------------------------------------------------
+// 通用字段校验
+// ---------------------------------------------------------------------------
+
+type TopicStringLabelOf = (key: string, label: string) => string;
+
+/** 内联人群（plan.audience）与独立自定义人群共用的文本字段校验。 */
+function copyAudienceTextFields(record: Record<string, unknown>, target: Record<string, unknown>,
+  labelOf: TopicStringLabelOf, includePrimary = true): void {
+  for (const [key, label] of AUDIENCE_TEXT_FIELDS) {
+    if (record[key] === undefined) continue;
+    target[key] = topicOptionalString(record[key], labelOf(key, label), { nullable: true });
+  }
+  if (includePrimary && record.primaryPointId !== undefined) {
+    target.primaryPointId = topicOptionalString(record.primaryPointId, labelOf('primaryPointId', '主卖点'), { nullable: true });
+  }
+}
+
 function optionalAudienceInput(value: unknown, label: string): Record<string, unknown> | undefined {
   if (value === undefined) return undefined;
   const record = topicObject(value, `${label}必须是对象`);
-  topicAllowedKeys(record, AUDIENCE_FIELDS, label);
+  topicAllowedKeys(record, AUDIENCE_FIELD_KEYS, label);
   const out: Record<string, unknown> = {};
   if (record.name !== undefined) out.name = topicRequiredString(record.name, `${label}.name`);
-  for (const key of ['scene', 'painPoint', 'buyerQuestion', 'angle'] as const) {
-    if (record[key] !== undefined) out[key] = topicOptionalString(record[key], `${label}.${key}`, { nullable: true });
+  copyAudienceTextFields(record, out, key => `${label}.${key}`);
+  return out;
+}
+
+/** 新增/修改选题共用的字段校验：白名单、必填文本、文本数组与可选字段一处维护。 */
+function copyPlanFields(record: Record<string, unknown>, mode: PlanFieldMode): Record<string, unknown> {
+  const prefix = mode === 'create' ? '新增选题' : '修改选题';
+  const out: Record<string, unknown> = {};
+  for (const [key, label] of PLAN_TEXT_FIELDS) {
+    if (mode === 'patch' && record[key] === undefined) continue;
+    out[key] = topicRequiredString(record[key], `${prefix}的${label}`);
+  }
+  for (const [key, label] of PLAN_LIST_FIELDS) {
+    const value = topicOptionalStringArray(record[key], `${prefix}的${label}`);
+    if (value !== undefined) out[key] = value;
+  }
+  for (const option of PLAN_OPTION_FIELDS) {
+    if (record[option.key] === undefined) continue;
+    const label = `${prefix}的${option.label}`;
+    if (option.kind === 'audience') out[option.key] = optionalAudienceInput(record[option.key], label);
+    else if (option.kind === 'boolean') out[option.key] = topicOptionalBoolean(record[option.key], label);
+    else if (option.kind === 'nullableString') out[option.key] = topicOptionalString(record[option.key], label, { nullable: true });
+    else out[option.key] = topicRequiredString(record[option.key], label);
   }
   return out;
 }
+
+// ---------------------------------------------------------------------------
+// 对外入口
+// ---------------------------------------------------------------------------
 
 export function topicPlanCreateFromBody(raw: unknown): {
   platform: string; audienceId?: string;
@@ -123,60 +202,14 @@ export function topicPlanCreateFromBody(raw: unknown): {
   candidateMaterialCodes?: string[]; uncertainties?: string[]; locked?: boolean;
 } {
   const record = topicObject(raw, '缺少要新增的选题内容（plan）');
-  topicAllowedKeys(record, PLAN_CREATE_KEYS, '新增选题');
-  const plan: Record<string, unknown> = {
-    platform: topicRequiredString(record.platform, '新增选题的平台'),
-    scene: topicRequiredString(record.scene, '新增选题的生活场景'),
-    painPoint: topicRequiredString(record.painPoint, '新增选题的具体痛点'),
-    buyerQuestion: topicRequiredString(record.buyerQuestion, '新增选题的买家问题'),
-    primaryPointId: topicRequiredString(record.primaryPointId, '新增选题的主卖点'),
-    howProductSolves: topicRequiredString(record.howProductSolves, '新增选题的产品解法'),
-    benefit: topicRequiredString(record.benefit, '新增选题的消费者利益'),
-    angle: topicRequiredString(record.angle, '新增选题的切入角度'),
-  };
-  if (record.audienceId !== undefined) plan.audienceId = topicRequiredString(record.audienceId, '新增选题的人群 id');
-  const audience = optionalAudienceInput(record.audience, '新增选题的内联人群');
-  if (audience) plan.audience = audience;
-  if (record.templateEntryId !== undefined) plan.templateEntryId = topicOptionalString(record.templateEntryId, '新增选题的模板', { nullable: true });
-  if (record.voiceMode !== undefined) plan.voiceMode = topicRequiredString(record.voiceMode, '新增选题的声音方式');
-  for (const [key, label] of [
-    ['auxiliaryPointIds', '新增选题的辅助卖点'], ['selectedFactIds', '新增选题的选中事实'],
-    ['candidateMaterialCodes', '新增选题的候选镜头'], ['uncertainties', '新增选题的不确定项'],
-  ] as const) {
-    const value = topicOptionalStringArray(record[key], label);
-    if (value !== undefined) plan[key] = value;
-  }
-  const locked = topicOptionalBoolean(record.locked, '新增选题的锁定状态');
-  if (locked !== undefined) plan.locked = locked;
-  return plan as never;
+  topicAllowedKeys(record, PLAN_FIELD_KEYS, '新增选题');
+  return copyPlanFields(record, 'create') as never;
 }
 
 export function topicPlanPatchFromBody(raw: unknown): Record<string, unknown> {
   const record = topicObject(raw, '缺少要修改的选题内容（patch）');
-  topicAllowedKeys(record, PLAN_PATCH_KEYS, '修改选题');
-  const patch: Record<string, unknown> = {};
-  if (record.platform !== undefined) patch.platform = topicRequiredString(record.platform, '修改选题的平台');
-  if (record.audienceId !== undefined) patch.audienceId = topicRequiredString(record.audienceId, '修改选题的人群 id');
-  const audience = optionalAudienceInput(record.audience, '修改选题的内联人群');
-  if (audience) patch.audience = audience;
-  for (const [key, label] of [
-    ['scene', '生活场景'], ['painPoint', '具体痛点'], ['buyerQuestion', '买家问题'],
-    ['primaryPointId', '主卖点'], ['howProductSolves', '产品解法'], ['benefit', '消费者利益'], ['angle', '切入角度'],
-  ] as const) {
-    if (record[key] !== undefined) patch[key] = topicRequiredString(record[key], `修改选题的${label}`);
-  }
-  for (const [key, label] of [
-    ['auxiliaryPointIds', '辅助卖点'], ['selectedFactIds', '选中事实'],
-    ['candidateMaterialCodes', '候选镜头'], ['uncertainties', '不确定项'],
-  ] as const) {
-    const value = topicOptionalStringArray(record[key], `修改选题的${label}`);
-    if (value !== undefined) patch[key] = value;
-  }
-  if (record.templateEntryId !== undefined) patch.templateEntryId = topicOptionalString(record.templateEntryId, '修改选题的模板', { nullable: true });
-  if (record.voiceMode !== undefined) patch.voiceMode = topicRequiredString(record.voiceMode, '修改选题的声音方式');
-  const locked = topicOptionalBoolean(record.locked, '修改选题的锁定状态');
-  if (locked !== undefined) patch.locked = locked;
-  return patch;
+  topicAllowedKeys(record, PLAN_FIELD_KEYS, '修改选题');
+  return copyPlanFields(record, 'patch');
 }
 
 export function topicSettingsPatchFromBody(raw: unknown): Record<string, unknown> {
@@ -205,15 +238,12 @@ export function topicAudienceCreateFromBody(body: Record<string, unknown>): {
   expectedRevision: number; name: string; scene?: string; painPoint?: string;
   buyerQuestion?: string; angle?: string; primaryPointId?: string | null;
 } {
-  topicAllowedKeys(body, ['expectedRevision', 'name', 'scene', 'painPoint', 'buyerQuestion', 'angle', 'primaryPointId'], '新增自定义人群');
+  topicAllowedKeys(body, AUDIENCE_CREATE_BODY_KEYS, '新增自定义人群');
   const out: Record<string, unknown> = {
     expectedRevision: topicRevisionOf(body),
     name: topicRequiredString(body.name, '人群名称'),
   };
-  for (const [key, label] of [['scene', '人群场景'], ['painPoint', '人群痛点'], ['buyerQuestion', '人群买家问题'], ['angle', '人群切入角度']] as const) {
-    if (body[key] !== undefined) out[key] = topicOptionalString(body[key], label, { nullable: true });
-  }
-  if (body.primaryPointId !== undefined) out.primaryPointId = topicOptionalString(body.primaryPointId, '人群主卖点', { nullable: true });
+  copyAudienceTextFields(body, out, (_key, label) => `人群${label}`);
   return out as never;
 }
 
@@ -225,10 +255,7 @@ export function topicAudiencePatchFromBody(raw: unknown): {
   topicAllowedKeys(record, AUDIENCE_PATCH_KEYS, '修改自定义人群');
   const patch: Record<string, unknown> = {};
   if (record.name !== undefined) patch.name = topicRequiredString(record.name, '人群名称');
-  for (const [key, label] of [['scene', '人群场景'], ['painPoint', '人群痛点'], ['buyerQuestion', '人群买家问题'], ['angle', '人群切入角度']] as const) {
-    if (record[key] !== undefined) patch[key] = topicOptionalString(record[key], label, { nullable: true });
-  }
-  if (record.primaryPointId !== undefined) patch.primaryPointId = topicOptionalString(record.primaryPointId, '人群主卖点', { nullable: true });
+  copyAudienceTextFields(record, patch, (_key, label) => `人群${label}`);
   return patch as never;
 }
 

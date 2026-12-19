@@ -7,6 +7,7 @@
 import type {
   ViralTopicPlanItemView, ViralTopicPlanView,
 } from '@/lib/live-mixcut/viral/topic-plan-store';
+import { viralTopicPlanHasTextBasis } from '../../../lib/live-mixcut/viral/topic-plan-text-basis.ts';
 import type { TopicWritePlanRef, TopicWriteRequest, TopicWriteScope } from './topic-write-bridge';
 
 export type TopicPlanReadinessState = 'ready' | 'text_only' | 'stale' | 'uncertain' | 'pending' | 'unavailable';
@@ -19,6 +20,10 @@ export interface TopicPlanReadiness {
   reasons: string[];
 }
 
+/** 仅文字依据（缺镜/待核对/待对照但有已核验文字事实）的可写标签与写稿提示。 */
+export const TEXT_ONLY_WRITE_LABEL = '可写（仅文字依据，无实拍演示）';
+export const TEXT_ONLY_WRITE_NOTE = '仅文字依据、无实拍演示：不能写成实拍演示/镜头里看到；检查仍会拦截未证实演示与承诺';
+
 /** 从 t08 返回的字段推导单条计划的可写状态与原因，不臆造字段。 */
 export function topicPlanReadiness(plan: ViralTopicPlanItemView): TopicPlanReadiness {
   if (plan.stale) {
@@ -27,29 +32,37 @@ export function topicPlanReadiness(plan: ViralTopicPlanItemView): TopicPlanReadi
       reasons: plan.staleReasons.length ? plan.staleReasons : ['计划快照的依据已更新，需重新核对'],
     };
   }
+  const hasTextBasis = viralTopicPlanHasTextBasis(plan);
+  // 缺镜/待核对/待对照/仅资料但已有可用文字事实：可写「仅文字依据」稿，但不能声称实拍演示。
+  const textOnlyReadiness = (fallback: string): TopicPlanReadiness => {
+    const reasons = [...(plan.uncertainties ?? [])];
+    if (!reasons.length) reasons.push(fallback);
+    reasons.push(TEXT_ONLY_WRITE_NOTE);
+    return { state: 'text_only', label: TEXT_ONLY_WRITE_LABEL, ready: true, reasons: [...new Set(reasons)] };
+  };
+  const blockedReadiness = (state: TopicPlanReadinessState, label: string, fallback: string): TopicPlanReadiness => {
+    const reasons = [...(plan.uncertainties?.length ? plan.uncertainties : [fallback])];
+    reasons.push('缺少可用的文字事实依据，不足以立题写稿');
+    return { state, label, ready: false, reasons: [...new Set(reasons)] };
+  };
   switch (plan.evidenceStatus) {
     case 'available':
       return { state: 'ready', label: '已就绪（有实拍候选）', ready: true, reasons: plan.uncertainties ?? [] };
     case 'text_only':
       return { state: 'text_only', label: '已就绪（仅文字依据）', ready: true, reasons: plan.uncertainties ?? [] };
     case 'uncertain':
-      return {
-        state: 'uncertain', label: '待确认', ready: false,
-        reasons: plan.uncertainties?.length ? plan.uncertainties
-          : ['已有画面证据待人工核对，不当作已验证演示'],
-      };
+      return hasTextBasis
+        ? textOnlyReadiness('已有候选画面待人工核对，不当作已验证演示')
+        : blockedReadiness('uncertain', '待确认', '已有画面证据待人工核对，不当作已验证演示');
     case 'pending':
-      return {
-        state: 'pending', label: '待对照', ready: false,
-        reasons: plan.uncertainties?.length ? plan.uncertainties : ['画面依据尚未完成对照，待对照完成后复核'],
-      };
+      return hasTextBasis
+        ? textOnlyReadiness('画面依据尚未完成对照，不当作已验证演示')
+        : blockedReadiness('pending', '待对照', '画面依据尚未完成对照，待对照完成后复核');
     case 'unavailable':
     default:
-      return {
-        state: 'unavailable', label: '缺镜/无可用画面', ready: false,
-        reasons: plan.uncertainties?.length ? plan.uncertainties
-          : ['当前批次没有已验证的候选画面；可做纯文字说明、换题或补拍'],
-      };
+      return hasTextBasis
+        ? textOnlyReadiness('当前批次没有已验证的候选画面；仅可做文字说明或补拍')
+        : blockedReadiness('unavailable', '缺镜/无可用画面', '当前批次没有已验证的候选画面');
   }
 }
 
@@ -57,6 +70,18 @@ export function readyTopicPlans(view: ViralTopicPlanView): Array<{ plan: ViralTo
   return view.plans
     .map(plan => ({ plan, readiness: topicPlanReadiness(plan) }))
     .filter(item => item.readiness.ready);
+}
+
+/** 可写状态徽标的展示色：可写（含有候选/仅文字）为成功色，过期/待核对为警示，其余为失败色。 */
+export function topicPlanReadinessClass(state: TopicPlanReadiness['state']): string {
+  switch (state) {
+    case 'ready':
+    case 'text_only': return 'border-ok/40 bg-ok/10 text-ok';
+    case 'stale':
+    case 'uncertain':
+    case 'pending': return 'border-warn/40 bg-warn/10 text-warn';
+    default: return 'border-fail/40 bg-fail/10 text-fail';
+  }
 }
 
 export function planningReadyCount(view: ViralTopicPlanView): number {

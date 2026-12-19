@@ -305,11 +305,20 @@ try {
   assert.equal(afterReadRow.n, 0, '只读视图不写选题计划行（不创建/不更新 JSON）');
   void tplRows;
 
-  // 旧 v1 数据库缺表：只读仍可打开、不建表；首次写库才非破坏性补建。
+  // 旧 v1 数据库缺表：store 只读仍可打开且不建表；兼容补建只在集中 schema 层（打开/初始化时）完成。
+  const freshTopicTableSql = (db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='live_mixcut_viral_topic_plans'").get() as { sql: string }).sql;
+  const migrationsBeforeCompat = JSON.stringify(db.prepare('SELECT version, appliedAt FROM live_mixcut_schema_migrations ORDER BY version').all());
   db.exec('DROP TABLE live_mixcut_viral_topic_plans');
   const legacyRead = store.readViralTopicPlanView(db, 'p', batchId);
   assert.equal(legacyRead.revision, 0);
   assert.equal((db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='live_mixcut_viral_topic_plans'").get() as unknown), undefined);
+  const schemaModule = await import('../lib/live-mixcut/schema.ts');
+  assert.deepEqual(schemaModule.ensureLiveMixcutV1Compat(db), ['live_mixcut_viral_topic_plans'], '缺表的旧 v1 库由集中 schema 层补建');
+  assert.deepEqual(schemaModule.ensureLiveMixcutV1Compat(db), [], '兼容补建幂等');
+  const compatTopicTableSql = (db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='live_mixcut_viral_topic_plans'").get() as { sql: string }).sql;
+  assert.equal(compatTopicTableSql, freshTopicTableSql, '旧 v1 库补建后的结构与 fresh v1 一致');
+  assert.equal(JSON.stringify(db.prepare('SELECT version, appliedAt FROM live_mixcut_schema_migrations ORDER BY version').all()), migrationsBeforeCompat,
+    '兼容补建不动迁移版本记录');
 
   const factRowsBefore = JSON.stringify(db.prepare('SELECT id,title,factText,detail,evidence,limitsJson,checked FROM live_mixcut_viral_selling_points ORDER BY id').all());
   const reportBefore = (db.prepare('SELECT reportJson FROM live_mixcut_viral_selling_point_libraries WHERE id=?').get(LIB.libraryId) as { reportJson: string }).reportJson;

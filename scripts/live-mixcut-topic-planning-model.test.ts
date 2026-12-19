@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {
   buildTopicWriteRequest, formatFingerprint, formatFrameList, formatTimeList, planningReadyCount,
   readyTopicPlans, suggestionPhaseLabel, topicPlanReadiness, topicSuggestionAction, topicWritePlanIds,
+  TEXT_ONLY_WRITE_LABEL, TEXT_ONLY_WRITE_NOTE,
 } from '../components/live-mixcut/viral/topic-planning-model.ts';
 import {
   installTopicWriteBridgeListener, registerTopicWriteHandler, resolveTopicWriteHandler,
@@ -114,7 +115,60 @@ assert.match(topicPlanReadiness(stalePlan).reasons[0]!, /已取消勾选/);
 // stale 优先于 evidenceStatus=available：依据过期不能当已就绪。
 assert.equal(topicPlanReadiness(plan('s2', { stale: true, staleReasons: ['x'] })).label, '待核对（依据已更新）');
 
-// 2) 就绪计数与顺序：mixed ready/缺失/待确认/stale，只有 available、text_only 且未过期计入。
+// 1b) 缺镜/待核对/待对照但有已核验文字事实：可写「仅文字依据、无实拍演示」，ready 语义准确并给原因。
+const textFacts = [{
+  factId: 'f1', title: '床头置物', factText: '床头置物板可放绘本', evidenceQuote: '详情页原文：床头置物板可放绘本',
+  detail: '', limits: [], applicableModels: [], evidenceRefs: [], source: 'detail',
+}] as unknown as ViralTopicPlanItemView['selectedFacts'];
+for (const [evidenceStatus, reasonPattern] of [
+  ['uncertain', /待核对|核对/], ['pending', /待对照|对照/], ['unavailable', /缺镜|没有/],
+] as const) {
+  const readiness = topicPlanReadiness(plan(`tb-${evidenceStatus}`, {
+    evidenceStatus, selectedFacts: textFacts, uncertainties: ['原始缺口说明'],
+  }));
+  assert.equal(readiness.ready, true, `${evidenceStatus} + 可用文字事实应可写仅文字依据`);
+  assert.equal(readiness.state, 'text_only');
+  assert.equal(readiness.label, TEXT_ONLY_WRITE_LABEL);
+  assert.ok(readiness.reasons.includes('原始缺口说明'));
+  assert.ok(readiness.reasons.includes(TEXT_ONLY_WRITE_NOTE), '明确仅文字依据、无实拍演示');
+  const bare = topicPlanReadiness(plan(`tb2-${evidenceStatus}`, { evidenceStatus, selectedFacts: textFacts, uncertainties: [] }));
+  assert.equal(bare.ready, true);
+  assert.ok(bare.reasons.some(reason => reasonPattern.test(reason)), `${evidenceStatus} 没有 uncertainties 时也必须有明确原因`);
+  assert.ok(bare.reasons.includes(TEXT_ONLY_WRITE_NOTE));
+}
+// 没有任何已核验文字事实（selectedFacts 为空）时仍不就绪，原因说明缺文字依据，不能立题。
+for (const status of ['uncertain', 'pending', 'unavailable'] as const) {
+  const readiness = topicPlanReadiness(plan(`nt-${status}`, { evidenceStatus: status, uncertainties: [] }));
+  assert.equal(readiness.ready, false);
+  assert.equal(readiness.state, status);
+  assert.ok(readiness.reasons.some(reason => /缺少可用的文字事实依据/.test(reason)), `${status} 无文字依据必须说明`);
+}
+// 过期优先：即使有文字事实也不能写。
+const staleText = topicPlanReadiness(plan('stale-text', {
+  stale: true, staleReasons: ['依据已更新'], evidenceStatus: 'unavailable', selectedFacts: textFacts,
+}));
+assert.equal(staleText.ready, false);
+assert.equal(staleText.state, 'stale');
+// 写稿范围：可写仅文字依据的缺镜/待确认/待对照计划进入 ready/selected；无文字依据的不进入。
+const textView = baseView({ plans: [
+  plan('p1'),
+  plan('p-unavailable', { evidenceStatus: 'unavailable', selectedFacts: textFacts, uncertainties: ['缺镜'] }),
+  plan('p-uncertain', { evidenceStatus: 'uncertain', selectedFacts: textFacts, uncertainties: ['待核对'] }),
+  plan('p-pending', { evidenceStatus: 'pending', selectedFacts: textFacts, uncertainties: ['待对照'] }),
+  plan('p-blocked', { evidenceStatus: 'unavailable', selectedFacts: [], uncertainties: ['缺镜'] }),
+  plan('p-text', { evidenceStatus: 'text_only' }),
+] });
+assert.equal(planningReadyCount(textView), 5);
+assert.deepEqual(readyTopicPlans(textView).map(item => item.plan.id), ['p1', 'p-unavailable', 'p-uncertain', 'p-pending', 'p-text']);
+assert.deepEqual(topicWritePlanIds(textView, 'p-unavailable', 'ready'), ['p1', 'p-unavailable', 'p-uncertain', 'p-pending', 'p-text']);
+assert.deepEqual(topicWritePlanIds(textView, 'p-unavailable', 'selected'), ['p-unavailable']);
+assert.deepEqual(topicWritePlanIds(textView, 'p-blocked', 'selected'), []);
+const textRequest = buildTopicWriteRequest({ view: textView, selectedPlanId: 'p-unavailable', scope: 'selected', requestedAt: '2026-12-19T00:00:00.000Z' });
+assert.equal(textRequest.plans.length, 1);
+assert.equal(textRequest.plans[0]!.readiness, 'text_only');
+assert.equal(textRequest.plans[0]!.evidenceStatus, 'unavailable', '保留真实画面证据状态，不伪造成 available');
+
+// 2) 就绪计数与顺序：mixed ready/缺失/待确认/stale，只有 available、text_only（或文字可用的缺镜类）且未过期计入。
 const plans = [
   plan('p1'),
   plan('p2', { evidenceStatus: 'available' }),

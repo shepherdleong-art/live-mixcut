@@ -869,5 +869,52 @@ function scriptOf(review: ReturnType<typeof readViralDraftReview>, copyIndex: nu
   assert.equal(nonPainOpening.some(issue => issue.code === 'unproven_promise' || issue.code === 'unverified_demo' || issue.code === 'flat_spec' || issue.code === 'audience_label_only'), false);
 }
 
-console.log('PASS viral-topic-writing: 三人群差异化真实请求与文案、只换称呼/开头判重修补、未证承诺/实测/演示/平铺规格位置提示、部分失败只重试失败、全失败重试、取消保留成功稿与继续、同输入不重复计费、改单条只影响该条、覆盖确认/人工修改保护、单条重写撤销与持久化、乐观锁、标题编辑保护');
+// ===========================================================================
+// 8. 缺镜/待核对/待对照但已核验文字事实可用：可实际写稿（仅文字依据、无实拍演示）
+// ===========================================================================
+{
+  const scenarios = [
+    { evidenceStatus: 'unavailable', boundary: { canClaimDemo: false, needsShoot: true, textOnlyNote: '缺镜：本批没有合适画面，可做文字说明或补拍', note: '只按文字依据说明' } },
+    { evidenceStatus: 'uncertain', boundary: { canClaimDemo: false, needsShoot: true, textOnlyNote: '候选画面对应点待核对，不能写成已拍演示', note: '只按文字依据说明' } },
+    { evidenceStatus: 'pending', boundary: { canClaimDemo: false, needsShoot: false, textOnlyNote: '待对照：可先做文字说明', note: '只按文字依据说明' } },
+  ] as const;
+  for (const scenario of scenarios) {
+    const batchId = seedBatch({ plans: [{ evidenceStatus: scenario.evidenceStatus, candidates: [], boundary: scenario.boundary }] });
+    const view = readViralTopicPlanView(db, 'p', batchId);
+    const plan = view.plans[0]!;
+    assert.equal(plan.selectedFacts.length > 0, true, `${scenario.evidenceStatus}：已有已核验文字事实`);
+    assert.equal(plan.candidates.length, 0, `${scenario.evidenceStatus}：没有已验证候选`);
+    const { model, calls } = makeModel();
+    const overview = await startViralTopicWriteRun(db, 'p', batchId, {
+      expectedRevision: view.revision, planIds: [plan.id], providerId: 'fake-topic-model', mode: 'append',
+    }, model);
+    assert.equal(overview.run?.state, 'completed', `${scenario.evidenceStatus} 应可实际写稿：${JSON.stringify(overview.plans.map(item => [item.state, item.errorMessage]))}`);
+    assert.equal(overview.counts.ready, 1);
+    const draftCall = calls.find(call => call.kind === 'draft');
+    assert.ok(draftCall, `${scenario.evidenceStatus}：真实请求了写稿模型`);
+    const payload = draftCall.payload;
+    assert.ok(JSON.stringify(payload).includes('仅文字依据、无实拍演示'), '写稿提示明确仅文字依据、无实拍演示');
+    assert.equal((payload.candidateActions ?? []).length, 0, 'text-only 写稿请求不携带候选演示动作');
+    assert.equal((payload.topicPlan?.candidates ?? []).length, 0, 'text-only 写稿请求不携带未验证候选');
+    assert.equal(payload.topicPlan?.boundary?.canClaimDemo, false);
+    // 检查/黄标口径保留：写了未证实的实拍演示仍被按题检查识别为阻断项。
+    const issues = checkViralTopicCopy({
+      topic: payload.topicPlan,
+      segments: [{ label: '演示', text: '镜头拍到床头置物板，实拍演示把绘本放回。' }],
+    });
+    assert.ok(issues.some(issue => issue.code === 'unverified_demo' && issue.severity === 'blocking'),
+      `${scenario.evidenceStatus}：未验证演示仍需被检查拦截`);
+  }
+  // 连可用文字事实都没有（selectedFacts 为空）：不能立题写稿，明确拦截。
+  const emptyBatch = seedBatch({
+    plans: [{ evidenceStatus: 'unavailable', selectedFacts: [], candidates: [],
+      boundary: { canClaimDemo: false, needsShoot: true, textOnlyNote: '缺镜且无文字事实', note: '只按文字依据说明' } }],
+  });
+  const emptyView = readViralTopicPlanView(db, 'p', emptyBatch);
+  await assert.rejects(() => startViralTopicWriteRun(db, 'p', emptyBatch, {
+    expectedRevision: emptyView.revision, planIds: [emptyView.plans[0]!.id], providerId: 'fake-topic-model', mode: 'append',
+  }, makeModel().model), (error: any) => error?.code === 'conflict' && /文字事实依据/.test(String(error.message)));
+}
+
+console.log('PASS viral-topic-writing: 三人群差异化真实请求与文案、只换称呼/开头判重修补、未证承诺/实测/演示/平铺规格位置提示、部分失败只重试失败、全失败重试、取消保留成功稿与继续、同输入不重复计费、改单条只影响该条、覆盖确认/人工修改保护、单条重写撤销与持久化、乐观锁、标题编辑保护、缺镜/待核对仅文字可写');
 process.exit(0);

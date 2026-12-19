@@ -109,6 +109,8 @@ export interface ViralCopySellingPoint {
   relatedVoiceLines?: readonly string[];
   /** 04：hasFootage/materialCodes 来自确定性画面证据（不是旧文本对照），匹配不到时不再按标题做文本兜底。 */
   footageVerified?: boolean;
+  /** 04：显式画面验证状态；旧快照没有该字段时调用方按旧字段（materialCodes/hasFootage）fail-closed 推断。 */
+  verificationStatus?: 'unknown' | 'verified_empty' | 'verified_candidates';
 }
 
 export interface ViralCopySellingPointLimit {
@@ -1254,7 +1256,7 @@ function topicDraftRules(topic: ViralTopicCopyContext): string[] {
     `声音方式：${topic.voiceModeLabel}（${topic.voiceMode === 'narration' ? '本条写统一配音，不采用原声口播' : '本条可按原规则判断是否采用至多一句原声，接不上就写连贯纯配音'}）。每稿份数 ${topic.copies}：正文只写一套完整文案，多份由程序在制作阶段按原规则换镜，不要写多条。`,
   ];
   if (!topic.boundary.canClaimDemo || topic.evidenceStatus === 'text_only' || topic.evidenceStatus === 'unavailable') {
-    rules.push(`本题没有已验证的实拍演示（${topic.boundary.textOnlyNote || topic.evidenceStatus}），不得写成「实拍演示/镜头里看到/画面里…」；${topic.boundary.note || '只按文字依据说明'}。`);
+    rules.push(`本题按「仅文字依据、无实拍演示」写稿：没有已验证的实拍演示（${topic.boundary.textOnlyNote || topic.evidenceStatus}），不得写成「实拍演示/镜头里看到/画面里…」；${topic.boundary.note || '只按文字依据说明'}。`);
   }
   if (topic.uncertainties.length) rules.push(`待核对/不确定项：${topic.uncertainties.join('；')}。不能写成已证实结论。`);
   return rules;
@@ -1537,6 +1539,7 @@ function filterKeyOf(
       limits: point.limits ?? [],
       hasFootage: point.hasFootage ?? null,
       materialCodes: point.materialCodes ?? [],
+      ...(point.verificationStatus ? { verificationStatus: point.verificationStatus } : {}),
       relatedVoiceLines: point.relatedVoiceLines ?? [],
     })),
     materials: input.materials.map(item => ({

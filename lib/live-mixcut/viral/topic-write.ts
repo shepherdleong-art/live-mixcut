@@ -48,6 +48,7 @@ import { readViralPointFilterCache, writeViralPointFilterCache } from './point-f
 import type { ViralCopyStyleAnalysis } from './copywriter.ts';
 import {
   VIRAL_TOPIC_EVIDENCE_STATUS_LABELS, VIRAL_TOPIC_PLAN_VERSION, VIRAL_TOPIC_VOICE_MODE_LABELS,
+  viralTopicPlanHasTextBasis,
   type ViralTopicVoiceMode,
 } from './topic-plan.ts';
 import {
@@ -473,6 +474,7 @@ function pointsOfSnapshot(snapshot: ViralTopicPlanWriteSnapshot): Array<ViralCop
       hasFootage: candidates.length ? true : null,
       materialCodes: [...new Set(candidates.map(candidate => candidate.materialCode))],
       footageVerified: allCandidates.length > 0,
+      verificationStatus: candidates.length ? 'verified_candidates' : 'unknown',
     };
   });
 }
@@ -489,6 +491,7 @@ function evidenceRefsOfSnapshot(snapshot: ViralTopicPlanWriteSnapshot): ViralCop
       applicableModels: [...fact.applicableModels],
       hasFootage: candidates.length ? true : null,
       materialCodes: [...new Set(candidates.map(candidate => candidate.materialCode))],
+      verificationStatus: candidates.length ? 'verified_candidates' : 'unknown',
       source: hasOriginal ? (fact.source === 'derived' ? 'derived' : 'detail') : 'derived',
     };
   });
@@ -826,9 +829,11 @@ export async function startViralTopicWriteRun(db: Database.Database, projectId: 
         throw new BatchDomainError('conflict',
           `选题「${plan.buyerQuestion}」的依据已更新/过期（${plan.staleReasons.join('；') || '需重新核对'}），请返回准备脚本复核后再写稿`);
       }
-      if (!(plan.evidenceStatus === 'available' || plan.evidenceStatus === 'text_only')) {
+      // 有已核验文字事实时，缺镜/待核对/待对照也可以按「仅文字依据」写稿（不携带候选演示、不编造演示）；
+      // 只有连文字事实依据都不足时才在这里拦截。
+      if (!viralTopicPlanHasTextBasis(plan)) {
         throw new BatchDomainError('conflict',
-          `选题「${plan.buyerQuestion}」尚未就绪（${VIRAL_TOPIC_EVIDENCE_STATUS_LABELS[plan.evidenceStatus] ?? plan.evidenceStatus}），不能写稿`);
+          `选题「${plan.buyerQuestion}」缺少可用的文字事实依据（${VIRAL_TOPIC_EVIDENCE_STATUS_LABELS[plan.evidenceStatus] ?? plan.evidenceStatus}），不能写稿；请调整卖点、补拍或核实候选画面后再试`);
       }
       if (!String(plan.buyerQuestion ?? '').trim()) {
         throw new BatchDomainError('conflict', '选题缺少具体买家问题，请返回准备脚本补全后再写稿');
@@ -954,6 +959,7 @@ export async function startViralTopicWriteRun(db: Database.Database, projectId: 
           evidenceQuote: ref.evidenceQuote, evidence: ref.evidenceQuote, limits: ref.limits,
           applicableModels: ref.applicableModels, hasFootage: ref.hasFootage ?? null,
           materialCodes: ref.materialCodes, footageVerified: true,
+          verificationStatus: ref.verificationStatus ?? 'unknown',
         });
       }
     }

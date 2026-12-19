@@ -307,6 +307,52 @@ assert.equal(checkedVersions, LEGACY_SCHEMA_MAX_VERSION);
   }
 }
 
+// ---------- v1 旧库缺后来追加的选题计划表：集中 schema 兼容补建（不在业务 store） ----------
+{
+  const root = makeRoot('t05-v1-compat-');
+  const dbPath = path.join(root, 'data', 'workbench.db');
+  fs.mkdirSync(path.dirname(dbPath), { recursive: true });
+  const db = new Database(dbPath);
+  try {
+    const paths = schemaUpgradeRuntimePaths(root);
+    const first = await ensureBatchSchemaReady({ db, backupRoot: paths.backupRoot });
+    assert.equal(first.state, 'ready');
+    seedLiveMixcutProjects({ db }, ['v1-compat-keep']);
+    db.exec('DROP TABLE live_mixcut_viral_topic_plans');
+    assert.equal(tableExists(db, 'live_mixcut_viral_topic_plans'), false);
+    assert.deepEqual(readLiveMixcutAppliedVersions(db), [1], '模拟旧 v1 库：版本记录仍是 {1}、核心锚点齐备');
+    const backupsBefore = fs.readdirSync(path.join(root, 'data')).filter(name => name.endsWith('.bak')).length;
+
+    // ensureBatchSchemaReady 判定为 current 后，由集中兼容层在返回前补建；不新增迁移版本、不备份、不改数据。
+    const reopened = await ensureBatchSchemaReady({ db, backupRoot: paths.backupRoot });
+    assert.equal(reopened.state, 'current');
+    assert.equal(tableExists(db, 'live_mixcut_viral_topic_plans'), true);
+    assert.ok(db.prepare("SELECT 1 FROM live_mixcut_projects WHERE id='v1-compat-keep'").get(), '旧库已有数据保留');
+    assert.deepEqual(readLiveMixcutAppliedVersions(db), [1], '兼容补建不改版本历史');
+    assert.equal(fs.readdirSync(path.join(root, 'data')).filter(name => name.endsWith('.bak')).length, backupsBefore, 'current 兼容补建不生成 .bak');
+
+    // 与全新安装逐字同结构（表/索引/触发器/视图与 SQL 文本）。
+    const fresh = new Database(':memory:');
+    try {
+      assert.equal((await ensureBatchSchemaReady({ db: fresh, backupRoot: path.join(root, 'fresh-backups') })).state, 'ready');
+      const schemaSql = (target: Database.Database) => target.prepare(
+        "SELECT type, name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY type, name").all();
+      assert.deepEqual(schemaSql(fresh), schemaSql(db), '缺表 v1 库经集中补建后与 fresh 结构一致');
+    } finally {
+      fresh.close();
+    }
+
+    // 幂等：再次打开不重建/不改结构、不写备份。
+    const schemaVersion = db.pragma('schema_version', { simple: true });
+    const repeated = await ensureBatchSchemaReady({ db, backupRoot: paths.backupRoot });
+    assert.equal(repeated.state, 'current');
+    assert.equal(db.pragma('schema_version', { simple: true }), schemaVersion);
+    assert.equal(fs.readdirSync(path.join(root, 'data')).filter(name => name.endsWith('.bak')).length, backupsBefore);
+  } finally {
+    db.close();
+  }
+}
+
 // ---------- 门禁：锁 + 审计 + 备份事件 ----------
 {
   const root = makeRoot('t05-compact-gate-');
