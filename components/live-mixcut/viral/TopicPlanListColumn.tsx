@@ -3,6 +3,7 @@
  * 从 TopicPlanningPanel 拆出：不持有加载/轮询状态；所有写操作通过回调交回容器，
  * 状态、焦点键、DOM/testid 与原先完全一致。
  */
+import { COPY_MAX_CALLS } from '@/lib/live-mixcut/viral/planner-types';
 import type { ReactNode, Ref } from 'react';
 import type { ViralTopicPlanGap, ViralTopicPlanView, ViralTopicSuggestionRunView } from '@/lib/live-mixcut/viral/topic-plan-store';
 import {
@@ -80,8 +81,8 @@ export default function TopicPlanListColumn({
     <div className="flex flex-wrap items-center justify-between gap-1.5">
       <h3 className="text-sm font-semibold text-ink">选题安排</h3>
       <button type="button" className="btn-secondary px-2 py-0.5 text-[11px]" data-testid="planning-add-plan"
-        disabled={!editable || busyAction !== null || ui.adding || view.inputs.checkedFactIds.length === 0}
-        title={view.inputs.checkedFactIds.length === 0 ? '没有已勾选且适用的事实：请先调整卖点' : '新增一条人工选题（默认锁定）'}
+        disabled={!editable || busyAction !== null || ui.adding || (view.inputs.primaryFactIds ?? view.inputs.checkedFactIds).length === 0}
+        title={(view.inputs.primaryFactIds ?? view.inputs.checkedFactIds).length === 0 ? '没有已勾选且适用的事实：请先调整卖点' : '新增一条人工选题（默认锁定）'}
         onClick={onAddPlan}>＋ 新增选题</button>
     </div>
     <p className="break-words text-xs text-ink-secondary" data-testid="planning-counts">
@@ -269,7 +270,7 @@ export default function TopicPlanListColumn({
           disabled={Boolean(writeDisabledReason) || writing} title={writeDisabledReason || `交接 ${writeIds.length} 条已就绪选题计划给写稿入口`}
           onClick={onHandoffWrite}>{writing ? '正在交接…' : 'AI 写脚本'}</button>
         <span className="min-w-0 break-words text-[11px] text-ink-secondary" data-testid="planning-write-hint">
-          将交接 {writeIds.length} 条已就绪计划{textOnlyWriteCount > 0 ? `（其中仅文字依据 ${textOnlyWriteCount} 条，无实拍演示）` : ''} · 写稿入口{writeHandlerBound ? '已绑定' : '未绑定（工单 10）'} · 本页不出正文
+          将交接 {writeIds.length} 条已就绪计划{textOnlyWriteCount > 0 ? `（其中仅文字依据 ${textOnlyWriteCount} 条，无实拍演示）` : ''} · 预计首稿 {writeIds.length} 次，含准备、重试与修补合计最多 {writeIds.length * COPY_MAX_CALLS} 次模型调用 · 写稿入口{writeHandlerBound ? '已绑定' : '未绑定（工单 10）'} · 本页不出正文
         </span>
       </div>
       {writeDisabledReason && <p data-testid="planning-write-disabled-reason" className="break-words text-[11px] leading-4 text-ink-secondary">{writeDisabledReason}</p>}

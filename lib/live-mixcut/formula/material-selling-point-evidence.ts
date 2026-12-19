@@ -679,11 +679,36 @@ export function findSellingPointEvidenceForRequest(
   return found && evidenceMatchesRequest(found, request) ? found : null;
 }
 
+/** 同一原片的新库会重新分配 UUID。只按唯一且逐字相同的可见要求复核，
+ * 保留原始绑定键、库版本和图号。不能用标题、近义动作或新库推断历史观察。 */
+export function reuseSellingPointObservation(
+  set: MaterialSellingPointEvidenceSet | null | undefined,
+  context: SellingPointVisionContext,
+  model?: SellingPointVisionModelIdentity,
+): MaterialSellingPointEvidence | null {
+  if (!set || !context.requirements.length
+    || new Set(context.requirements.map(item => item.text)).size !== context.requirements.length) return null;
+  for (const entry of [...set.entries].reverse()) {
+    if (entry.libraryRevision >= context.libraryRevision || entry.summaryVersion !== context.summaryVersion
+      || entry.frameCount < 1 || entry.frameCount !== entry.frameTimesUs.length) continue;
+    if (model && (model.providerId !== entry.model.providerId || model.model !== entry.model.model
+      || model.configFingerprint !== entry.model.configFingerprint
+      || (model.executionScope ?? '') !== (entry.model.executionScope ?? ''))) continue;
+    const mapped = context.requirements.flatMap(requirement => {
+      const matches = entry.requirements.filter(old => old.requirementText === requirement.text);
+      return matches.length === 1 ? [{ ...matches[0]!, requirementId: requirement.id, themeId: requirement.themeId }] : [];
+    });
+    if (mapped.length === context.requirements.length) return { ...entry, requirements: mapped };
+  }
+  return null;
+}
+
 export function hasSellingPointEvidenceForRequest(
   set: MaterialSellingPointEvidenceSet | null | undefined,
   request: SellingPointVisionRequest,
 ): boolean {
-  return findSellingPointEvidenceForRequest(set, request) !== null;
+  return findSellingPointEvidenceForRequest(set, request) !== null
+    || reuseSellingPointObservation(set, request.context, request.model) !== null;
 }
 
 /**
@@ -702,7 +727,8 @@ export function hasSellingPointEvidenceForContext(
     && entry.summaryFingerprint === context.summaryFingerprint
     && entry.requirementsFingerprint === context.requirementsFingerprint
     && context.requirements.every(requirement =>
-      entry.requirements.some(item => item.requirementId === requirement.id && item.requirementText === requirement.text)));
+      entry.requirements.some(item => item.requirementId === requirement.id && item.requirementText === requirement.text)))
+    || reuseSellingPointObservation(set, context) !== null;
 }
 
 /** 只有 supported 且带合法图号证据的要求才可当作已证实；partial/uncertain/unsupported 都不算。 */

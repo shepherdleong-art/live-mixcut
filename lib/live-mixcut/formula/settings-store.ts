@@ -21,7 +21,15 @@ import { readFormulaVoiceRow, readTopicPlanVoiceRow, readSharedBatchVoiceMode, s
 export interface FormulaSavedSettings {
   id: string; revision: number; scriptsSessionId: string; settings: FormulaSettings; totalCopies: number; createdAt: string;
 }
+interface DraftSettings {
+  runId: string;
+  revision: number;
+  updatedAtById: Record<string, string>;
+  settings: FormulaSettings;
+}
+
 export interface FormulaSettingsView {
+  draft?: DraftSettings;
   inputRevision: number; scriptsSessionId: string | null; scripts: FormulaScriptRow[];
   hasPendingScripts: boolean; editable: boolean; stale: boolean;
   /** 工单 11：策划与生成设置共用的批次当前声音方式；未保存设置时作为默认值显示。 */
@@ -92,6 +100,65 @@ export function readFormulaSettings(db: Database.Database, projectId: string, ba
       : formulaMaterialAnalysisGap(db, projectId, batchId),
     voiceoverSpeech: scope.codes ? formulaVoiceoverSpeechGap(db, projectId, batchId, scope.codes)
       : formulaVoiceoverSpeechGap(db, projectId, batchId) };
+}
+
+// 确认脚本表之前没有 scriptsSessionId。按写稿运行保存草稿设置，不能用预配镜制造会话。
+export function readDraftSettings(db: Database.Database, projectId: string, batchId: string): DraftSettings | undefined {
+  const row = db.prepare(`SELECT r.id,r.settingsJson FROM live_mixcut_viral_write_runs r
+    WHERE projectId=? AND batchId=? ORDER BY startedAt DESC,rowid DESC LIMIT 1`).get(projectId, batchId) as
+    { id: string; settingsJson: string } | undefined;
+  if (!row) return;
+  const draft = JSON.parse(row.settingsJson).generationDraft as DraftSettings | undefined;
+  if (!draft || draft.runId !== row.id) return;
+  const topic = readTopicPlanVoiceRow(db, projectId, batchId);
+  if ((topic?.mode === 'mixed' || topic?.mode === 'narration') && draft.settings.production.audio.mode !== 'original') draft.settings.production.audio.mode = topic.mode;
+  return draft;
+}
+
+export async function saveDraftSettings(db: Database.Database, projectId: string, batchId: string, input: {
+  runId: string; expectedInputRevision: number; expectedDraftRevision: number;
+  updatedAtById: Record<string, string>; settings: unknown;
+}, signal?: AbortSignal): Promise<FormulaSettingsView> {
+  const check = () => {
+    assertFormulaBatch(db, projectId, batchId, true);
+    const latest = db.prepare(`SELECT id,state FROM live_mixcut_viral_write_runs
+      WHERE projectId=? AND batchId=? ORDER BY startedAt DESC,rowid DESC LIMIT 1`).get(projectId, batchId) as
+      { id: string; state: string } | undefined;
+    if (!latest || latest.id !== input.runId || latest.state === 'running'
+      || db.prepare('SELECT 1 FROM live_mixcut_viral_confirmations WHERE runId=?').get(latest.id)
+      || readFormulaInputs(db, projectId, batchId).revision !== input.expectedInputRevision
+      || (readDraftSettings(db, projectId, batchId)?.revision ?? 0) !== input.expectedDraftRevision) {
+      throw new BatchDomainError('conflict', '脚本或生成设置已更新，请重新读取后保存');
+    }
+    const rows = db.prepare(`SELECT id,updatedAt FROM live_mixcut_viral_scripts
+      WHERE runId=? AND status='ready' AND deleted=0`).all(latest.id) as { id: string; updatedAt: string }[];
+    let settings: FormulaSettings;
+    try { settings = parseFormulaSettings(input.settings, rows.map(row => row.id)); }
+    catch (error) { throw new BatchDomainError('invalid_input', error instanceof Error ? error.message : '生成设置无效'); }
+    const updatedAtById: Record<string, string> = {};
+    const byId = new Map(rows.map(row => [row.id, row.updatedAt]));
+    for (const { key, copies } of settings.selections) {
+      if (copies !== 1 || byId.get(key) !== input.updatedAtById?.[key]) {
+        throw new BatchDomainError('conflict', '所选脚本已更新，请返回审脚本表重新核对');
+      }
+      updatedAtById[key] = byId.get(key)!;
+    }
+    return { settings, updatedAtById, runId: latest.id, revision: input.expectedDraftRevision + 1 };
+  };
+  const { settings } = check();
+  const music = await checkFormulaMusicSelection(db, settings.bgm, signal);
+  signal?.throwIfAborted();
+  return db.transaction(() => {
+    const draft = check();
+    resolveFormulaProductionResources(db, settings.production);
+    if (JSON.stringify(selectFormulaMusicPool(db, settings.bgm)) !== JSON.stringify(music)) {
+      throw new BatchDomainError('conflict', '曲库已变化，请重新保存设置');
+    }
+    db.prepare(`UPDATE live_mixcut_viral_write_runs SET settingsJson=json_set(settingsJson,'$.generationDraft',json(?))
+      WHERE id=?`).run(JSON.stringify(draft), draft.runId);
+    syncTopicPlanVoiceMode(db, projectId, batchId, settings.production.audio.mode, new Date().toISOString());
+    return { ...readFormulaSettings(db, projectId, batchId), draft };
+  }).immediate();
 }
 
 export async function saveFormulaSettings(db: Database.Database, projectId: string, batchId: string, input: {

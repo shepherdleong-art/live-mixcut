@@ -471,6 +471,32 @@ try {
     assert.equal(outcome.view.settings.copies, 2);
     assert.equal(outcome.view.counts.planned, 3);
     assert.equal(outcome.view.counts.plannedOutputs, 6);
+    db.exec('SAVEPOINT check_info_only');
+    try {
+      db.prepare(`UPDATE live_mixcut_viral_selling_point_libraries
+        SET reportJson=json_set(reportJson,'$.summary.themes[1].kind','info_only',
+          '$.summary.themes[1].visibleRequirements',json('[]')) WHERE id=?`).run(LIB.libraryId);
+      const info = store.readViralTopicPlanView(db, 'p', batchId);
+      assert.equal(info.inputs.checkedFactIds.includes('f2'), true);
+      assert.equal(info.inputs.primaryFactIds?.includes('f2'), false);
+      assertInvalid(() => store.createViralCustomAudience(db, 'p', batchId, {
+        expectedRevision: info.revision, name: '资料不能立题', primaryPointId: 'f2',
+      }), /主卖点/);
+    } finally {
+      db.exec('ROLLBACK TO check_info_only; RELEASE check_info_only');
+    }
+    const updateLimit = db.prepare("UPDATE live_mixcut_viral_selling_points SET limitsJson=? WHERE id='f4'");
+    updateLimit.run(JSON.stringify([{ kind: 'model', text: '仅适用 XQ15' }]));
+    assert.equal(store.readViralTopicPlanView(db, 'p', batchId).inputs.checkedFactIds.includes('f4'), false,
+      'XQ15A 不得使用仅适用 XQ15 的事实');
+    updateLimit.run(JSON.stringify([{ kind: 'model', text: '仅适用云栖款' }]));
+    db.prepare("UPDATE live_mixcut_viral_selling_points SET checked=0 WHERE id='f2'").run();
+    const unrelated = store.readViralTopicPlanView(db, 'p', batchId);
+    assert.ok(unrelated.plans.some(plan => !plan.selectedFactIds.includes('f2')));
+    for (const plan of unrelated.plans.filter(plan => !plan.selectedFactIds.includes('f2'))) {
+      assert.equal(plan.stale, false, '取消无关勾选不阻止其他选题写稿');
+    }
+    db.prepare("UPDATE live_mixcut_viral_selling_points SET checked=1 WHERE id='f2'").run();
     // 生成请求只带已勾选且适用的事实与脱敏后的画面候选，不含未勾选/不适用/其他型号。
     assert.equal(fake.calls.length, 1);
     interface PromptFact { id: string; footageByPlatform: Record<string, { status: string; candidates: Array<{ materialCode: string }> }>; }
@@ -806,6 +832,16 @@ try {
     assert.equal(added.plan.locked, true);
     assert.equal(added.plan.audience.id, customAudienceId);
     assert.equal(added.plan.audience.origin, 'custom');
+    // 用事务回滚，后续示例仍使用原修订。
+    db.exec('SAVEPOINT check_audience_scope');
+    try {
+      const restricted = store.setViralTopicPlanAudienceMode(db, 'p', batchId, {
+        expectedRevision: added.view.revision, mode: 'assigned', audienceIds: [],
+      });
+      assert.match(restricted.view.plans.find(plan => plan.id === added.plan.id)!.staleReasons.join(''), /指定集合/);
+    } finally {
+      db.exec('ROLLBACK TO check_audience_scope; RELEASE check_audience_scope');
+    }
     assert.equal(added.plan.audience.source, 'custom');
     assert.equal(added.plan.voiceMode, 'narration');
     assert.ok(['tpl-a', 'tpl-b'].includes(added.plan.template.entryId));

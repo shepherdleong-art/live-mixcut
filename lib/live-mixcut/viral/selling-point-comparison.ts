@@ -24,7 +24,7 @@ import { readFormulaMaterialView, type FormulaMaterialView } from '../formula/ma
 import { listFormulaMaterialAnalyses } from '../formula/material-analysis.ts';
 import { getFormulaCollection } from '../formula/collection-store.ts';
 import {
-  actionDirectionCheck, buildSellingPointVisionContext, readMaterialSellingPointEvidenceSet,
+  actionDirectionCheck, buildSellingPointVisionContext, readMaterialSellingPointEvidenceSet, reuseSellingPointObservation,
   SELLING_POINT_DOUBT_REASON_PATTERN,
   type MaterialSellingPointEvidence, type MaterialSellingPointEvidenceSet,
   type SellingPointEvidenceStatus, type SellingPointRequirementEvidence,
@@ -594,7 +594,7 @@ function pickCurrentEvidence(set: MaterialSellingPointEvidenceSet | null,
     // 同一内容/同一版本可能先后用不同模型重取；集合按追加顺序保存，取最新一条匹配当前上下文的证据。
     found = entry;
   }
-  return found;
+  return found ?? reuseSellingPointObservation(set, context);
 }
 
 function isBatchAnalysisRunning(db: Database.Database, projectId: string, batchId: string): boolean {

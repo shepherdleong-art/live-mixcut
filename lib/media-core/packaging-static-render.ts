@@ -501,8 +501,28 @@ export async function materializePackagingStaticAssets(input: {
       try {
         const manifest = await captureAssets({ ...input, coverCachePath: sharedCoverPath, targetDir: temp });
         await fsp.writeFile(manifestPath(temp), JSON.stringify(manifest, null, 2));
-        await fsp.rm(cacheRoot, { recursive: true, force: true });
-        await fsp.rename(temp, cacheRoot);
+        // 同一内容可能由两个制作进程同时发布。复用先落盘的完整缓存，避免删除正在使用的封面。
+        for (let attempt = 0; ; attempt++) {
+          const published = readCached(cacheRoot);
+          if (published) {
+            await fsp.rm(temp, { recursive: true, force: true, maxRetries: 3 });
+            return {
+              key, coverPngPath: path.join(cacheRoot, STABLE_ASSETS_DIR, published.coverPng),
+              cues: published.cues.map(cue => ({ ...cue, pngPath: path.join(cacheRoot, STABLE_ASSETS_DIR, cue.png) })),
+              cacheHit: true, captureMs: performance.now() - started,
+            };
+          }
+          try {
+            if (fs.existsSync(cacheRoot) && !readCached(cacheRoot)) {
+              await fsp.rm(cacheRoot, { recursive: true, force: true, maxRetries: 3 });
+            }
+            await fsp.rename(temp, cacheRoot);
+            break;
+          } catch (error) {
+            if (attempt >= 6 || !['EPERM', 'EACCES', 'EBUSY', 'EEXIST', 'ENOTEMPTY'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error;
+            await new Promise(resolve => setTimeout(resolve, 80 * (attempt + 1)));
+          }
+        }
         return {
           key, coverPngPath: path.join(cacheRoot, STABLE_ASSETS_DIR, manifest.coverPng),
           cues: manifest.cues.map(cue => ({ ...cue, pngPath: path.join(cacheRoot, STABLE_ASSETS_DIR, cue.png) })),

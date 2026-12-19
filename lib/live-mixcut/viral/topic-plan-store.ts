@@ -92,6 +92,7 @@ export interface ViralTopicPlanInputs {
   comparisonMode: ViralSellingPointComparisonMode;
   comparisonStatus: 'complete' | 'pending';
   checkedFactIds: string[];
+  primaryFactIds?: string[];
   checkedFactsAllCount: number;
   excludedFacts: Array<{ factId: string; title: string; reason: string }>;
   checksFingerprint: string;
@@ -402,7 +403,7 @@ function factApplicability(fact: ViralTopicPlanFactBasis, productName: string): 
     const codes = [...limit.matchAll(new RegExp(MODEL_CODE_SOURCE, 'g'))].map(match => normalizeViralTopicText(match[0])).filter(Boolean);
     if (codes.length) {
       codeLimits += 1;
-      if (codes.some(code => productCodes.has(code) || normalizedProduct.includes(code))) codeMatched = true;
+      if (codes.some(code => productCodes.has(code))) codeMatched = true;
       continue;
     }
     const tokens = styleTokensOfLimit(limit);
@@ -905,6 +906,10 @@ function computeGaps(ctx: TopicPlanContext, settings: ViralTopicPlanSettings, pl
       message: `有 ${ctx.excludedFacts.length} 条已勾选事实因不适用当前款式/型号不进入选题依据：${ctx.excludedFacts.slice(0, 3).map(fact => `${fact.title}（${fact.reason}）`).join('；')}`,
     });
   }
+  if (ctx.checkedFacts.length && !ctx.checkedFacts.some(fact => isPrimaryFact(ctx, fact.factId))) {
+    push({ code: 'no_primary_fact', severity: 'blocking', recoverable: true,
+      message: '仅资料不能独立立题，请至少勾选一项适用的核心卖点' });
+  }
   const checkedCount = ctx.checkedFacts.filter(fact => fact.title.trim() || fact.factText.trim()).length;
   if (ctx.library && checkedCount === 0) {
     push({
@@ -999,14 +1004,17 @@ function planStaleReasons(plan: ViralTopicPlanItem, ctx: TopicPlanContext, setti
   if (plan.snapshots.libraryId !== (ctx.library?.id ?? null) || plan.snapshots.libraryRevision !== (ctx.library?.revision ?? 0)) {
     push(`卖点库版本已更新（原 v${plan.snapshots.libraryRevision}，当前 v${ctx.library?.revision ?? 0}）；原事实引用保留在快照中`);
   }
-  if (plan.snapshots.materialRevision !== ctx.evidence.materialRevision
-    || plan.snapshots.materialScopeFingerprint !== ctx.materialScopeFingerprint) {
-    push('素材版本或对照范围已更新；原候选画面依据需复核，快照保留');
+  if (ctx.checkedFactIds.has(plan.primaryPointId) && !isPrimaryFact(ctx, plan.primaryPointId)) {
+    push('主卖点属于仅资料，不能独立立题，请改选核心卖点');
   }
+  // 全批指纹只用来决定是否复核。勾选无关事实、其他平台改动不应阻止本条写稿。
   if (plan.snapshots.inputFingerprint !== ctx.evidenceFingerprint
     && plan.snapshots.libraryRevision === (ctx.library?.revision ?? 0)
-    && plan.snapshots.materialRevision === ctx.evidence.materialRevision) {
-    push('卖点对照/画面证据已更新；候选画面需复核，计划快照保留');
+    && plan.selectedFactIds.every(id => ctx.checkedFactIds.has(id))) {
+    const current = evidenceForFacts(plan.selectedFactIds, plan.platform, ctx);
+    if (sha256(current.footage) !== sha256(plan.footage) || sha256(current.facts) !== sha256(plan.selectedFacts)) {
+      push('卖点对照/画面证据已更新；候选画面需复核，计划快照保留');
+    }
   }
   for (const factId of plan.selectedFactIds) {
     if (ctx.checkedFactIds.has(factId)) continue;
@@ -1029,7 +1037,7 @@ function planStaleReasons(plan: ViralTopicPlanItem, ctx: TopicPlanContext, setti
   if (plan.voiceMode !== settings.voiceMode) {
     push(`声音方式已改为「${VIRAL_TOPIC_VOICE_MODE_LABELS[settings.voiceMode]}」；本选题保留创建时的声音方式快照「${VIRAL_TOPIC_VOICE_MODE_LABELS[plan.voiceMode]}」`);
   }
-  if (settings.audienceMode === 'assigned' && plan.audience.origin !== 'custom' && !settings.assignedAudienceIds.includes(plan.audience.id)) {
+  if (settings.audienceMode === 'assigned' && !settings.assignedAudienceIds.includes(plan.audience.id)) {
     push('所用人群不在当前指定集合里；本选题保留原人群快照');
   }
   if (!plan.audience.id.startsWith('manual:')) {
@@ -1166,6 +1174,7 @@ function buildView(db: Database.Database, projectId: string, batchId: string): V
       comparisonMode: ctx.comparison.mode,
       comparisonStatus: ctx.comparison.status,
       checkedFactIds: ctx.checkedFacts.map(fact => fact.factId),
+      primaryFactIds: ctx.checkedFacts.map(fact => fact.factId).filter(id => isPrimaryFact(ctx, id)),
       checkedFactsAllCount: ctx.checkedFactsAll.length,
       excludedFacts: ctx.excludedFacts.map(fact => ({ ...fact })),
       checksFingerprint: ctx.checksFingerprint,
@@ -1426,9 +1435,14 @@ function assertUniqueAudienceName(doc: ViralTopicPlanDocument, name: string, exc
   }
 }
 
+function isPrimaryFact(ctx: TopicPlanContext, factId: string): boolean {
+  return ctx.checkedFactIds.has(factId)
+    && !ctx.summary?.themes.some(theme => theme.kind === 'info_only' && theme.factIds.includes(factId));
+}
+
 function assertCheckedPrimaryPoint(ctx: TopicPlanContext, primaryPointId: string | null): void {
   if (!primaryPointId) return;
-  if (!ctx.checkedFactIds.has(primaryPointId)) {
+  if (!isPrimaryFact(ctx, primaryPointId)) {
     throw new BatchDomainError('invalid_input', '主卖点必须是当前已勾选且适用当前型号的卖点事实，或留空');
   }
 }
@@ -1655,6 +1669,9 @@ function validateDraftPlan(draft: ViralTopicSuggestionDraft, options: {
     && normalized.selectedFactIds.every(id => ctx.factById.has(id));
   if (!selectionsValid) return { issues, resolvedAudience: options.resolvedAudience ?? null, templateEntry };
 
+  if (!isPrimaryFact(ctx, normalized.primaryPointId)) {
+    add('primary_fact_unavailable', '仅资料不能独立立题，请改选核心卖点', 'primaryPointId');
+  }
   const evidence = evidenceForFacts(normalized.selectedFactIds, normalized.platform, ctx);
   const allowedCandidateCodes = new Set(evidence.candidates.map(candidate => candidate.materialCode));
   if (normalized.candidateMaterialCodes.length) {
@@ -2258,7 +2275,7 @@ function validateAttempt(drafts: ReturnType<typeof normalizeViralTopicSuggestion
         } else {
           const materialized = materializeDraftAudience(audience, index, doc.audiences, now);
           issues.push(...materialized.issues);
-          if (audience.primaryPointId && !ctx.checkedFactIds.has(audience.primaryPointId)) {
+          if (audience.primaryPointId && !isPrimaryFact(ctx, audience.primaryPointId)) {
             issues.push({ index, code: 'audience_fact_unavailable', message: `第 ${index + 1} 条选题的 AI 人群引用了未勾选/不适用的事实「${audience.primaryPointId}」`, field: 'audience.primaryPointId' });
           }
           if (materialized.record) {

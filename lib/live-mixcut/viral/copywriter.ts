@@ -21,7 +21,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import type { TextJsonModel } from '../../media-core/adapters/text-json.ts';
 import type { AnalysisPermitPool } from '../formula/analysis-concurrency.ts';
 import type { FormulaMaterialFolder } from '../formula/material-folders.ts';
-import type { ViralCopyLine, ViralMaterialItem, ViralPlannerFlag, ViralPlatform } from './planner-types.ts';
+import { COPY_MAX_CALLS, type ViralCopyLine, type ViralMaterialItem, type ViralPlannerFlag, type ViralPlatform } from './planner-types.ts';
 import { platformVoiceLines, voiceLineText } from './common.ts';
 import { isDouyinTemplateCode, isViralPlatformUsable } from './platforms.ts';
 import { assignViralCopyFocus, copyPointsForPlatform } from './copy-focus.ts';
@@ -72,7 +72,7 @@ export const COPY_CHAR_TOLERANCE = 0.15;
 /** 一行的目标字数：约 18 字，超过就在逗号处切开。 */
 export const COPY_LINE_TARGET_CHARS = 18;
 /** 每条文案的请求硬上限：首稿、空稿重取、一次修补、一次撤口播和有限网络重试。 */
-export const COPY_MAX_CALLS = 6;
+export { COPY_MAX_CALLS };
 /** 首稿最多两次：第一次空/坏结构时只重取一次。 */
 export const COPY_DRAFT_ATTEMPTS = 2;
 /** 有效稿命中硬门禁后最多一次局部修补。 */

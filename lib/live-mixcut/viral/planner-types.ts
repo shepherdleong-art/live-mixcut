@@ -13,6 +13,9 @@ import type { ViralPlatform } from './platforms.ts';
 export type { ViralMaterialItem } from './material-catalog.ts';
 export type { ViralPlatform } from './platforms.ts';
 
+/** 写稿请求上限与准备脚本页的费用估算共用。 */
+export const COPY_MAX_CALLS = 6;
+
 /** 口播台词的语速（字/秒），来自 ps866 实测；估算配音时长用。 */
 export const VIRAL_CHARS_PER_SEC = 4.1;
 /** 配音最多比有效片段长这么多秒，再长就要插补镜。 */

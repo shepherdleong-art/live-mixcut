@@ -251,7 +251,7 @@ export default function TopicPlanningSettings({
                 <select aria-label="编辑人群主卖点" data-testid="audience-edit-primary" value={ui.audienceEditDraft.primaryPointId} disabled={blocked}
                   className="mt-0.5 w-full rounded border border-hairline bg-surface px-2 py-1 text-xs text-ink" onChange={event => onEditDraftChange({ primaryPointId: event.target.value })}>
                   <option value="">不指定（只用场景与痛点）</option>
-                  {applicableIds.map(id => <option key={id} value={id}>{titleOf(id)}</option>)}
+                  {(view.inputs.primaryFactIds ?? applicableIds).map(id => <option key={id} value={id}>{titleOf(id)}</option>)}
                   {ui.audienceEditDraft.primaryPointId && !applicableIds.includes(ui.audienceEditDraft.primaryPointId) && <option value={ui.audienceEditDraft.primaryPointId}>（已失效）{titleOf(ui.audienceEditDraft.primaryPointId)}</option>}
                 </select>
               </label>
@@ -291,7 +291,7 @@ export default function TopicPlanningSettings({
             <select aria-label="新自定义人群主卖点" data-testid="audience-new-primary" value={ui.customDraft.primaryPointId} disabled={blocked}
               className="mt-0.5 w-full rounded border border-hairline bg-surface px-2 py-1 text-xs text-ink" onChange={event => onDraftChange({ primaryPointId: event.target.value })}>
               <option value="">不指定（只用场景与痛点）</option>
-              {applicableIds.map(id => <option key={id} value={id}>{titleOf(id)}</option>)}
+              {(view.inputs.primaryFactIds ?? applicableIds).map(id => <option key={id} value={id}>{titleOf(id)}</option>)}
             </select>
           </label>
           <button type="button" className="btn-primary px-2 py-1 text-[11px]" data-testid="audience-create-submit" disabled={blocked} onClick={onCreateAudience}>

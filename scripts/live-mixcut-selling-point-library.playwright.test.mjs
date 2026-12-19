@@ -785,6 +785,12 @@ try {
   await expect(dialog).toHaveCount(0);
   await expect(page.getByTestId('formula-preparation-header')).toBeVisible();
   await expect(page.getByTestId('material-locate-notice')).toContainText('已定位并选中素材 M02');
+  // 故意让对照晚于卖点库和弹窗首帧，覆盖原定位按钮还未挂载就消费焦点的问题。
+  const comparisonRoute = '**/api/live-mixcut/viral/comparisons?*';
+  await page.route(comparisonRoute, async route => {
+    await new Promise(resolve => setTimeout(resolve, 450));
+    await route.continue();
+  });
   await page.getByTestId('return-to-selling-points').click();
   await expect(dialog).toBeVisible({ timeout: 10_000 });
   await expect(dialog.getByLabel('对照平台', { exact: true })).toHaveValue('淘宝信息流');
@@ -797,6 +803,7 @@ try {
     { timeout: 5000 }).toBe(`locate:th-board:req-thick:${seeded.assets.m02}`);
   assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('data-focus-key') ?? ''),
     `locate:th-board:req-thick:${seeded.assets.m02}`, '受控面板返回重开后焦点回到原定位按钮');
+  await page.unroute(comparisonRoute);
   await page.screenshot({ path: path.join(evidence, '03-controlled-dialog-return.png') });
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);

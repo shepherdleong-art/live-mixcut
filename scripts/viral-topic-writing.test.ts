@@ -686,6 +686,16 @@ function scriptOf(review: ReturnType<typeof readViralDraftReview>, copyIndex: nu
   // 旧的第 2 条（旧场景）仍保留；改后的第 2 条新增为第 4 条
   assert.equal(afterUpdate.filter(script => script.copyIndex === 2).length, 1, '旧第 2 条原稿保留');
   assert.equal(updated.plans.filter(plan => plan.planId === view2.plans[1]!.id).length, 2, '同一计划新旧两稿都在');
+  const carried = afterUpdate.find(script => script.copyIndex === 1)!;
+  const carriedModel = makeModel();
+  await rewriteViralTopicDraft(db, 'p', batchId, {
+    runId: updated.run!.id, scriptId: carried.id, expectedUpdatedAt: carried.updatedAt,
+  }, carriedModel.model);
+  assert.equal(carriedModel.calls.find(call => call.kind === 'draft')?.payload.topicPlan.scene, AUDIENCES[0]!.scene);
+  const rewritten = readViralDraftReview(db, 'p', batchId).scripts.find(row => row.id === carried.id)!;
+  undoViralTopicDraftRewrite(db, 'p', batchId, {
+    runId: updated.run!.id, scriptId: rewritten.id, expectedUpdatedAt: rewritten.updatedAt,
+  });
   // replace 覆盖范围：未确认 → 409，且旧稿未动
   const view3 = readViralTopicPlanView(db, 'p', batchId);
   const beforeReplaceConflict = readViralDraftReview(db, 'p', batchId).scripts;
@@ -714,6 +724,69 @@ function scriptOf(review: ReturnType<typeof readViralDraftReview>, copyIndex: nu
 }
 
 // ===========================================================================
+// 仅加份数不再计费。覆盖失败后重试不能删除期间的人工修订。
+{
+  const batchId = seedBatch({ plans: [{ audienceId: AUDIENCES[0]!.id, selectedFacts: ['f1'] }] });
+  const input = () => {
+    const view = readViralTopicPlanView(db, 'p', batchId);
+    return { expectedRevision: view.revision, planIds: view.plans.map(plan => plan.id), providerId: 'fake-topic-model' };
+  };
+  const model = makeModel();
+  await startViralTopicWriteRun(db, 'p', batchId, input(), model.model);
+  const before = model.calls.length;
+  db.prepare(`UPDATE live_mixcut_viral_topic_plans SET documentJson=json_set(documentJson,'$.settings.copies',2),
+    revision=revision+1 WHERE batchId=?`).run(batchId);
+  const expanded = await startViralTopicWriteRun(db, 'p', batchId, input(), model.model);
+  assert.equal(expanded.plans[0]?.copies, 2);
+  assert.equal(model.calls.length, before);
+  const failed = await startViralTopicWriteRun(db, 'p', batchId, {
+    ...input(), mode: 'replace', confirmOverwrite: true,
+  }, makeModel({ draft() { throw new Error('本次写稿失败'); } }).model);
+  assert.equal(failed.counts.failed, 1);
+  const old = readViralDraftReview(db, 'p', batchId).scripts.find(script => script.status === 'ready')!;
+  editViralDraft(db, 'p', batchId, { runId: failed.run!.id, scriptId: old.id, expectedUpdatedAt: old.updatedAt,
+    text: old.bodyText, title: '重试前人工改标题' });
+  const retried = await retryFailedViralTopicWrites(db, 'p', batchId, { runId: failed.run!.id }, model.model);
+  assert.equal(retried.counts.failed, 1);
+  assert.match(retried.plans.find(plan => plan.state === 'failed')!.errorMessage!, /旧稿已更新/);
+  assert.equal(readViralDraftReview(db, 'p', batchId).scripts.find(row => row.id === old.id)?.title, '重试前人工改标题');
+  assert.equal(model.calls.length, before);
+}
+
+// 草稿设置只保存勾选和制作参数，不能在脚本确认前写出编号公式。
+{
+  const batchId = seedBatch({ plans: [{ audienceId: AUDIENCES[0]!.id, selectedFacts: ['f1'] }] });
+  const model = makeModel();
+  const view = readViralTopicPlanView(db, 'p', batchId);
+  const input = { expectedRevision: view.revision, planIds: [view.plans[0]!.id], providerId: model.model.id };
+  const written = await startViralTopicWriteRun(db, 'p', batchId, input, model.model);
+  const script = readViralDraftReview(db, 'p', batchId).scripts[0]!;
+  const { readDraftSettings, saveDraftSettings, readFormulaSettings } = await import('../lib/live-mixcut/formula/settings-store.ts');
+  const { defaultFormulaProductionSettings } = await import('../lib/live-mixcut/formula/production-settings.ts');
+  const production = defaultFormulaProductionSettings();
+  const args = {
+    runId: written.run!.id, expectedInputRevision: readFormulaSettings(db, 'p', batchId).inputRevision,
+    expectedDraftRevision: 0, updatedAtById: { [script.id]: script.updatedAt },
+    settings: { selections: [{ key: script.id, copies: 1 }], bgm: { mode: 'none', trackIds: [] }, production },
+  };
+  const count = model.calls.length;
+  const saved = await saveDraftSettings(db, 'p', batchId, args);
+  assert.equal(saved.draft?.revision, 1);
+  assert.equal(saved.scriptsSessionId, null);
+  assert.deepEqual(readDraftSettings(db, 'p', batchId)?.settings.selections, args.settings.selections);
+  assert.deepEqual(readViralDraftReview(db, 'p', batchId).savedDraftIds, args.updatedAtById);
+  await assert.rejects(saveDraftSettings(db, 'p', batchId, args), /已更新/);
+  await assert.rejects(saveDraftSettings(db, 'p', batchId, { ...args, expectedDraftRevision: 1, updatedAtById: {} }), /脚本已更新/);
+  const { createBatchProductionVersion } = await import('../lib/live-mixcut/versions.ts');
+  const versionId = createBatchProductionVersion(db, batchId, { copyCount: 1 });
+  db.prepare("UPDATE live_mixcut_production_versions SET inputState='frozen', frozenAt=? WHERE id=?").run(now, versionId);
+  await assert.rejects(startViralTopicWriteRun(db, 'p', batchId, input, model.model), /冻结/);
+  await assert.rejects(rewriteViralTopicDraft(db, 'p', batchId, {
+    runId: written.run!.id, scriptId: script.id, expectedUpdatedAt: script.updatedAt,
+  }, model.model), /冻结/);
+  assert.equal(model.calls.length, count, '只保存、修订冲突和冻结批次均不得调用模型');
+}
+
 // 6. 单条重写/撤销/持久化/乐观锁/失败保留旧稿；人工标题编辑与空/冲突保护
 // ===========================================================================
 {

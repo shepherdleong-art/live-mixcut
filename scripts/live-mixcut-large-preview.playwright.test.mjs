@@ -211,6 +211,8 @@ try {
   }));
   assert(thumbnailNaturalSize.width < thumbnailNaturalSize.height,
     `竖屏缩略图应保留原画幅，实际 ${thumbnailNaturalSize.width}×${thumbnailNaturalSize.height}`);
+  // 准备区和素材工作区上下排列，进入全高工作区后沿用原几何验收。
+  await page.getByRole('button', {name: '展开素材工作区'}).click();
   const firstRow = await firstCard.boundingBox();
   const playerHeight = (await page.getByTestId('material-preview').boundingBox())?.height ?? 0;
   const folderBox = await page.getByLabel('素材用途').boundingBox();

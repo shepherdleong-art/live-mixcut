@@ -6,7 +6,7 @@ import type { ViralTopicWriteOverview } from '@/lib/live-mixcut/viral/topic-writ
 
 type DraftView = ReturnType<typeof readViralDraftReview>;
 export type WritingRequest = { previousId: string | null; pending: boolean; error?: string };
-export type ViralDraftSelection = { runId: string; scriptIds: string[]; ready: boolean };
+export type ViralDraftSelection = { runId: string; scriptIds: string[]; updatedAtById: Record<string, string>; ready: boolean };
 const labels = { ready: '已写好', queued: '排队中', writing: '正在写', failed: '写作失败', deleted: '已删除' };
 
 async function read<T>(response: Response): Promise<T> {
@@ -39,13 +39,21 @@ export default function ViralDraftReview({ projectId, batchId, aiModelId, readOn
   const [saving, setSaving] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
   const working = useRef(false);
+  const loadedRunId = useRef<string | null>(null);
   const query = new URLSearchParams({ projectId, batchId });
   const writeUrl = '/api/live-mixcut/viral/write-runs?' + query;
   const topicUrl = '/api/live-mixcut/viral/topic-plan/write-runs?' + query;
   const titleId = useId();
   const load = useCallback(async (signal?: AbortSignal) => {
     const next = await read<DraftView>(await fetch(writeUrl + '&drafts=1', { cache: 'no-store', signal }));
-    if (!signal?.aborted) setView(next);
+    if (!signal?.aborted) {
+      if (next.run && loadedRunId.current !== next.run.id) {
+        loadedRunId.current = next.run.id;
+        setExcluded(new Set(next.savedDraftIds
+          ? next.scripts.filter(row => !(row.id in next.savedDraftIds!)).map(row => row.id) : []));
+      }
+      setView(next);
+    }
     if (next.source === 'topic-plan') {
       try {
         const overview = await read<ViralTopicWriteOverview>(await fetch(topicUrl, { cache: 'no-store', signal }));
@@ -60,7 +68,8 @@ export default function ViralDraftReview({ projectId, batchId, aiModelId, readOn
   const drafting = !!writing?.pending || !!(view?.run && !view.confirmed) || !!(awaitingNew && writing?.error);
 
   useEffect(() => {
-    if (saving) return;
+    // 切到生成设置后保持审稿人看到的修订，不能在隐藏页签静默换成另一窗口的改稿。
+    if (saving || (!active && loadedRunId.current && !writing?.pending)) return;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
     const tick = async () => {
@@ -91,8 +100,10 @@ export default function ViralDraftReview({ projectId, batchId, aiModelId, readOn
   const canEdit = !readOnly && !running && !writing?.pending && !action;
   const canProceed = selectedIds.length > 0 && canEdit && !editor && !emptySelected;
   useEffect(() => {
-    onDraftState(drafting ? { runId: run?.id ?? '', scriptIds: selectedIds, ready: canProceed } : null);
-  }, [drafting, run?.id, selectedIds, canProceed, onDraftState]);
+    const chosen = new Set(selectedIds);
+    const updatedAtById = Object.fromEntries((view?.scripts ?? []).filter(row => chosen.has(row.id)).map(row => [row.id, row.updatedAt]));
+    onDraftState(drafting ? { runId: run?.id ?? '', scriptIds: selectedIds, updatedAtById, ready: canProceed } : null);
+  }, [drafting, run?.id, selectedIds, view, canProceed, onDraftState]);
 
   async function writeAction(kind: 'cancel' | 'continue' | 'retry' | 'retry_failed', copyIndex?: number) {
     if (!run || (working.current && kind !== 'cancel')) return;
@@ -335,11 +346,8 @@ export default function ViralDraftReview({ projectId, batchId, aiModelId, readOn
                   </ul>
                 </dd></div>
                 <div data-testid="draft-basis-candidates"><dt className="inline font-medium text-ink">候选实拍依据：</dt><dd className="inline">
-                  {basis.candidates.length ? <ul className="mt-0.5 space-y-0.5">
-                    {basis.candidates.map(candidate => <li key={`${candidate.materialCode}-${candidate.factId}-${candidate.requirementId}`}>
-                      {candidate.materialCode} · {candidate.observedAction || candidate.requirementText} · 方向 {candidate.direction || '未记录'} · 证据帧 {candidate.evidenceFrames.join('/') || '无'}{candidate.reasons.length ? ` · 待核对：${candidate.reasons.join('；')}` : ''}
-                    </li>)}
-                  </ul> : <span>无已验证候选镜头；本稿只能按文字依据说明，不写成实拍演示。</span>}
+                  {basis.candidates.length ? <span>有 {basis.candidates.length} 条候选实拍，生成后可在「检查成片」逐句核对。</span>
+                    : <span>无已验证候选镜头；本稿只能按文字依据说明，不写成实拍演示。</span>}
                 </dd></div>
                 <div><dt className="inline font-medium text-ink">声音方式 / 模板 / 份数：</dt><dd className="inline">{basisProgress?.voiceMode || basis.voiceMode}{' · '}{basis.template.name}「{basis.template.title}」（结构：{basis.template.structureSummary || basis.template.structureText || '按模板参考'}）· 每稿 {basisProgress?.copies ?? 1} 份 · {basis.platform}</dd></div>
                 <div><dt className="inline font-medium text-ink">风险/边界：</dt><dd className="inline">{basis.boundary.note}{basis.uncertainties.length ? `；不确定项：${basis.uncertainties.join('；')}` : ''}{basisProgress?.snapshot?.staleReasons?.length ? `；过期原因：${basisProgress.snapshot.staleReasons.join('；')}` : ''}</dd></div>

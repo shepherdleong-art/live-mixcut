@@ -1067,7 +1067,7 @@ export function buildViralTopicSuggestionPrompt(input: ViralTopicPromptInput): {
     '6. 数量宁少勿凑：每个平台最多输出 missingCount 条；不能产出足够多真正不同的选题时直接少给，由程序报告缺口，不要复制或换称呼凑数。',
     '7. 人群模式：audienceMode=assigned 时只能从 assignedAudiences 选择，并在每条 plan 里写 audienceId；audienceMode=auto 时不得引用外部不存在的人群，应自行提出人群并放在顶层 audiences，每条 plan 用 audienceKey 引用；AI 人群只作可修改的创作假设。',
     `8. 平台只能是：${platformNames}。输出必须是严格 JSON 对象，不要 Markdown 代码块或解释文字。`,
-    '9. 主卖点无可用实拍证据时，计划仍可标为文字策划：在 uncertainties 写清缺什么、需要补拍/核实或只做文字说明，不得虚构演示。',
+    '9. 仅资料（info_only）只能用作辅助依据，不得作为主卖点独立立题。主卖点无可用实拍证据时，计划仍可标为文字策划：在 uncertainties 写清缺什么、需要补拍/核实或只做文字说明，不得虚构演示。',
   ].join('\n');
   const outputContract = {
     audiences: [{

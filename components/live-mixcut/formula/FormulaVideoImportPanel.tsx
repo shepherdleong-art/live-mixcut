@@ -69,6 +69,8 @@ export default function FormulaVideoImportPanel({ projectId, batchId, stepActive
   const [notes, setNotes] = useState<NotesView | null>(null);
   const [view, setView] = useState<FormulaMaterialView | null>(null);
   const [organizing, setOrganizing] = useState(false);
+  const preparationRef = useRef<HTMLDivElement>(null);
+  const materialsRef = useRef<HTMLDivElement>(null);
   const desktopBridge = useSyncExternalStore(subscribeDesktopBridge, readDesktopBridge, readServerDesktopBridge);
   const [linkedBusy, setLinkedBusy] = useState(false);
   const [linkedProgress, setLinkedProgress] = useState<LinkedImportProgress | null>(null);
@@ -422,7 +424,10 @@ export default function FormulaVideoImportPanel({ projectId, batchId, stepActive
     {reviewFailure && <p role="alert" className="basis-full text-xs text-fail">{reviewFailure}</p>}
   </>;
   const startAnalysis = () => { if (notes) void organize(selectedModelId); };
-  const toolsPanel = <details open={items.length === 0} className={browserStyles.toolsDetails}>
+  const toolsPanel = <>
+    <button type="button" className="btn-secondary mb-1 w-full text-xs"
+      onClick={() => preparationRef.current?.scrollIntoView({ block: 'start' })}>返回准备区</button>
+    <details className={browserStyles.toolsDetails}>
     <summary>导入与分析 · {items.length} 个来源{modelLocked ? ` · ${overallCompleted}/${overallTotal}` : ''}</summary>
     <div className={browserStyles.toolsPopover}>
       {notice}
@@ -515,7 +520,7 @@ export default function FormulaVideoImportPanel({ projectId, batchId, stepActive
         <ul className="mt-2 max-h-48 overflow-auto">{missing.map(code => <li key={code.logicalCode}>{code.logicalCode}：{code.defined ? '有素材资料，但没有可用视频' : '编号未定义，也没有可用视频'}{code.referencedBy.length ? `，影响 ${code.referencedBy.length} 条脚本` : ''}</li>)}</ul>
       </details>}
     </div>
-  </details>;
+  </details></>;
 
   const preparationControl = <FormulaPreparationControl
     projectId={projectId} batchId={batchId} providerId={aiModelId} readOnly={readOnly}
@@ -539,11 +544,15 @@ export default function FormulaVideoImportPanel({ projectId, batchId, stepActive
       <button type="button" className="btn-primary text-xs" data-testid="return-to-selling-points"
         onClick={() => onReturnToLibrary?.()}>返回卖点库</button>
     </div>}
+    <div ref={preparationRef} className="shrink-0">
     <SellingPointPanel active={stepActive} variant="preparation" preparationTop={preparationControl}
       projectId={projectId} batchId={batchId} materialRevision={inputRevision} readOnly={readOnly}
       aiModelId={aiModelId} onModelLock={onModelLock} onMaterialChanged={onChanged} onOpenMaterials={() => {}}
       onLocateMaterial={target => onLocateMaterial?.(target, 'preparation')} returnNonce={returnNonce} />
-    <div className="flex min-h-[460px] flex-1 flex-col overflow-hidden">
+    {Boolean(view?.items.length) && <button type="button" className="btn-secondary mx-3 my-1 text-xs"
+      onClick={() => materialsRef.current?.scrollIntoView({ block: 'start' })}>展开素材工作区</button>}
+    </div>
+    <div ref={materialsRef} className="flex h-full min-h-[460px] shrink-0 flex-col overflow-hidden">
     <FormulaMaterialReadinessPanel key={batchId} projectId={projectId} batchId={batchId}
       revisionKey={`${view?.revision ?? 0}:${notes?.revision ?? 0}:${notes?.run?.id ?? ''}:${notes?.run?.state ?? ''}:${notes?.run?.succeeded ?? 0}:${errors.length}`}
       disabled={readOnly || !view?.editable}

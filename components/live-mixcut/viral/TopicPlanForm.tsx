@@ -103,7 +103,7 @@ export default function TopicPlanForm({
             onChange({ primaryPointId, auxiliaryPointIds: draft.auxiliaryPointIds.filter(id => id !== primaryPointId) });
           }}>
           {!draft.primaryPointId && <option value="">请选择主卖点</option>}
-          {applicable.map(fact => <option key={fact.id} value={fact.id}>{fact.title}</option>)}
+          {applicable.filter(fact => (view.inputs.primaryFactIds ?? applicableIds).includes(fact.id)).map(fact => <option key={fact.id} value={fact.id}>{fact.title}</option>)}
         </select>
       </label>
       <label className="block text-xs text-ink-secondary">爆文模板

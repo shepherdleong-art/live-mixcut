@@ -39,7 +39,7 @@ function summarizeMissingByCode(
 }
 
 function productionFromView(next: FormulaSettingsView): ReturnType<typeof defaultFormulaProductionSettings> {
-  const savedProduction = next.saved?.settings.production;
+  const savedProduction = next.draft?.settings.production ?? next.saved?.settings.production;
   if (savedProduction) return { ...savedProduction, cover: { mode: 'default', presetIds: [] } };
   const base = defaultFormulaProductionSettings();
   return { ...base, audio: { ...base.audio, mode: next.batchVoiceMode === 'narration' ? 'narration' : 'mixed' } };
@@ -82,7 +82,7 @@ function settingsSignatureOf(input: {
       .map(item => [item.key, input.fixedCopiesOneKeys.has(item.key) ? 1 : Number(item.copies)] as const)
       .sort((left, right) => left[0].localeCompare(right[0]));
   return JSON.stringify({
-    draft: draft ? { runId: draft.runId, scriptIds: [...new Set(draft.scriptIds)].sort(), ready: draft.ready } : null,
+    draft: draft ? { runId: draft.runId, scriptIds: [...new Set(draft.scriptIds)].sort(), updatedAtById: draft.updatedAtById, ready: draft.ready } : null,
     selections,
     platform: input.platform,
     music: input.music,
@@ -143,7 +143,8 @@ export default function FormulaGenerationSettings({ aiModelId, projectId, batchI
   const [readinessError, setReadinessError] = useState('');
   const musicInput = useRef<HTMLInputElement>(null);
   const submitting = useRef(false);
-  const url = `/api/live-mixcut/batches/${encodeURIComponent(batchId)}/formula/settings?projectId=${encodeURIComponent(projectId)}`;
+  const url = `/api/live-mixcut/batches/${encodeURIComponent(batchId)}/formula/settings?projectId=${encodeURIComponent(projectId)}`
+    + (viralDraft?.runId ? `&draftRunId=${encodeURIComponent(viralDraft.runId)}` : '');
   const readinessUrl = `/api/live-mixcut/batches/${encodeURIComponent(batchId)}/formula/script-readiness?projectId=${encodeURIComponent(projectId)}`;
   const useExternalNarration = !viralDraft && hasExternalNarration;
   const canTryUnified = !useExternalNarration && production.audio.mode === 'narration';
@@ -152,7 +153,14 @@ export default function FormulaGenerationSettings({ aiModelId, projectId, batchI
     : production;
   // 已保存快照来自视图里服务端保存的设置；未保存/过期/没有保存记录都没有干净快照。
   const savedFixedCopiesOne = new Set(view?.fixedCopiesOneKeys ?? []);
-  const savedSignature = view?.saved && !view.stale
+  const savedSignature = view?.draft && viralDraft
+    ? settingsSignatureOf({
+        selections: [], viralDraft: { runId: view.draft.runId, scriptIds: Object.keys(view.draft.updatedAtById),
+          updatedAtById: view.draft.updatedAtById, ready: true },
+        platform: view.draft.settings.platform ?? '', music: view.draft.settings.bgm,
+        production: productionFromView(view), fixedCopiesOneKeys: savedFixedCopiesOne,
+      })
+    : view?.saved && !view.stale
     ? settingsSignatureOf({
         selections: view.saved.settings.selections,
         platform: view.saved.settings.platform ?? '',
@@ -190,8 +198,8 @@ export default function FormulaGenerationSettings({ aiModelId, projectId, batchI
     serverSelectionRef.current = selection.signature;
     setSelected(new Set(selection.keys));
     setCopies(selection.copies);
-    setPlatform(next.saved && !next.stale ? next.saved.settings.platform ?? '' : '');
-    setMusic(next.saved?.settings.bgm ?? { ...FORMULA_DEFAULT_BGM });
+    setPlatform(next.draft?.settings.platform ?? (next.saved && !next.stale ? next.saved.settings.platform ?? '' : ''));
+    setMusic(next.draft?.settings.bgm ?? next.saved?.settings.bgm ?? { ...FORMULA_DEFAULT_BGM });
     // 包装与封面是一体的：封面跟随包装模板，不再单独保存封面预设。
     setProduction(productionFromView(next));
   }, []);
@@ -225,8 +233,8 @@ export default function FormulaGenerationSettings({ aiModelId, projectId, batchI
           serverSelectionRef.current = selection.signature;
           setSelected(new Set(selection.keys));
           setCopies(selection.copies);
-          setPlatform(next.saved && !next.stale ? next.saved.settings.platform ?? '' : '');
-          setMusic(next.saved?.settings.bgm ?? { ...FORMULA_DEFAULT_BGM });
+          setPlatform(next.draft?.settings.platform ?? (next.saved && !next.stale ? next.saved.settings.platform ?? '' : ''));
+          setMusic(next.draft?.settings.bgm ?? next.saved?.settings.bgm ?? { ...FORMULA_DEFAULT_BGM });
           setProduction(productionFromView(next));
         } else if (selection.signature !== serverSelectionRef.current) {
           // 审脚本表/「只选可生成」等页签已保存新的勾选或份数：必须同步过来，
@@ -312,14 +320,20 @@ export default function FormulaGenerationSettings({ aiModelId, projectId, batchI
     submitting.current = true;
     setBusy(true); setError(''); setMessage('');
     try {
-      const beforeAudio: FormulaAudioSettings = view.saved?.settings.production.audio
+      const beforeAudio: FormulaAudioSettings = view.draft?.settings.production.audio ?? view.saved?.settings.production.audio
         ?? { mode: view.batchVoiceMode, tts: null };
       if (viralDraft) {
         if (!viralDraft.ready) throw new Error('所选已审稿有空白正文或标题，请先补全并保存。');
-        const saved = await prepareDraftSettings(viralDraft);
+        const saved = await responseBody<FormulaSettingsView>(await fetch(url, {
+          method: 'PUT', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ runId: viralDraft.runId, updatedAtById: viralDraft.updatedAtById,
+            expectedInputRevision: view.inputRevision, expectedDraftRevision: view.draft?.revision ?? 0,
+            settings: { selections: viralDraft.scriptIds.map(key => ({ key, copies: 1 })), platform: platform || null,
+              bgm: music, production: effectiveProduction, timing: defaultFormulaTimingSettings() } }),
+        }));
         apply(saved);
-        const afterAudio = saved.saved?.settings.production.audio ?? effectiveProduction.audio;
-        const impact = audioImpactText(beforeAudio, afterAudio, saved.saved?.settings.selections.length ?? viralDraft.scriptIds.length, hasExternalNarration);
+        const afterAudio = saved.draft?.settings.production.audio ?? effectiveProduction.audio;
+        const impact = audioImpactText(beforeAudio, afterAudio, viralDraft.scriptIds.length, hasExternalNarration);
         setMessage(`设置已保存，尚未开始制作。${impact}`);
       } else {
         const next = await persistSettings(view);
@@ -337,7 +351,7 @@ export default function FormulaGenerationSettings({ aiModelId, projectId, batchI
     const result = await responseBody<{ confirmation: { sessionId: string }; scriptNumbers: string[] }>(await fetch(
       `/api/live-mixcut/viral/review/confirm?${query}`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ runId: draft.runId, scriptIds: draft.scriptIds, providerId: aiModelId }),
+        body: JSON.stringify({ runId: draft.runId, scriptIds: draft.scriptIds, updatedAtById: draft.updatedAtById, providerId: aiModelId }),
       }));
     const current = await responseBody<FormulaSettingsView>(await fetch(url, { cache: 'no-store' }));
     const numbers = new Set(result.scriptNumbers);
@@ -435,7 +449,7 @@ export default function FormulaGenerationSettings({ aiModelId, projectId, batchI
   const externalNarrationError = useExternalNarration && effectiveProduction.audio.mode !== 'narration'
     ? '这些脚本已有整篇外部配音，请使用“统一配音”后再生成。'
     : '';
-  const savedAudio: FormulaAudioSettings = view?.saved?.settings.production.audio
+  const savedAudio: FormulaAudioSettings = view?.draft?.settings.production.audio ?? view?.saved?.settings.production.audio
     ?? { mode: view?.batchVoiceMode ?? 'mixed', tts: null };
   const audioImpact = view && (audioImpactText(savedAudio, effectiveProduction.audio, selectedCount, hasExternalNarration))
     || '';
@@ -469,7 +483,8 @@ export default function FormulaGenerationSettings({ aiModelId, projectId, batchI
     <div><h2 className="text-base font-semibold text-ink">选择脚本与生成设置</h2>
       <p className="mt-1 text-sm text-ink-secondary">点「生成」会保存当前设置并开始制作。每批最多制作 1,000 条成片。</p></div>
     {error && <p role="alert" className="whitespace-pre-wrap text-sm text-fail">{error}</p>}
-    {message && <p role="status" className="text-sm text-ok">{message}</p>}
+    {message && <p role="status" className="text-sm text-ok">{message.startsWith('设置已保存，尚未开始制作。')
+      ? <><span>设置已保存，尚未开始制作。</span>{message.slice('设置已保存，尚未开始制作。'.length)}</> : message}</p>}
     {!view ? <p className="text-sm text-ink-secondary">正在读取生成设置…</p> : <>
       {!view.editable && <p className="text-sm text-ink-secondary">当前批次已开始制作，设置只读。</p>}
       {!viralDraft && view.stale && <p role="status" className="text-sm text-warn">脚本已更新，请按当前脚本重新选择并保存设置。</p>}

@@ -634,6 +634,22 @@ try {
   }, model1 as never);
   assert.equal(calls.length, callsBeforeRename, '展示名变化复用定向证据');
 
+  const reissued = { ...readinessContext1!, libraryId: 'new-ids', libraryRevision: 2,
+    requirements: readinessContext1!.requirements.map(req => ({ ...req, id: 'new-' + req.id, themeId: 'new-' + req.themeId })) };
+  const history = { version: evidenceModule.MATERIAL_SELLING_POINT_EVIDENCE_SET_VERSION, entries: [fullRead.evidence!] } as const;
+  const oldSet = { ...history, entries: [...history.entries] };
+  const reissuedRequest = evidenceModule.sellingPointVisionRequest(reissued, model1);
+  assert.equal(evidenceModule.hasSellingPointEvidenceForContext(oldSet, reissued), true);
+  assert.equal(evidenceModule.hasSellingPointEvidenceForRequest(oldSet, reissuedRequest), true);
+  const reused = evidenceModule.reuseSellingPointObservation(oldSet, reissued);
+  assert.equal(reused?.libraryId, 'lib-1', '新库复用时保留来源版本');
+  assert.deepEqual(reused?.requirements.map(row => row.requirementId), reissued.requirements.map(row => row.id));
+  assert.equal(oldSet.entries[0]!.requirements[0]!.requirementId.startsWith('new-'), false);
+  assert.equal(evidenceModule.reuseSellingPointObservation(oldSet, { ...reissued,
+    requirements: reissued.requirements.map(req => ({ ...req, text: '相反方向' })) }), null);
+  assert.equal(evidenceModule.hasSellingPointEvidenceForRequest(oldSet,
+    evidenceModule.sellingPointVisionRequest(reissued, { id: 'different', model: 'another' })), false);
+
   // 换卖点库版本（需求文字/ID 变化）：旧证据不误用，重取一次并保留旧版本历史。
   seedLibrary('pt', {
     libraryId: 'lib-2', revision: 2,

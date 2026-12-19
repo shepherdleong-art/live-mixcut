@@ -15,6 +15,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import type { TextJsonModel } from '../../media-core/adapters/text-json.ts';
+import { assertFormulaBatch } from '../formula/collection-store.ts';
 import { BatchDomainError } from '../errors.ts';
 import { AnalysisPermitPool } from '../formula/analysis-concurrency.ts';
 import { processLifecycle } from '../../process-lifecycle.ts';
@@ -96,6 +97,7 @@ export interface ViralTopicWritePlanItem {
   topicContext: ViralTopicCopyContext;
   /** replace 模式：新稿成功后要隐藏（deleted=1）的旧稿 copyIndex（本次运行的序号）。 */
   replaceCopyIndexes?: number[];
+  replacementRevisions?: string[];
 }
 
 export interface ViralTopicWriteFrozen {
@@ -550,7 +552,7 @@ export function viralTopicDraftFingerprint(snapshot: ViralTopicPlanWriteSnapshot
     })),
     evidenceStatus: plan.evidenceStatus, uncertainties: plan.uncertainties, boundary: plan.boundary,
     stale: snapshot.stale, staleReasons: snapshot.staleReasons,
-    copies: snapshot.copies, durationSec,
+    durationSec,
     model: { id: model.id, model: model.model },
   };
   return createHash('sha256').update(JSON.stringify(canonical)).digest('hex');
@@ -672,7 +674,7 @@ export function readViralTopicWriteOverview(db: Database.Database, projectId: st
     const statuses = groupScripts.map(script => script.status);
     let state: ViralTopicWritePlanProgress['state'];
     if (statuses.some(status => status === 'writing')) {
-      state = (first.callCount >= 2 || (notes.attempts ?? 0) > 1) ? 'repairing' : 'writing';
+      state = notes.repairing === true ? 'repairing' : 'writing';
     } else if (statuses.every(status => status === 'ready')) {
       state = 'ready';
     } else if (statuses.some(status => status === 'failed')) {
@@ -817,6 +819,7 @@ export async function startViralTopicWriteRun(db: Database.Database, projectId: 
   const mode: ViralTopicWriteMode = rawInput.mode === 'replace' ? 'replace' : 'append';
 
   const created = db.transaction((): { runId: string | null; reused: boolean; notice: string } => {
+    assertFormulaBatch(db, projectId, batchId, true);
     const view = readViralTopicPlanView(db, projectId, batchId);
     if (view.revision !== expectedRevision) {
       throw new BatchDomainError('conflict', `选题策划已更新（当前修订 ${view.revision}），请刷新确认后再写稿`);
@@ -866,7 +869,7 @@ export async function startViralTopicWriteRun(db: Database.Database, projectId: 
     const modelIdentity = { id: model.id, model: model.model };
     const newItems: ViralTopicWritePlanItem[] = [];
     const skippedPlanIds: string[] = [];
-    const replacePlanIds: string[] = [];
+    let addedCopies = 0;
     const manualProtected: string[] = [];
     const overwriteTargets: string[] = [];
 
@@ -875,7 +878,15 @@ export async function startViralTopicWriteRun(db: Database.Database, projectId: 
       const fingerprint = viralTopicDraftFingerprint(snapshot, modelIdentity);
       const existing = carriedByPlan.get(planId) ?? [];
       if (mode === 'append') {
-        if (existing.some(group => group.inputFingerprint === fingerprint)) {
+        const match = existing.find(group => group.inputFingerprint === fingerprint);
+        if (match) {
+          // 份数只影响取镜。保留已审过的每份，追加缺少的份次，不再请求首稿。
+          const source = match.rows[0]!;
+          let ordinal = Math.max(...match.rows.map(row => row.ordinal));
+          while (match.rows.length < snapshot.copies) {
+            match.rows.push({ ...source, ordinal: ++ordinal });
+            addedCopies++;
+          }
           skippedPlanIds.push(planId);
           continue;
         }
@@ -883,7 +894,6 @@ export async function startViralTopicWriteRun(db: Database.Database, projectId: 
         if (existing.length) {
           overwriteTargets.push(snapshot.plan.buyerQuestion);
           if (existing.some(group => group.manualEdited)) manualProtected.push(snapshot.plan.buyerQuestion);
-          replacePlanIds.push(planId);
         }
       }
       const context = topicContextOf(snapshot);
@@ -892,7 +902,11 @@ export async function startViralTopicWriteRun(db: Database.Database, projectId: 
       const item: ViralTopicWritePlanItem = {
         copyIndex, ...fields,
         ...(mode === 'replace' && existing.length
-          ? { replaceCopyIndexes: existing.map(group => group.newCopyIndex) } : {}),
+          ? {
+              replaceCopyIndexes: existing.map(group => group.newCopyIndex),
+              replacementRevisions: existing.flatMap(group => group.rows.map(row =>
+                replacementRevision(group.newCopyIndex, row))).sort(),
+            } : {}),
       };
       newItems.push(item);
     }
@@ -908,7 +922,7 @@ export async function startViralTopicWriteRun(db: Database.Database, projectId: 
         + `${manualProtected.length > 6 ? ` 等 ${manualProtected.length} 条` : ''}`);
     }
 
-    if (!newItems.length) {
+    if (!newItems.length && !addedCopies) {
       return {
         runId: null, reused: true,
         notice: `所选 ${planIds.length} 条选题均已有相同输入的已完成稿件，本次未重复请求模型（未计费）。`,
@@ -1054,7 +1068,7 @@ export async function startViralTopicWriteRun(db: Database.Database, projectId: 
     }
     return {
       runId, reused: false,
-      notice: `已开始按 ${newItems.length} 条选题写稿${skippedPlanIds.length ? `（另有 ${skippedPlanIds.length} 条相同输入已有稿，未重复计费）` : ''}。`,
+      notice: !newItems.length ? `已沿用原文补齐 ${addedCopies} 份，未重复请求模型。` : `已开始按 ${newItems.length} 条选题写稿${skippedPlanIds.length ? `（另有 ${skippedPlanIds.length} 条相同输入已有稿，未重复计费）` : ''}。`,
     };
   }).immediate();
 
@@ -1204,6 +1218,22 @@ function buildSiblings(rows: readonly ScriptRow[], frozen: ViralTopicWriteFrozen
   return result;
 }
 
+function replacementRevision(index: number, row: Pick<ScriptRow, 'ordinal' | 'updatedAt'>): string {
+  return `${index}/${row.ordinal}/${row.updatedAt}`;
+}
+
+function assertReplacementUnchanged(db: Database.Database, runId: string, item: ViralTopicWritePlanItem) {
+  if (!item.replaceCopyIndexes?.length) return;
+  const rows = db.prepare(`SELECT ordinal,updatedAt FROM live_mixcut_viral_scripts
+    WHERE runId=? AND copyIndex=? AND deleted=0 AND status='ready'`);
+  const actual = item.replaceCopyIndexes.flatMap(index =>
+    (rows.all(runId, index) as Pick<ScriptRow, 'ordinal' | 'updatedAt'>[])
+      .map(row => replacementRevision(index, row))).sort();
+  if (!item.replacementRevisions || JSON.stringify(actual) !== JSON.stringify(item.replacementRevisions)) {
+    throw new BatchDomainError('conflict', '旧稿已更新或删除，已保留当前修改。请返回准备脚本重新确认覆盖范围。');
+  }
+}
+
 async function executeTopicRun(db: Database.Database, projectId: string, batchId: string, runId: string,
   model: TextJsonModel, onlyCopyIndexes?: number[]): Promise<void> {
   const existing = activeMap(db).get(runId);
@@ -1263,12 +1293,13 @@ async function executeTopicRun(db: Database.Database, projectId: string, batchId
           .all(runId, copyIndex) as ScriptRow[];
         const priorNotes = parseJson<DraftNotes>(currentRows[0]?.notesJson ?? '{}', {});
         const attempts = (Number(priorNotes.attempts) || 0) + 1;
-        const updatedNotes = JSON.stringify({ ...priorNotes, attempts });
+        const updatedNotes = JSON.stringify({ ...priorNotes, attempts, repairing: false });
         db.prepare(`UPDATE live_mixcut_viral_scripts SET status='writing',notesJson=?,updatedAt=?
           WHERE runId=? AND copyIndex=? AND deleted=0`).run(updatedNotes, now, runId, copyIndex);
         db.prepare('UPDATE live_mixcut_viral_write_runs SET countsJson=? WHERE id=?')
           .run(JSON.stringify(recomputeCounts(db, runId)), runId);
         try {
+          assertReplacementUnchanged(db, runId, item);
           const siblingVariants = [...readyInfo.entries()]
             .filter(([index, entry]) => index !== copyIndex && entry.templateEntryId === item.templateEntryId)
             .map(([, entry]) => entry)
@@ -1281,7 +1312,12 @@ async function executeTopicRun(db: Database.Database, projectId: string, batchId
             model, signal,
             styleCache: extra.styleCache, pointFilterCache: extra.pointFilterCache, singleFlight: extra.singleFlight,
             requestPermits: limiter.requests,
-            onRequest: kind => recordRequest(db, runId, kind),
+            onRequest: kind => {
+              recordRequest(db, runId, kind);
+              if (kind === 'repair') db.prepare(`UPDATE live_mixcut_viral_scripts
+                SET notesJson=json_set(notesJson,'$.repairing',json('true'))
+                WHERE runId=? AND copyIndex=? AND status='writing' AND deleted=0`).run(runId, copyIndex);
+            },
             onPreparationCacheHit: kind => recordPreparationCacheHit(db, runId, kind),
             onConcurrencySignal: status => { if (status === 'throttle') limiter.throttle(); else limiter.success(); },
             maxCalls: COPY_MAX_CALLS,
@@ -1296,13 +1332,19 @@ async function executeTopicRun(db: Database.Database, projectId: string, batchId
           const update = db.prepare(`UPDATE live_mixcut_viral_scripts SET status='ready',title=?,coverTitleJson=?,bodyText=?,
             linesJson=?,notesJson=?,callCount=?,errorMessage=NULL,updatedAt=?
             WHERE runId=? AND copyIndex=? AND deleted=0`);
-          update.run(result.title, JSON.stringify(result.coverTitleParts), result.bodyText, JSON.stringify(result.lines),
-            JSON.stringify(notes), result.callCount, finishedAt, runId, copyIndex);
-          if (item.replaceCopyIndexes?.length) {
-            const deleteOld = db.prepare(`UPDATE live_mixcut_viral_scripts SET deleted=1,status='deleted',updatedAt=?
-              WHERE runId=? AND copyIndex=? AND deleted=0`);
-            for (const replaceIndex of item.replaceCopyIndexes) deleteOld.run(finishedAt, runId, replaceIndex);
-          }
+          db.transaction(() => {
+            assertFormulaBatch(db, projectId, batchId, true);
+            assertReplacementUnchanged(db, runId, item);
+            if (!update.run(result.title, JSON.stringify(result.coverTitleParts), result.bodyText, JSON.stringify(result.lines),
+              JSON.stringify(notes), result.callCount, finishedAt, runId, copyIndex).changes) {
+              throw new BatchDomainError('conflict', '本条写稿已取消，旧稿已保留');
+            }
+            if (item.replaceCopyIndexes?.length) {
+              const deleteOld = db.prepare(`UPDATE live_mixcut_viral_scripts SET deleted=1,status='deleted',updatedAt=?
+                WHERE runId=? AND copyIndex=? AND deleted=0`);
+              for (const replaceIndex of item.replaceCopyIndexes) deleteOld.run(finishedAt, runId, replaceIndex);
+            }
+          }).immediate();
           batchTexts.push(result.bodyText);
           usedTitles.push(result.title);
           readySeen.add(copyIndex);
@@ -1410,7 +1452,7 @@ export async function continueViralTopicWriteRun(db: Database.Database, projectI
   input: { runId: string }, model: TextJsonModel, signal?: AbortSignal): Promise<ViralTopicWriteOverview> {
   if (processLifecycle.shuttingDown) throw new BatchDomainError('conflict', '实拍服务正在退出，请重启后继续');
   signal?.throwIfAborted();
-  runRowById(db, projectId, batchId, input.runId);
+  assertRewritableRun(db, projectId, batchId, input.runId);
   const queued = db.prepare(`SELECT DISTINCT copyIndex FROM live_mixcut_viral_scripts
     WHERE runId=? AND status='queued' AND deleted=0 ORDER BY copyIndex`).all(input.runId) as Array<{ copyIndex: number }>;
   if (!queued.length) throw new BatchDomainError('invalid_input', '没有没写完的文案；失败的请用「重试」');
@@ -1427,7 +1469,7 @@ export async function retryViralTopicWriteCopy(db: Database.Database, projectId:
   input: { runId: string; copyIndex: number }, model: TextJsonModel, signal?: AbortSignal): Promise<ViralTopicWriteOverview> {
   if (processLifecycle.shuttingDown) throw new BatchDomainError('conflict', '实拍服务正在退出，请重启后继续');
   signal?.throwIfAborted();
-  const run = runRowById(db, projectId, batchId, input.runId);
+  const run = assertRewritableRun(db, projectId, batchId, input.runId);
   const rows = db.prepare(`SELECT id,status,notesJson FROM live_mixcut_viral_scripts
     WHERE runId=? AND copyIndex=? AND deleted=0`).all(run.id, input.copyIndex) as Array<Pick<ScriptRow, 'id' | 'status' | 'notesJson'>>;
   if (!rows.length) throw new BatchDomainError('not_found', '这条文案不存在');
@@ -1453,7 +1495,7 @@ export async function retryFailedViralTopicWrites(db: Database.Database, project
   input: { runId: string }, model: TextJsonModel, signal?: AbortSignal): Promise<ViralTopicWriteOverview> {
   if (processLifecycle.shuttingDown) throw new BatchDomainError('conflict', '实拍服务正在退出，请重启后继续');
   signal?.throwIfAborted();
-  const run = runRowById(db, projectId, batchId, input.runId);
+  const run = assertRewritableRun(db, projectId, batchId, input.runId);
   const failed = db.prepare(`SELECT DISTINCT copyIndex FROM live_mixcut_viral_scripts
     WHERE runId=? AND status='failed' AND deleted=0 ORDER BY copyIndex`).all(run.id) as Array<{ copyIndex: number }>;
   if (!failed.length) throw new BatchDomainError('invalid_input', '没有失败的稿件需要重试');
@@ -1476,6 +1518,7 @@ export async function retryFailedViralTopicWrites(db: Database.Database, project
 // ---------------------------------------------------------------------------
 
 function assertRewritableRun(db: Database.Database, projectId: string, batchId: string, runId: string): RunRow {
+  assertFormulaBatch(db, projectId, batchId, true);
   const latest = latestRunRow(db, projectId, batchId);
   if (!latest || latest.id !== runId) throw new BatchDomainError('conflict', '写作批次已更新，请刷新审脚本表后重试');
   if (latest.state === 'running') throw new BatchDomainError('conflict', '这批脚本还在写，等写完或停止后再修改');
@@ -1507,7 +1550,16 @@ export async function rewriteViralTopicDraft(db: Database.Database, projectId: s
     throw new BatchDomainError('conflict', '这条稿已在其他窗口更新，请刷新后重新编辑');
   }
   const items = parseJson<ViralTopicWritePlanItem[]>(run.templatePlanJson, []);
-  const item = items.find(entry => entry.copyIndex === canonical.copyIndex);
+  let item = items.find(entry => entry.copyIndex === canonical.copyIndex);
+  if (!item) {
+    // 追加时只排队新选题，旧稿必须按原修订找回计划，不得取同一选题的最新快照。
+    const notes = parseJson<DraftNotes>(canonical.notesJson, {});
+    const snapshot = frozen.topicPlan.planSnapshots?.[`${notes.topicPlanId}@${notes.topicPlanRevision}`];
+    if (snapshot) {
+      item = { ...buildPlanItemFields(snapshot, model, topicContextOf(snapshot)), copyIndex: canonical.copyIndex,
+        voiceOver: notes.voiceOver, inputFingerprint: notes.topicInputFingerprint ?? viralTopicDraftFingerprint(snapshot, model) };
+    }
+  }
   if (!item) throw new BatchDomainError('conflict', '这条稿缺少冻结的选题快照，不能单条重写；请返回准备脚本重新写稿');
   const allRows = db.prepare(`SELECT * FROM live_mixcut_viral_scripts WHERE runId=? AND deleted=0
     ORDER BY copyIndex, ordinal`).all(run.id) as ScriptRow[];

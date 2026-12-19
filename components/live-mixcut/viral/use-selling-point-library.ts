@@ -141,7 +141,7 @@ export interface UseSellingPointLibraryOptions {
 }
 
 async function readJson<T>(response: Response): Promise<T> {
-  const body = await response.json().catch(() => ({}));
+  const body = await response.json().catch(() => { throw new Error('卖点库响应格式异常，请重新加载'); });
   if (!response.ok) throw new Error((body as { message?: string }).message || '操作失败，请重试');
   return body as T;
 }

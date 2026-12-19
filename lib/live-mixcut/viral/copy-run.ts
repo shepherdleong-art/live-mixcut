@@ -863,8 +863,8 @@ export function readViralWriteProgress(db: Database.Database, projectId: string,
 /** 审稿时只读本次运行的文字和状态，轮询无需重算素材或加载镜头候选。 */
 export function readViralDraftReview(db: Database.Database, projectId: string, batchId: string) {
   const run = readViralWriteProgress(db, projectId, batchId);
-  const runRow = run ? db.prepare('SELECT frozenJson,templatePlanJson FROM live_mixcut_viral_write_runs WHERE id=?')
-    .get(run.id) as { frozenJson: string; templatePlanJson: string } | undefined : undefined;
+  const runRow = run ? db.prepare('SELECT frozenJson,templatePlanJson,settingsJson FROM live_mixcut_viral_write_runs WHERE id=?')
+    .get(run.id) as { frozenJson: string; templatePlanJson: string; settingsJson: string } | undefined : undefined;
   const frozenMeta = runRow ? parseJson<{ source?: string; topicPlanRevision?: number }>(runRow.frozenJson, {}) : {};
   const rows = run ? db.prepare(`SELECT id,copyIndex,ordinal,platform,status,title,bodyText,notesJson,errorMessage,callCount,updatedAt
     FROM live_mixcut_viral_scripts WHERE runId=? AND deleted=0 ORDER BY copyIndex,ordinal`).all(run.id) as
@@ -889,6 +889,8 @@ export function readViralDraftReview(db: Database.Database, projectId: string, b
       message: run.message },
     scripts,
     confirmed,
+    savedDraftIds: runRow ? parseJson<{ generationDraft?: { updatedAtById: Record<string, string> } }>(
+      runRow.settingsJson, {}).generationDraft?.updatedAtById : undefined,
     source: frozenMeta.source === 'topic-plan' ? 'topic-plan' as const : null,
     topicPlanRevision: typeof frozenMeta.topicPlanRevision === 'number' ? frozenMeta.topicPlanRevision : null,
   };

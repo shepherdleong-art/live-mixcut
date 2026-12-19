@@ -224,6 +224,10 @@ try {
   assert.equal(previous.films[0]!.slots[0]!.code, 'VO1');
   let rankedDrafts = 0;
   const generationModel = makeRankingModel();
+  await assert.rejects(prepareViralDraftGeneration(db, 'p', batchD, {
+    runId: priorityRunId, scriptIds: [`${priorityRunId}-s3`], updatedAtById: { [`${priorityRunId}-s3`]: 'earlier' },
+    model: { ...generationModel, async complete() { throw new Error('陈旧的人工审稿不应配镜'); } },
+  }), /其他窗口更新/);
   const prepared = await prepareViralDraftGeneration(db, 'p', batchD, {
     model: { ...generationModel, id: 'selected-model', async complete(input: { userPrompt: string }) {
       rankedDrafts++;

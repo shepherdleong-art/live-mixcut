@@ -169,13 +169,16 @@ export async function confirmViralScripts(db: Database.Database, projectId: stri
 
 /** 生成开始时，将审稿勾选映射为下游已经使用的编号公式和脚本序号。 */
 export async function prepareViralDraftGeneration(db: Database.Database, projectId: string, batchId: string, input: {
-  runId: string; scriptIds: string[]; model: TextJsonModel; signal?: AbortSignal;
+  runId: string; scriptIds: string[]; updatedAtById?: Record<string, string>; model: TextJsonModel; signal?: AbortSignal;
 }): Promise<{ confirmation: ViralConfirmationView; scriptNumbers: string[] }> {
   const { runId, rows } = readViralReadyScripts(db, projectId, batchId);
   if (!runId || runId !== input.runId) throw new BatchDomainError('conflict', '写作批次已更新，请重新核对脚本');
   const ids = new Set(input.scriptIds);
   const selected = rows.filter(row => ids.has(row.id));
   if (!ids.size || selected.length !== ids.size) throw new BatchDomainError('conflict', '所选脚本已变化，请返回审脚本表重新勾选');
+  if (input.updatedAtById && selected.some(row => input.updatedAtById![row.id] !== row.updatedAt)) {
+    throw new BatchDomainError('conflict', '所选脚本已在其他窗口更新，请返回审脚本表重新核对');
+  }
   const emptyBody = selected.find(row => !String(row.bodyText ?? '').trim());
   if (emptyBody) {
     throw new BatchDomainError('conflict',

@@ -780,7 +780,10 @@ try {
   }, { timeout: 15_000 }).toBe(true);
   await expect(currentPanel.getByTestId('planning-detail-stale')).toContainText(/已取消勾选|不再|待核对/);
   await expect(left2.getByTestId('planning-selected-points-meta')).toContainText('已勾选适用事实 2 项');
-  await expect(currentPanel.getByTestId('planning-counts')).toContainText('已就绪 0 条');
+  await expect(currentPanel.getByTestId('planning-counts')).toContainText('已就绪 1 条');
+  await expect(currentPanel.getByTestId(`plan-row-readiness-${p4.id}`)).toHaveText('可写（仅文字依据，无实拍演示）');
+  assert.deepEqual((await readPlan()).plans.filter(plan => !plan.stale).map(plan => plan.id), [p4.id],
+    '只撤销床头置物事实时，不依赖该事实的床沿选题仍可写');
   assert.equal(fixtureCalls.length, callsBeforeAdjust, '调整卖点不调模型/不重抽帧');
   // 重新勾选 f1 恢复。
   await adjustBtn.click();

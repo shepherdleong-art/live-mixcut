@@ -660,12 +660,26 @@ try {
     assert.equal(afterRun.status, 'complete');
     assert.equal(afterRun.themes[0]!.status, 'matched');
 
-    // 卖点库换版本：旧版证据不套用到新版，先待对照；旧版可独立回读。
+    // 只换版本与 UUID 时按原片复核旧观察，不改变旧事实或伪造新的视觉请求。
+    const reissued = makeLibrary({
+      facts: [{ id: 'f-reissued', title: '床头置物', factText: '床头置物板可放绘本' }],
+      themes: [{
+        id: 'th-reissued', title: '床头能置物', detail: '放入绘本', kind: 'core', factIds: ['f-reissued'],
+        visibleRequirements: [{ id: 'req-reissued', text: '手从床头置物处放入绘本，拍清放入动作', factIds: ['f-reissued'] }],
+      }],
+    });
+    const reuse = readComparison(batch, reissued.libraryId);
+    assert.equal(reuse.status, 'complete');
+    assert.equal(reuse.candidates.length, 1);
+    assert.equal(reuse.candidates[0]!.evidenceBindingKey, complete2.candidates[0]!.evidenceBindingKey);
+    assert.equal(reuse.candidates[0]!.requirementId, 'req-reissued');
+    assert.equal(reuse.candidates[0]!.libraryRevision, reissued.revision);
+    // 新版增加画面要求时先待对照，旧版可独立回读。
     const library2 = makeLibrary({
       facts: [{ id: 'f-p2', title: '床头置物', factText: '床头置物板可放绘本' }],
       themes: [{
         id: 'th-p2', title: '床头能置物', detail: '放入绘本', kind: 'core', factIds: ['f-p2'],
-        visibleRequirements: [{ id: 'req-p2', text: '手从床头置物处放入绘本，拍清放入动作', factIds: ['f-p2'] }],
+        visibleRequirements: [{ id: 'req-p2', text: '手从床头置物处放入绘本，拍清放入动作和放好后的绘本位置', factIds: ['f-p2'] }],
       }],
     });
     const newLibPending = readComparison(batch, library2.libraryId);

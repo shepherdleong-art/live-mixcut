@@ -706,7 +706,7 @@ export default function TopicPlanningPanel({
     const firstAudience = selected && current.audiences.all.some(audience => audience.id === selected.audience.id)
       ? selected.audience.id
       : (current.settings.assignedAudienceIds[0] ?? current.audiences.all[0]?.id ?? '__new__');
-    const primaryPointId = selected?.primaryPointId ?? current.inputs.checkedFactIds[0] ?? '';
+    const primaryPointId = selected?.primaryPointId ?? (current.inputs.primaryFactIds ?? current.inputs.checkedFactIds)[0] ?? '';
     const templateEntryId = current.templatesByPlatform[platform]?.some(entry => entry.entryId === (selected?.template.entryId ?? ''))
       ? selected!.template.entryId : '';
     const draft: PlanFormDraft = {

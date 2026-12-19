@@ -191,16 +191,14 @@ try {
   assert.equal(fixture.calls.filter(call => call.kind === 'ranking').length, 0, '进入生成设置本身不调用排序模型');
   await page.screenshot({ path: path.join(evidence, '01-settings-handoff.png'), fullPage: true });
 
-  // 保存生成设置：确认六列脚本（本机排序一次）+ 保存选择/份数，不启动制作。
+  // 草稿设置单独保存，不能提前消耗模型或把审稿锁死。
   await page.getByRole('button', { name: '保存生成设置', exact: true }).click();
-  await poll(async () => {
-    const view = await fixture.request(`${base}/formula/settings${q}`);
-    return view.saved && view.saved.settings.selections.length === 1;
-  }, 'saved formula settings after viral draft handoff', 30_000);
-  assert.equal(fixture.calls.filter(call => call.kind === 'ranking').length, 1, '点击保存后只排序配镜一次');
-  const review = await fixture.request(`/api/live-mixcut/viral/review?projectId=${encodeURIComponent(project.id)}&batchId=${encodeURIComponent(project.batchId)}`);
-  assert.equal(review.state, 'confirmed', JSON.stringify(review));
-  assert(review.films.some(film => film.status === 'planned'), '方案 C 单条成片已规划');
+  await expect(page.getByText('设置已保存，尚未开始制作。', { exact: true })).toBeVisible();
+  const beforeGenerate = await fixture.request(`${base}/formula/settings${q}`);
+  assert.equal(beforeGenerate.scriptsSessionId, null);
+  assert.equal(fixture.calls.filter(call => call.kind === 'ranking').length, 0, '仅保存不配镜');
+  await page.getByRole('button', { name: '重新读取设置', exact: true }).click();
+  await expect(page.getByText('设置已保存', { exact: true })).toBeVisible();
 
   // 声音方式共享为统一配音；在真实设置面板选择配音供应商并去掉包装。
   const narrationRadio = page.getByRole('radio', { name: '统一配音', exact: true });
@@ -208,13 +206,22 @@ try {
   await page.getByLabel('公式配音供应商', { exact: true }).selectOption('vapi-qwen3-tts');
   await expect(page.getByLabel('公式配音音色', { exact: true })).toHaveValue('Cherry');
   await page.getByRole('radio', { name: '不加包装', exact: true }).check();
-  await expect(page.getByTestId('settings-readiness-summary')).toContainText('可生成 1 条', { timeout: 30_000 });
+  await expect(page.getByTestId('settings-selection-summary')).toContainText('已选 1 条脚本');
   await expect(page.getByRole('button', { name: '生成', exact: true })).toBeEnabled({ timeout: 30_000 });
-  assert.equal(fixture.calls.filter(call => call.kind === 'ranking').length, 1, '调整设置不重复排序模型');
+  assert.equal(fixture.calls.filter(call => call.kind === 'ranking').length, 0, '调整设置不调用排序模型');
 
   const generationStart = Date.now();
   await page.getByRole('button', { name: '生成', exact: true }).click();
   await expect(page.getByTestId('generation-progress')).toBeVisible({ timeout: 30_000 });
+  await poll(async () => {
+    const view = await fixture.request(`${base}/formula/settings${q}`);
+    return view.saved && view.saved.settings.selections.length === 1;
+  }, 'saved formula settings after viral draft handoff', 30_000);
+  assert.equal(fixture.calls.filter(call => call.kind === 'ranking').length, 1, '点击生成后只排序配镜一次');
+  const review = await fixture.request(`/api/live-mixcut/viral/review?projectId=${encodeURIComponent(project.id)}&batchId=${encodeURIComponent(project.batchId)}`);
+  assert.equal(review.state, 'confirmed', JSON.stringify(review));
+  assert(review.films.some(film => film.status === 'planned'), '方案 C 单条成片已规划');
+
   const workspace = () => fixture.request(`${base}/workspace${q}`);
   const arrangementUrl = planId => `${base}/outputs/${planId}/arrangement${q}`;
   const ready = await poll(async () => {

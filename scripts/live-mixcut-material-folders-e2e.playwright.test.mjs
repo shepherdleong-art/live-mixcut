@@ -694,7 +694,8 @@ try {
   const openImportTools = async () => {
     await expect(importTools).toBeVisible();
     if (await importTools.getAttribute('open') === null) await importTools.locator('summary').first().click();
-    await expect(importTools.getByRole('button', { name: '选择视频', exact: true })).toBeVisible();
+    await expect(page.getByTestId('formula-preparation-header').getByRole('button', { name: '选择视频', exact: true })).toBeVisible();
+    await expect(importTools).toHaveAttribute('open', '');
   };
   const closeImportTools = async () => {
     if (await importTools.evaluate(details => details.open)) await importTools.locator('summary').first().click();

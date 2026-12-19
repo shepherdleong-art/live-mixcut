@@ -991,4 +991,3 @@ try {
   if (browser) await browser.close().catch(() => {});
   await fixture.close().catch(() => {});
 }
-

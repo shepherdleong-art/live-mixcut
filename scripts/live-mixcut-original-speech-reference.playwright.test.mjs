@@ -210,6 +210,7 @@ try {
   assert(reference.revision >= 1);
   assert.equal(reference.algorithmVersion, 'formula-material-speech-reference/1');
 
+  await page.locator('summary').filter({ hasText: '导入与分析' }).click();
   await page.getByRole('button', { name: `查看素材 ${filename}`, exact: true }).click();
   await page.getByTestId('material-details-open').click();
   const dialog = page.getByRole('dialog', { name: '片段／说明与资料修正' });

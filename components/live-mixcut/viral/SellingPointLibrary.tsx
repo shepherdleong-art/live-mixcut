@@ -123,6 +123,8 @@ export function SellingPointLibraryView({
     if (!active) return;
     const state = readSellingPointLibraryUIState(controller.scopeKey);
     if (!state.pendingReturn) return;
+    // 候选按钮依赖异步对照。卖点库先返回时不能提前消费定位标记。
+    if (state.focusKey?.startsWith('locate:') && controller.comparisonLoading) return;
     let second = 0;
     const first = window.requestAnimationFrame(() => {
       second = window.requestAnimationFrame(() => {
@@ -142,7 +144,7 @@ export function SellingPointLibraryView({
       });
     });
     return () => { window.cancelAnimationFrame(first); if (second) window.cancelAnimationFrame(second); };
-  }, [active, controller.scopeKey, returnSignal, controller.view?.library?.id]);
+  }, [active, controller.scopeKey, returnSignal, controller.view?.library?.id, controller.comparisonLoading]);
 
   function rememberFocus(target: EventTarget | null): void {
     const element = target instanceof HTMLElement ? target.closest<HTMLElement>('[data-focus-key]') : null;
