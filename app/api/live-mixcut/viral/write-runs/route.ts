@@ -22,6 +22,10 @@ import { BATCH_NO_STORE_HEADERS, batchRouteErrorResponse } from '../../batches/r
 import { isViralPlatform, type ViralPlatform } from '@/lib/live-mixcut/viral/platforms';
 import { COPY_PLAN_VERSION } from '@/lib/live-mixcut/viral/writing-version';
 import { readViralBody, viralBatchId, viralProjectId } from '../http';
+import {
+  cancelViralTopicWriteRun, continueViralTopicWriteRun, isViralTopicWriteRun,
+  retryFailedViralTopicWrites, retryViralTopicWriteCopy, rewriteViralTopicDraft, undoViralTopicDraftRewrite,
+} from '@/lib/live-mixcut/viral/topic-write';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -146,7 +150,27 @@ export async function PATCH(request: NextRequest) {
       }
       return NextResponse.json(editViralDraft(db, projectId, batchId, {
         runId: body.runId, scriptId: body.scriptId, expectedUpdatedAt: body.expectedUpdatedAt, text: body.text,
+        ...(typeof body.title === 'string' ? { title: body.title } : {}),
       }), { headers: BATCH_NO_STORE_HEADERS });
+    }
+    if (body.action === 'rewrite_draft' || body.action === 'undo_rewrite') {
+      if (typeof body.scriptId !== 'string' || !body.scriptId || typeof body.expectedUpdatedAt !== 'string' ||
+          !body.expectedUpdatedAt) {
+        throw new BatchDomainError('invalid_input', '缺少要重写/撤销的稿件或版本');
+      }
+      if (body.action === 'rewrite_draft') {
+        const model = await resolveModel(body.providerId, projectId, batchId);
+        const overview = await rewriteViralTopicDraft(db, projectId, batchId, {
+          runId: body.runId, scriptId: body.scriptId, expectedUpdatedAt: body.expectedUpdatedAt,
+        }, model, request.signal);
+        return NextResponse.json({ ...readViralDraftReview(db, projectId, batchId), topic: overview },
+          { headers: BATCH_NO_STORE_HEADERS });
+      }
+      const overview = undoViralTopicDraftRewrite(db, projectId, batchId, {
+        runId: body.runId, scriptId: body.scriptId, expectedUpdatedAt: body.expectedUpdatedAt,
+      });
+      return NextResponse.json({ ...readViralDraftReview(db, projectId, batchId), topic: overview },
+        { headers: BATCH_NO_STORE_HEADERS });
     }
     if (body.action === 'delete_draft') {
       if (typeof body.scriptId !== 'string' || !body.scriptId) {
@@ -161,11 +185,19 @@ export async function PATCH(request: NextRequest) {
         { headers: BATCH_NO_STORE_HEADERS });
     }
     if (body.action === 'cancel') {
+      if (isViralTopicWriteRun(db, projectId, batchId)) {
+        return NextResponse.json(cancelViralTopicWriteRun(db, projectId, batchId, { runId: body.runId }),
+          { headers: BATCH_NO_STORE_HEADERS });
+      }
       return NextResponse.json(cancelViralWriteRun(db, projectId, batchId, { runId: body.runId }),
         { headers: BATCH_NO_STORE_HEADERS });
     }
     if (body.action === 'continue') {
       const model = await resolveModel(body.providerId, projectId, batchId);
+      if (isViralTopicWriteRun(db, projectId, batchId)) {
+        const view = await continueViralTopicWriteRun(db, projectId, batchId, { runId: body.runId }, model, request.signal);
+        return NextResponse.json(view, { headers: BATCH_NO_STORE_HEADERS });
+      }
       const view = await continueViralWriteRun(db, projectId, batchId, { runId: body.runId }, model, request.signal);
       return NextResponse.json(view, { headers: BATCH_NO_STORE_HEADERS });
     }
@@ -173,7 +205,19 @@ export async function PATCH(request: NextRequest) {
       const copyIndex = Number(body.copyIndex);
       if (!Number.isSafeInteger(copyIndex) || copyIndex < 1) throw new BatchDomainError('invalid_input', '缺少要重试的文案序号');
       const model = await resolveModel(body.providerId, projectId, batchId);
+      if (isViralTopicWriteRun(db, projectId, batchId)) {
+        const view = await retryViralTopicWriteCopy(db, projectId, batchId, { runId: body.runId, copyIndex }, model, request.signal);
+        return NextResponse.json(view, { headers: BATCH_NO_STORE_HEADERS });
+      }
       const view = await retryViralCopy(db, projectId, batchId, { runId: body.runId, copyIndex }, model, request.signal);
+      return NextResponse.json(view, { headers: BATCH_NO_STORE_HEADERS });
+    }
+    if (body.action === 'retry_failed') {
+      if (!isViralTopicWriteRun(db, projectId, batchId)) {
+        throw new BatchDomainError('invalid_input', '旧写稿运行不支持整批重试失败项，请在失败稿上用「重试这一条」');
+      }
+      const model = await resolveModel(body.providerId, projectId, batchId);
+      const view = await retryFailedViralTopicWrites(db, projectId, batchId, { runId: body.runId }, model, request.signal);
       return NextResponse.json(view, { headers: BATCH_NO_STORE_HEADERS });
     }
     throw new BatchDomainError('invalid_input', '不支持的写脚本操作');

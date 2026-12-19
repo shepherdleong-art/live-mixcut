@@ -10,7 +10,9 @@ import type { ViralMaterialItem } from './material-catalog.ts';
 import { isViralPlatformUsable, type ViralPlatform } from './platforms.ts';
 import { tokenizeViralTemplateMatch } from './templates.ts';
 import { CERT_WORDS, MATERIAL_WORDS, type ViralSellingPointLimitKind } from './selling-point-rules.ts';
-import { CLAIM_RULES } from './copy-check.ts';
+import {
+  CLAIM_RULES, MEASUREMENT_RE, quantityPairsOf, unitKeyOf,
+} from './copy-rules.ts';
 import { assignedVoiceParts } from './voice-quota.ts';
 import type {
   ViralCopySegment,
@@ -58,6 +60,8 @@ export interface ViralCopyPlanEvidenceRef {
   applicableModels: string[];
   hasFootage: boolean | null;
   materialCodes: string[];
+  /** 04：显式画面验证标记；旧稿没有时按旧字段推断。 */
+  verificationStatus?: 'unknown' | 'verified_empty' | 'verified_candidates';
   source: 'detail' | 'derived';
   coverageReason?: string;
 }
@@ -183,6 +187,7 @@ export function evidenceRefsFromPoints(points: readonly ViralCopySellingPoint[])
       applicableModels,
       hasFootage: point.hasFootage ?? null,
       materialCodes: [...(point.materialCodes ?? [])],
+      ...(point.verificationStatus ? { verificationStatus: point.verificationStatus } : {}),
       source: hasOriginal ? 'detail' : 'derived',
       ...(reasons.length ? { coverageReason: reasons.join('；') } : {}),
     };
@@ -258,7 +263,11 @@ export function candidateActionsFromMaterials(
   if (primaryPoint) {
     const codes = new Set(primaryPoint.materialCodes ?? []);
     if (codes.size) related = usable.filter(item => codes.has(item.logicalCode));
-    else {
+    else if (primaryPoint.footageVerified === true || primaryPoint.verificationStatus !== undefined) {
+      // 04：确定性对照已给出候选清单（为空=当前没有验证候选）。不能退回按卖点标题/编号
+      // 匹配素材的文字标签，否则未勾选参数或旧候选会经由分析标签回流成写稿依据。
+      related = [];
+    } else {
       const named = usable.filter(item => item.sellingPoints.includes(primaryPoint.title)
         || item.sellingPoints.includes(primaryPoint.id));
       if (named.length) related = named;
@@ -472,48 +481,6 @@ const GENERIC_VARIANT_CORES = new Set([
 const GENERIC_VARIANT_WORDS = new Set([
   '款式', '型号', '规格', '版本', '颜色', '配色', '色号', '色系', '版型', '样式', '系列', '类型',
 ]);
-
-const UNIT_WORDS: Array<[string, RegExp]> = [
-  ['平方米', /^平方米/], ['平方厘米', /^平方厘米/], ['立方厘米', /^立方厘米/],
-  ['厘米', /^(?:厘米|cm)/i], ['毫米', /^(?:毫米|mm)/i], ['公里', /^(?:公里|km)/i],
-  ['千克', /^(?:千克|公斤|kg)/i], ['克', /^(?:克|g)(?![a-z])/i], ['毫升', /^(?:毫升|ml)/i],
-  ['升', /^(?:升|l)(?![a-z])/i], ['小时', /^小时/], ['分钟', /^分钟/], ['个月', /^个月/],
-  ['万次', /^万次/], ['万元', /^万元/], ['万元', /^万块/], ['万', /^万/], ['亿', /^亿/],
-  ['千', /^千/], ['百', /^百/], ['米', /^(?:米|m)(?![a-z]|\/)/i], ['年', /^年/], ['天', /^天/],
-  ['次', /^次/], ['倍', /^倍/], ['斤', /^斤/], ['级', /^级/], ['秒', /^秒/], ['岁', /^岁/],
-  ['%', /^(?:%|％|percent)/i], ['℃', /^(?:℃|°c)/i],
-];
-
-function unitKeyOf(unit: string): string {
-  const key = unit.toLowerCase();
-  if (key === '厘米' || key === 'cm') return 'cm';
-  if (key === '毫米' || key === 'mm') return 'mm';
-  if (key === '公里' || key === 'km') return 'km';
-  if (key === '千克' || key === '公斤' || key === 'kg') return 'kg';
-  if (key === '克' || key === 'g') return 'g';
-  if (key === '毫升' || key === 'ml') return 'ml';
-  if (key === '升' || key === 'l') return 'l';
-  if (key === '米' || key === 'm') return 'm';
-  if (key === '％' || key === '%') return '%';
-  if (key === '℃' || key === '°c') return '℃';
-  return unit;
-}
-
-/** 抽出「数字 + 相邻单位」；只做本地提示/核对，不推断原文没有的数值。 */
-function quantityPairsOf(text: string): Array<{ number: string; unit: string | null }> {
-  const normalized = String(text ?? '').normalize('NFKC');
-  const result: Array<{ number: string; unit: string | null }> = [];
-  const pattern = /\d+(?:\.\d+)?/g;
-  for (const match of normalized.matchAll(pattern)) {
-    const at = (match.index ?? 0) + match[0].length;
-    const tail = normalized.slice(at).replace(/^\s+/, '');
-    const unit = UNIT_WORDS.find(([, re]) => re.test(tail))?.[0] ?? null;
-    result.push({ number: match[0], unit });
-  }
-  return result;
-}
-
-const MEASUREMENT_RE = /现场实测|现场测量|现场测试|现场验证|现场量|当场测|当场量|我量了|我量过|我测了|我测过|实测过|测出来|量出来|亲测|实测数据|实际测量|用尺子量|拿尺子量|卡尺量|实测|测量|测试/g;
 
 const ACTION_VERBS = [
   '放进', '放入', '放回', '放下', '放好', '放上', '放到', '放在', '取出', '拿出', '拿起', '拿走', '拿开',

@@ -1,0 +1,31 @@
+{
+  "projectId": "a4e87ecc-d6a0-4f0e-a287-da1e32492f68",
+  "batchId": "013bcb7e-590b-43bb-a8b3-41bc8a8c5507",
+  "pendingBatchId": "9aa2e3b4-648a-4c7b-80ce-5681cc77c7e8",
+  "libraryId": "3b60bd20-8c2f-4f47-81de-cd877c3a1408",
+  "factIds": {
+    "f1": "60504845-83e1-424d-ab16-5ddcb7472884",
+    "f2": "af9d7d9a-9dc8-4854-8803-b1e231d6de0c",
+    "f3": "00ff88be-3aaa-4811-aea7-9708a95927bb",
+    "f4": "3b6d849c-161c-42cf-b17a-71fb661ab4c1",
+    "f5": "d2277b37-1e1a-4588-a571-a5412b18fdbc",
+    "f6": "13e1cda2-89c9-4c19-b78f-f60b0ac8b138"
+  },
+  "fixtureCalls": [],
+  "checkPatchCount": 17,
+  "requestCount": 498,
+  "pageErrors": [],
+  "viewports": [
+    "1280x720",
+    "1440x900"
+  ],
+  "screenshots": [
+    "01-located-material.png",
+    "02-returned-step2.png",
+    "03-controlled-dialog-return.png",
+    "dialog-1280x720.png",
+    "dialog-1440x900.png",
+    "ui-1280x720.png",
+    "ui-1440x900.png"
+  ]
+}

@@ -96,16 +96,11 @@ try {
   assert(providers.every(provider => !provider.configured), '人工导入不以前置模型配置为条件');
   const bridge = await installDesktopImportBridge(page, origin);
   await page.reload({ waitUntil: 'networkidle' });
-  const tools = page.locator('details').filter({ has: page.locator('summary', { hasText: '导入与分析 ·' }) }).first();
-  const openTools = async () => {
-    if (!await tools.evaluate(element => element.open)) await tools.locator('summary').first().click();
-  };
-  await openTools();
+  await expect(page.getByTestId('formula-preparation-header')).toBeVisible();
   await skipFirstPreviewProxyPrompt(page);
   await bridge.expectNativePicker();
   await bridge.chooseFiles([videoPath]);
   await expect.poll(async () => (await json(`${base}/formula/materials${q}`)).bindings.length).toBe(1);
-  await openTools();
   await expect(page.getByText('本次登记 1 个原片，已存在 0 个，失败 0 个。', { exact: true })).toBeVisible({ timeout: 30_000 });
   const materials = await json(`${base}/formula/materials${q}`);
   assert.equal(materials.bindings.length, 1);
@@ -114,7 +109,7 @@ try {
   const thumbnail = await fetch(`${origin}/api/live-mixcut/assets/${assetId}/thumbnail${q}`);
   assert(thumbnail.ok && thumbnail.headers.get('content-type').startsWith('image/'));
   assert((await thumbnail.arrayBuffer()).byteLength > 100);
-  await tools.locator('summary').first().click();
+  await page.getByRole('button', { name: '展开素材工作区' }).click();
   await page.getByRole('button', { name: '查看素材 G1_展示.mp4', exact: true }).click();
   const video = page.locator('video').first();
   await expect.poll(() => video.evaluate(element => element.readyState)).toBeGreaterThanOrEqual(2);
@@ -132,7 +127,6 @@ try {
   await expect.poll(async () => (await json(`${base}/formula/material-view${q}`)).items[0].description).toBe('人工确认的测试展示画面。');
   await expect(page.getByTestId('material-preview-panel').getByText('人工确认的测试展示画面。', { exact: true })).toBeVisible({ timeout: 30_000 });
   await page.screenshot({ path: path.join(evidence, 'material-preview.png'), fullPage: true });
-  await openTools();
   await bridge.chooseFiles([{ name: 'G2_损坏.mp4', buffer: Buffer.alloc(0) }]);
   await expect(page.getByText('本次登记 0 个原片，已存在 0 个，失败 1 个。', { exact: true })).toBeVisible();
   assert.equal((await json(`${base}/formula/materials${q}`)).bindings.length, 1, '坏媒体不能生成成功绑定');

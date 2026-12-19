@@ -1,0 +1,164 @@
+{
+  "checks": [
+    {
+      "name": "R15-A no-detail-page path: real UI new task + desktop-bridge video import + 仅分析素材 completes vision analysis, skips selling-point extraction, enters manual/import script UI",
+      "projectId": "c7d85b3f-b45e-457f-bc9f-1a7aa7486273",
+      "batchId": "7d888f93-ffa9-4383-ac56-8bbd27636f9d",
+      "extraction": "skipped"
+    },
+    {
+      "name": "R15-A manual script: real UI 手动添加脚本 adds one script to the review table; text/title read back and selection saved"
+    },
+    {
+      "name": "R15-A generation: saved settings (抖音/统一配音/音色/不加包装) drive real formula generation to one approvable film without AI draft/ranking calls",
+      "planId": "a5f88726-f0ec-44cb-9b01-ee55559afaca",
+      "generateMs": 1174
+    },
+    {
+      "name": "R15-A editor: first generated film opens in the full four-region editor; subtitle edit persists without changing audio; 确认这条 approves"
+    },
+    {
+      "name": "R15-A formal export: real original-source render publishes playable 1080x1440/25fps/48kHz video + paired cover + manifest for the no-detail-page manual script",
+      "planId": "a5f88726-f0ec-44cb-9b01-ee55559afaca",
+      "relativePath": "live-mixcut\\exports\\20261219-K店-T12MAN-实拍混剪-手动稿正式导出\\成片\\T12MAN-脚本1-第01份-无包装.mp4",
+      "coverPath": "live-mixcut\\exports\\20261219-K店-T12MAN-实拍混剪-手动稿正式导出\\成片\\T12MAN-脚本1-第01份-无包装-封面.jpg",
+      "checksum": "sha256:e036b5a6881ef1e4da1a1b82618733be3c7fbc650f03f8d87aa0bd71a295771c",
+      "frames": 89,
+      "container": "成片",
+      "generateMs": 1174,
+      "exportMs": 3511
+    },
+    {
+      "name": "R15-B unified narration explicit fallback: failure never auto-falls-back; cancel confirm sends nothing; accepted confirm falls back this film to per-line TTS and becomes ready while saved 统一配音 settings stay intact",
+      "dialogs": [
+        {
+          "type": "confirm",
+          "message": "只回退这一条成片为逐行配音，不自动重试统一配音；确定继续吗？",
+          "accepted": false
+        },
+        {
+          "type": "confirm",
+          "message": "只回退这一条成片为逐行配音，不自动重试统一配音；确定继续吗？",
+          "accepted": true
+        }
+      ],
+      "fallbackRequests": 1,
+      "failedTtsAttempts": 1,
+      "perLineTtsCalls": 3,
+      "ready": 1,
+      "savedAudioMode": "narration"
+    }
+  ],
+  "timings": {
+    "manualGenerateMs": 1174,
+    "manualFormalExportMs": 3511
+  },
+  "evidence": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\summary-c-t12\\docs\\verification\\selling-point-summary-c\\after-t12\\t12-manual-export",
+  "manual": {
+    "projectId": "c7d85b3f-b45e-457f-bc9f-1a7aa7486273",
+    "batchId": "7d888f93-ffa9-4383-ac56-8bbd27636f9d",
+    "export": {
+      "planId": "a5f88726-f0ec-44cb-9b01-ee55559afaca",
+      "relativePath": "live-mixcut\\exports\\20261219-K店-T12MAN-实拍混剪-手动稿正式导出\\成片\\T12MAN-脚本1-第01份-无包装.mp4",
+      "coverPath": "live-mixcut\\exports\\20261219-K店-T12MAN-实拍混剪-手动稿正式导出\\成片\\T12MAN-脚本1-第01份-无包装-封面.jpg",
+      "checksum": "sha256:e036b5a6881ef1e4da1a1b82618733be3c7fbc650f03f8d87aa0bd71a295771c",
+      "frames": 89,
+      "container": "成片",
+      "generateMs": 1174,
+      "exportMs": 3511
+    }
+  },
+  "fallback": {
+    "planId": "922010d8-b475-44fa-8c87-1a5056cceeb2",
+    "initialPhase": "生成配音",
+    "initialDetail": "整稿配音合成失败：配音处理失败，请检查服务后重试",
+    "result": {
+      "dialogs": [
+        {
+          "type": "confirm",
+          "message": "只回退这一条成片为逐行配音，不自动重试统一配音；确定继续吗？",
+          "accepted": false
+        },
+        {
+          "type": "confirm",
+          "message": "只回退这一条成片为逐行配音，不自动重试统一配音；确定继续吗？",
+          "accepted": true
+        }
+      ],
+      "fallbackRequests": 1,
+      "failedTtsAttempts": 1,
+      "perLineTtsCalls": 3,
+      "ready": 1,
+      "savedAudioMode": "narration"
+    }
+  },
+  "calls": [
+    {
+      "kind": "asr"
+    },
+    {
+      "kind": "vision",
+      "model": "fixture-model"
+    },
+    {
+      "kind": "line_matching",
+      "model": "fixture-model"
+    },
+    {
+      "kind": "judgment",
+      "model": "fixture-model"
+    },
+    {
+      "kind": "tts"
+    },
+    {
+      "kind": "alignment"
+    },
+    {
+      "kind": "columns",
+      "model": "fixture-model"
+    },
+    {
+      "kind": "asr"
+    },
+    {
+      "kind": "vision",
+      "model": "fixture-model"
+    },
+    {
+      "kind": "vision",
+      "model": "fixture-model"
+    },
+    {
+      "kind": "judgment",
+      "model": "fixture-model"
+    },
+    {
+      "kind": "tts_failed"
+    },
+    {
+      "kind": "tts"
+    },
+    {
+      "kind": "alignment"
+    },
+    {
+      "kind": "tts"
+    },
+    {
+      "kind": "alignment"
+    }
+  ],
+  "callCounts": {
+    "asr": 2,
+    "vision": 3,
+    "line_matching": 1,
+    "judgment": 2,
+    "tts": 3,
+    "alignment": 3,
+    "columns": 1,
+    "tts_failed": 1
+  },
+  "pageErrors": [],
+  "fixtureErrors": []
+}

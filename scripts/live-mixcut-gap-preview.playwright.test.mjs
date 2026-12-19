@@ -5,11 +5,28 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { chromium, expect } from '@playwright/test';
+import Database from 'better-sqlite3';
 import { createProductionFixture, poll } from './live-mixcut-production-fixture.mjs';
 import { packagedChromium } from './live-mixcut-playwright-runtime.mjs';
 
 const fixture = await createProductionFixture({ launcher: 'runtime-entry',
-  evidence: process.env.LIVE_MIXCUT_GAP_EVIDENCE || 'outputs/verification/07-gap-preview' });
+  evidence: process.env.LIVE_MIXCUT_GAP_EVIDENCE || 'outputs/verification/07-gap-preview',
+  beforeConfirmScripts({ project, draft }) {
+    const dbPath = path.join(fixture.root, 'data', 'workbench.db');
+    const check = new Database(dbPath, { fileMustExist: true });
+    try {
+      assert.equal(fs.realpathSync(check.pragma('database_list')[0].file), fs.realpathSync(dbPath));
+      assert.ok(check.prepare('SELECT 1 FROM live_mixcut_productions WHERE id=?').get(project.batchId));
+      // 文件名不再决定是否逐句配镜。只给隔离夹具的脚本补上配镜标记，制造真实缺口。
+      const session = check.prepare("SELECT id, previewJson FROM live_mixcut_formula_import_sessions WHERE id=? AND state='draft'").get(draft.id);
+      const previewData = JSON.parse(session.previewJson);
+      for (const row of [...previewData.rows, ...(previewData.scriptInputs ?? [])]) {
+        row.origin = 'manuscript';
+        row.requiresLineMatching = true;
+      }
+      check.prepare('UPDATE live_mixcut_formula_import_sessions SET previewJson=? WHERE id=?').run(JSON.stringify(previewData), session.id);
+    } finally { check.close(); }
+  } });
 let browser, page;
 const report = { checks: [], root: fixture.root };
 try {
@@ -30,6 +47,8 @@ try {
   await page.getByRole('button', { name: '脚本与口播', exact: true }).click();
   await page.getByTestId('script-tab-settings').click();
   await expect(page.getByTestId('settings-readiness')).toBeVisible({ timeout: 30_000 });
+  // 脚本表夹具的平台列不是真实平台；逐句配镜脚本需要先选统一平台（工单 09 生成设置要求）。
+  await page.locator('select').filter({ hasText: '请选择平台' }).selectOption({ label: '抖音' });
   await expect(page.getByRole('button', { name: '生成', exact: true })).toBeEnabled();
   await page.getByRole('button', { name: '生成', exact: true }).click();
   await expect(page.getByTestId('generation-progress')).toBeVisible({ timeout: 30_000 });

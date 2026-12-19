@@ -8,6 +8,9 @@ import type { DesktopBridge, LinkedImportProgress } from '@/desktop/bridge-types
 import FormulaMaterialBrowser from './FormulaMaterialBrowser';
 import FormulaMaterialReadinessPanel from './FormulaMaterialReadinessPanel';
 import PreviewProxyDialog from './PreviewProxyDialog';
+import FormulaPreparationControl from './FormulaPreparationControl';
+import SellingPointPanel from '@/components/live-mixcut/viral/SellingPointPanel';
+import type { SellingPointLibraryLocateTarget } from '@/components/live-mixcut/viral/use-selling-point-library';
 import browserStyles from './formula-material-browser.module.css';
 import { useFormulaMaterialUsage } from './use-material-usage';
 
@@ -38,7 +41,8 @@ async function read<T>(response: Response): Promise<T> {
   return body;
 }
 
-export default function FormulaVideoImportPanel({ projectId, batchId, stepActive, inputRevision, readOnly, onChanged, onEnterScripts, aiModelId, onModelLock, aiControls, notice, openAssetRequest, inputEditing, onReviseInput, revising }: {
+export default function FormulaVideoImportPanel({ projectId, batchId, stepActive, inputRevision, readOnly, onChanged, onEnterScripts, aiModelId, onModelLock, aiControls, notice, openAssetRequest,
+  locateRequest, returnNonce, onReturnToLibrary, onLocateMaterial, inputEditing, onReviseInput, revising }: {
   projectId: string; batchId: string; stepActive: boolean; inputRevision: number; readOnly: boolean; onChanged: () => Promise<void>;
   onEnterScripts: () => void;
   /** 页面最上面选的「AI 模型」（工单 13），画面分析用它；空字符串表示还没选。 */
@@ -51,6 +55,11 @@ export default function FormulaVideoImportPanel({ projectId, batchId, stepActive
   notice?: ReactNode;
   /** 从生成设置的缺口跳过来时要打开的素材；只负责选中并展开现有编辑器。 */
   openAssetRequest?: { assetId: string; nonce: number } | null;
+  /** 工单 07：卖点库点击候选/证据后，在原素材库定位并选中（清筛选/翻页/滚动/可恢复提示）。 */
+  locateRequest?: { assetId: string; logicalCode: string; fileName: string; nonce: number; source: 'preparation' | 'scripts' | 'control' } | null;
+  returnNonce?: number;
+  onReturnToLibrary?: () => void;
+  onLocateMaterial?: (target: SellingPointLibraryLocateTarget, source: 'preparation') => void;
   /** 输入已锁定时，素材状态页直接提供「修改下一轮输入」。 */
   inputEditing?: { editable: boolean; canRevise: boolean; revisionId: string | null };
   onReviseInput?: () => Promise<void> | void;
@@ -60,6 +69,8 @@ export default function FormulaVideoImportPanel({ projectId, batchId, stepActive
   const [notes, setNotes] = useState<NotesView | null>(null);
   const [view, setView] = useState<FormulaMaterialView | null>(null);
   const [organizing, setOrganizing] = useState(false);
+  const preparationRef = useRef<HTMLDivElement>(null);
+  const materialsRef = useRef<HTMLDivElement>(null);
   const desktopBridge = useSyncExternalStore(subscribeDesktopBridge, readDesktopBridge, readServerDesktopBridge);
   const [linkedBusy, setLinkedBusy] = useState(false);
   const [linkedProgress, setLinkedProgress] = useState<LinkedImportProgress | null>(null);
@@ -86,6 +97,12 @@ export default function FormulaVideoImportPanel({ projectId, batchId, stepActive
     }, 0);
     return () => window.clearTimeout(timer);
   }, [openAssetRequest?.assetId, externalOpenNonce]);
+  const externalLocateNonce = locateRequest?.nonce ?? 0;
+  useEffect(() => {
+    if (!locateRequest?.assetId) return;
+    const timer = window.setTimeout(() => { setDetailAssetId(locateRequest.assetId); }, 0);
+    return () => window.clearTimeout(timer);
+  }, [locateRequest?.assetId, externalLocateNonce]);
   const [stopping, setStopping] = useState(false);
   const organizeRef = useRef<AbortController | null>(null);
   const sawRunning = useRef(false);
@@ -407,7 +424,10 @@ export default function FormulaVideoImportPanel({ projectId, batchId, stepActive
     {reviewFailure && <p role="alert" className="basis-full text-xs text-fail">{reviewFailure}</p>}
   </>;
   const startAnalysis = () => { if (notes) void organize(selectedModelId); };
-  const toolsPanel = <details open={items.length === 0} className={browserStyles.toolsDetails}>
+  const toolsPanel = <>
+    <button type="button" className="btn-secondary mb-1 w-full text-xs"
+      onClick={() => preparationRef.current?.scrollIntoView({ block: 'start' })}>返回准备区</button>
+    <details className={browserStyles.toolsDetails}>
     <summary>导入与分析 · {items.length} 个来源{modelLocked ? ` · ${overallCompleted}/${overallTotal}` : ''}</summary>
     <div className={browserStyles.toolsPopover}>
       {notice}
@@ -415,38 +435,12 @@ export default function FormulaVideoImportPanel({ projectId, batchId, stepActive
       <p className="text-xs leading-5 text-ink-secondary">{desktopBridge
         ? '用桌面原生选择器登记本机原片，不复制、改名或移动文件。分类勾选即保存；没有编号的素材自动获得软件编号，全部可用原片默认参与画面分析和自动归类。'
         : '网页版可继续浏览、分析、分类和核对已有素材。需要新增实拍视频时，请在桌面端添加。'}</p>
-      <fieldset disabled={readOnly} className="contents">{aiControls}</fieldset>
       <fieldset disabled={readOnly} className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-hairline bg-surface px-2 py-1.5">
         <p className="text-xs font-medium text-ink">导入素材</p>
-        {desktopBridge && <div className="flex flex-wrap gap-2">
-          <button type="button" className="btn-secondary" disabled={importBusy || !index} onClick={() => void importLinkedSelection('files')}>选择视频</button>
-          <button type="button" className="btn-secondary" disabled={importBusy || !index} onClick={() => void importLinkedSelection('folder')}>选择文件夹</button>
-        </div>}
         <p className="w-full text-xs leading-5 text-ink-secondary">{desktopBridge
-          ? '登记原片路径，不复制原片。开启预览代理后，代理保存在原片文件夹的 proxy 子目录。'
-          : '网页版不提供上传；请在桌面端添加实拍视频，已有素材可继续浏览、分析、分类和核对。'}</p>
-        {desktopBridge && linkedProgress && <p role="status" className="text-xs text-ink-secondary">
-          {linkedProgress.status === 'processing'
-            ? `正在登记 ${linkedProgress.name}（第 ${linkedProgress.completed + 1} / ${linkedProgress.total} 条）`
-            : linkedProgress.status === 'imported'
-              ? `已登记原片 ${linkedProgress.completed} / ${linkedProgress.total}：${linkedProgress.name}`
-              : linkedProgress.status === 'skipped'
-                ? `已存在 ${linkedProgress.completed} / ${linkedProgress.total}：${linkedProgress.name}`
-                : `登记失败 ${linkedProgress.completed} / ${linkedProgress.total}：${linkedProgress.name}`}
-        </p>}
-        {linkedResult && <p role="status" className="text-xs text-ink-secondary">
-          本次登记 {linkedResult.imported} 个原片，已存在 {linkedResult.skipped} 个，失败 {linkedResult.failed.length} 个。
-        </p>}
-        {linkedBusy && linkedRequestId && <button type="button" className="btn-secondary"
-          onClick={() => { void desktopBridge?.cancelLinkedImport(linkedRequestId); }}>停止本次导入</button>}
-        {desktopBridge && <details className="w-full text-xs text-ink-secondary"><summary className="cursor-pointer">去重与失败处理</summary>
-          <p className="mt-1 max-w-xl">同一路径重复登记会跳过；同内容的其他路径复用素材身份，同名但内容不同分别保存。可选择整个文件夹并包含子目录；代理目录和未完成文件不登记。单条失败不影响其余原片，停止后重新选择可只补未完成的项。</p>
-        </details>}
-        {linkedResult && linkedResult.failed.length > 0 && <ul className="max-h-28 w-full overflow-auto text-xs text-fail">
-          {linkedResult.failed.map((item, i) => <li key={i}>{item.name}：{item.message}</li>)}
-        </ul>}
+          ? '登记原片路径，不复制原片。在页面顶部的「实拍素材」选择视频或文件夹；开启预览代理后，代理保存在原片文件夹的 proxy 子目录。'
+          : '网页版不提供上传；请在桌面端添加实拍视频，已有素材可继续浏览、分析和分类。'}</p>
       </fieldset>
-      {error && <p role="alert" className="mt-2 text-sm text-fail">{error}</p>}
       {analysisError && <p role="alert" className="mt-2 text-sm text-fail">{analysisError}</p>}
       <div className="mt-2 space-y-2 rounded-lg border border-hairline bg-surface px-2 py-1.5">
         <div className="flex flex-wrap items-center gap-2">
@@ -526,11 +520,39 @@ export default function FormulaVideoImportPanel({ projectId, batchId, stepActive
         <ul className="mt-2 max-h-48 overflow-auto">{missing.map(code => <li key={code.logicalCode}>{code.logicalCode}：{code.defined ? '有素材资料，但没有可用视频' : '编号未定义，也没有可用视频'}{code.referencedBy.length ? `，影响 ${code.referencedBy.length} 条脚本` : ''}</li>)}</ul>
       </details>}
     </div>
-  </details>;
+  </details></>;
 
-  return <section className="flex h-full min-h-0 flex-col overflow-hidden" aria-label="实拍视频导入与分析素材">
+  const preparationControl = <FormulaPreparationControl
+    projectId={projectId} batchId={batchId} providerId={aiModelId} readOnly={readOnly}
+    materialCount={view?.items.length ?? 0} detailImageCount={0}
+    aiControls={aiControls} desktopBridge={Boolean(desktopBridge)}
+    linkedBusy={linkedBusy} linkedProgress={linkedProgress} linkedResult={linkedResult}
+    linkedRequestId={linkedRequestId} linkError={error}
+    onImportLinked={kind => importLinkedSelection(kind)}
+    onCancelImport={requestId => { void desktopBridge?.cancelLinkedImport(requestId); }}
+    onChanged={reloadDetails} onEnterScripts={onEnterScripts}
+    onOpenPreviewProxies={() => setProxyDialog({ open: true, firstRun: false })}
+    dynamicGrid={dynamicGrid} actionEvidence={trialActionEvidence}
+    refreshKey={`${view?.revision ?? 0}:${view?.items.length ?? 0}:${index?.bindings?.length ?? 0}:${notes?.revision ?? 0}`} />;
+
+  return <section className="flex h-full min-h-0 flex-col overflow-y-auto" aria-label="实拍视频导入与分析素材" data-formula-step-scroll="0">
     {stepActive && proxyDialog.open && <PreviewProxyDialog projectId={projectId} batchId={batchId} firstRun={proxyDialog.firstRun} readOnly={readOnly}
       onClose={() => setProxyDialog({ open: false, firstRun: false })} />}
+    {stepActive && locateRequest && <div role="status" data-testid="library-locate-banner"
+      className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-2 border-b border-accent/30 bg-accent/10 px-3 py-2 text-xs text-ink backdrop-blur">
+      <p>正在按卖点库候选核对素材 <strong>{locateRequest.logicalCode || locateRequest.assetId}</strong>：已定位到原素材库并选中；可查看原片路径、代理、有效片段与画面详情。</p>
+      <button type="button" className="btn-primary text-xs" data-testid="return-to-selling-points"
+        onClick={() => onReturnToLibrary?.()}>返回卖点库</button>
+    </div>}
+    <div ref={preparationRef} className="shrink-0">
+    <SellingPointPanel active={stepActive} variant="preparation" preparationTop={preparationControl}
+      projectId={projectId} batchId={batchId} materialRevision={inputRevision} readOnly={readOnly}
+      aiModelId={aiModelId} onModelLock={onModelLock} onMaterialChanged={onChanged} onOpenMaterials={() => {}}
+      onLocateMaterial={target => onLocateMaterial?.(target, 'preparation')} returnNonce={returnNonce} />
+    {Boolean(view?.items.length) && <button type="button" className="btn-secondary mx-3 my-1 text-xs"
+      onClick={() => materialsRef.current?.scrollIntoView({ block: 'start' })}>展开素材工作区</button>}
+    </div>
+    <div ref={materialsRef} className="flex h-full min-h-[460px] shrink-0 flex-col overflow-hidden">
     <FormulaMaterialReadinessPanel key={batchId} projectId={projectId} batchId={batchId}
       revisionKey={`${view?.revision ?? 0}:${notes?.revision ?? 0}:${notes?.run?.id ?? ''}:${notes?.run?.state ?? ''}:${notes?.run?.succeeded ?? 0}:${errors.length}`}
       disabled={readOnly || !view?.editable}
@@ -565,7 +587,9 @@ export default function FormulaVideoImportPanel({ projectId, batchId, stepActive
         detailNote={detail}
         onReloadDetails={reloadDetails}
         openDetailsRequest={openDetailsRequest}
+        locateRequest={locateRequest ? { assetId: locateRequest.assetId, nonce: locateRequest.nonce, logicalCode: locateRequest.logicalCode } : null}
       /> : statusPanel ?? <p className="p-4 text-sm text-ink-secondary">正在读取素材资料…</p>}
     </FormulaMaterialReadinessPanel>
+    </div>
   </section>;
 }

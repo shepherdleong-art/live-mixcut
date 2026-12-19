@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb } from '@/lib/db';
 import { assertFormulaApiReady } from '@/lib/live-mixcut/formula/runtime-readiness';
-import { readFormulaSettings, saveFormulaSettings } from '@/lib/live-mixcut/formula/settings-store';
+import { readDraftSettings, readFormulaSettings, saveDraftSettings, saveFormulaSettings } from '@/lib/live-mixcut/formula/settings-store';
 import { BatchDomainError } from '@/lib/live-mixcut/errors';
 import { BATCH_NO_STORE_HEADERS, batchRouteErrorResponse } from '../../../response';
 
@@ -20,7 +20,11 @@ async function context(request: NextRequest, params: Promise<{ id: string }>) {
 
 export async function GET(request: NextRequest, route: { params: Promise<{ id: string }> }) {
   try {
-    const { view } = await context(request, route.params);
+    const { view, db, id, projectId } = await context(request, route.params);
+    if (request.nextUrl.searchParams.has('draftRunId')) {
+      const draft = readDraftSettings(db, projectId, id);
+      if (draft?.runId === request.nextUrl.searchParams.get('draftRunId')) view.draft = draft;
+    }
     return NextResponse.json(view, { headers: BATCH_NO_STORE_HEADERS });
   } catch (error) { return batchRouteErrorResponse(error, 'formula_settings_read_failed', '无法读取生成设置'); }
 }
@@ -45,6 +49,10 @@ export async function PUT(request: NextRequest, route: { params: Promise<{ id: s
     try { body = JSON.parse(Buffer.concat(chunks).toString('utf8')); }
     catch { throw new BatchDomainError('invalid_input', '生成设置格式不正确'); }
     if (!body || typeof body !== 'object' || Array.isArray(body)) throw new BatchDomainError('invalid_input', '生成设置格式不正确');
+    if (body.runId) {
+      const draftView = await saveDraftSettings(db, projectId, id, body, request.signal);
+      return NextResponse.json(draftView, { headers: BATCH_NO_STORE_HEADERS });
+    }
     const view = await saveFormulaSettings(db, projectId, id, { expectedInputRevision: body.expectedInputRevision,
       expectedSettingsRevision: body.expectedSettingsRevision, scriptsSessionId: body.scriptsSessionId, settings: body.settings, signal: request.signal });
     return NextResponse.json(view, { headers: BATCH_NO_STORE_HEADERS });

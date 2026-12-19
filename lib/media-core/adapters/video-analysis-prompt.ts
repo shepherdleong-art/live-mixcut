@@ -3,6 +3,7 @@
  * 模型只回帧编号，找出最关键的那一下从哪一帧开始（任务 08）。
  */
 import { formulaMaterialFolderPrompt } from '../../live-mixcut/formula/material-folders.ts';
+import type { SellingPointVisionContext } from '../../live-mixcut/formula/material-selling-point-evidence.ts';
 
 export interface VideoActionFrame { index: number; timeUs: number }
 
@@ -135,6 +136,12 @@ export const VIDEO_ANALYSIS_SYSTEM_PROMPT = '你是短视频剪辑助理，帮�
   + '只根据图片里实际看得到的内容判断；文件名和素材表只说明这段素材想拍什么，图里看不到就如实说没看到。'
   + '用途只能从给定的固定文件夹词表里选，可以是零个或多个，不能自造名称。严格返回 JSON。';
 
+/** 方案 C 定向首轮（工单 03）：独立分图 + 已核验卖点可见要求；要求文字不是画面证据。 */
+export const VIDEO_SELLING_POINT_ANALYSIS_SYSTEM_PROMPT = VIDEO_ANALYSIS_SYSTEM_PROMPT
+  + '带卖点的定向首轮只发送独立分图：必须逐项给出每个可见要求的证据；卖点标题和要求文字只说明要找什么，不是画面证据，'
+  + '画面里看不到、看不清、被遮挡、景别/部位/主体不符或方向相反时如实写不支持或待确认及原因，不能因为要求已给出就判支持。'
+  + '方向不能猜：拉开≠拉合、放入≠取出、坐下≠起身、轻抚≠叩击/敲击；每个结论必须引用实际支持它的图片编号。';
+
 export const VIDEO_GRID_ANALYSIS_SYSTEM_PROMPT = [
   VIDEO_ANALYSIS_SYSTEM_PROMPT,
   '用画面中能辨认的具体人物动作、物品和使用方式填写 summary 和 action。',
@@ -162,6 +169,8 @@ export function buildVideoAnalysisPrompt(input: {
   denseTail?: { frames: ReadonlyArray<{ frameId: string; timeUs: number }>; interval: { startUs: number; endUs: number } };
   /** 可选参考：本次任务若已存在卖点库，只作参考，不作为画面证据。 */
   sellingPointLibrary?: readonly string[];
+  /** 方案 C 定向首轮：已核验卖点库的可见画面要求（版本化 ID + 文本；只说明要找什么，不是画面证据）。 */
+  sellingPointVision?: SellingPointVisionContext;
   /** opt-in：额外返回版本化动作/状态事实列表（保留旧 action 不变）。 */
   actionEvidence?: boolean;
 }): string {
@@ -187,11 +196,32 @@ export function buildVideoAnalysisPrompt(input: {
       '逐格取证：先单独写每格看得见的物体结构、材质部件、手或工具动作、动作后的物理结果，再写相邻格的差异。'
         + '特写与验证镜头（水珠、刮擦、圆孔翻板、开合结构、五金件）要写清「从哪一格到哪一格发生了什么变化」，不要只给结论。'
         + '禁止用「使用物品」「轻触」「操作」「展示」「体验」代替可见事实，至少写出一个具体部件、材质或变化，并在结论后用括号引用格号。',
-    ] : [`下面按时间顺序给出 ${input.frames.length} 张图，每 ${(input.stepUs / 1_000_000).toFixed(2)} 秒一张；每张图前面写了编号和时间。`]),
+    ] : [
+      input.sellingPointVision
+        ? `下面按时间顺序给出 ${input.frames.length} 张独立分图（每张图对应一个时间点，不合并成一张）；它们从真实视频流第一帧到最后一帧均匀抽取，每张图前写了编号和原片相对时间。`
+        : `下面按时间顺序给出 ${input.frames.length} 张图，每 ${(input.stepUs / 1_000_000).toFixed(2)} 秒一张；每张图前面写了编号和时间。`,
+      ...(input.sellingPointVision?.requirements.length ? [
+        '分图时间：' + input.frames.map(frame => videoActionFrameLabel(frame)).join('、'),
+      ] : []),
+    ]),
     ...(input.sellingPointLibrary?.length ? [
       '',
       '可选参考：本次任务已有的卖点库（只作参考，不是画面证据；画面里看不到就不能照抄）：',
       ...input.sellingPointLibrary.map(point => `- ${point}`),
+    ] : []),
+    ...(input.sellingPointVision?.requirements.length ? [
+      '',
+      '本任务已核验发布的卖点库给出以下可见画面要求（要求编号和文字只说明要找什么，不是画面证据；画面没看到就不能判支持）：',
+      ...input.sellingPointVision.requirements.map(requirement =>
+        `- 要求ID ${requirement.id}（主题 ${requirement.themeTitle}，主题ID ${requirement.themeId}）：${requirement.text}`),
+      '逐项输出 sellingPointEvidence 数组：',
+      '{"requirementId":"要求ID","status":"supported|partial|uncertain|unsupported","seen":false,"evidenceFrames":[1],"subject":"","part":"","direction":"","observedAction":"","result":"","reason":"","uncertainReasons":[]}',
+      '规则：',
+      '- 只按这次实际看到的图片判断；卖点标题、要求文字、文件名、素材表都只作寻找线索，不能当成看到画面。',
+      `- 每个已知要求最多一条；只能引用本次 1～${input.frames.length} 号图，图号必须有效且不重复；supported/partial 必须给出支持它的图号（时间由程序按图号计算）。`,
+      '- supported 仅当画面明确看到主体、部位、动作、方向和结果均符合要求；只看到一部分填 partial；遮挡、景别/部位/主体不符、方向不明或有疑点填 uncertain 或 unsupported，并在 uncertainReasons/reason 写明原因。',
+      '- 方向不能猜：拉开≠拉合、放入≠取出、坐下≠起身、轻抚≠叩击/敲击；反方向或另一种动作不能填 supported。',
+      '- 画面没有证明时，不能因为卖点要求已经给出就判为命中；未返回的已知要求程序会记为待确认。',
     ] : []),
     '',
     ...(input.combinedBoundary ? [
@@ -258,6 +288,7 @@ export function buildVideoAnalysisPrompt(input: {
       + (input.combinedBoundary ? ',"effectiveRange":{"continuous":null,"start":{"frame":null,"certainty":"uncertain","reason":""},"end":{"frame":null,"certainty":"uncertain","reason":""}}' : '')
       + (input.actionEvidence ? ',"actions":[{"kind":"discrete","subject":"","location":null,"action":"","beforeStates":[],"afterStates":[],"startFrame":1,"doneFrame":2,"observedFromFrame":1,"endFrame":3,"evidenceFrames":[1,2],"uncertainReasons":[]}]' : '')
       + (denseTail ? ',"finalSecond":null' : '')
+      + (input.sellingPointVision?.requirements.length ? ',"sellingPointEvidence":[{"requirementId":"","status":"uncertain","seen":false,"evidenceFrames":[],"subject":null,"part":null,"direction":null,"observedAction":null,"result":null,"reason":"","uncertainReasons":[]}]' : '')
       + '}',
   ].join('\n');
 }

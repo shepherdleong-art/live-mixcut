@@ -10,7 +10,9 @@ import { setTimeout as delay } from 'node:timers/promises';
 import Database from 'better-sqlite3';
 import type {
   ViralSellingPointVisionModel, ViralRawPageExtraction, ViralOrganizedPoint, ViralPointFact,
+  ViralSellingPointSummaryDraft, ViralSellingPointSummaryInputGroup,
 } from '../lib/live-mixcut/viral/selling-points.ts';
+import type { ViralSellingPointLimit } from '../lib/live-mixcut/viral/selling-point-rules.ts';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'viral-selling-points-'));
 process.env.LIVE_MIXCUT_DATA_ROOT = root;
@@ -230,6 +232,9 @@ try {
     extract: (input: { pageIndex: number; startIndex: number; signal: AbortSignal }) => Promise<ViralRawPageExtraction>;
     recheckQuote?: (claim: string) => string | null;
     organize?: (facts: ViralPointFact[]) => ViralOrganizedPoint[];
+    summarize?: (input: {
+      groups: ViralSellingPointSummaryInputGroup[]; productContext: string; signal: AbortSignal; feedback?: string;
+    }) => ViralSellingPointSummaryDraft | Promise<ViralSellingPointSummaryDraft>;
   }): ViralSellingPointVisionModel {
     return {
       id: options.id ?? 'fake-selling-vision',
@@ -242,6 +247,7 @@ try {
         detail: '座垫厚 12cm，长时间坐也稳；内芯采用小 Q 簧。',
         factIds: facts.map(fact => fact.id),
       }],
+      ...(options.summarize ? { summarize: async input => options.summarize!(input) } : {}),
     };
   }
   const baselinePages: Record<number, ViralRawPageExtraction> = {
@@ -337,6 +343,12 @@ try {
   assert.throws(() => sp.updateSellingPointChecks(db, 'p', {
     libraryId: latestLibraryId, expectedRevision: 2, checks: [{ pointId: 'not-a-point', checked: true }],
   }), /不存在/);
+  // 工单 07：历史版本只读回看，不能用最新修订改写旧版本勾选，也不能串改最新版本。
+  assert.throws(() => sp.updateSellingPointChecks(db, 'p', {
+    libraryId: firstLibraryId, expectedRevision: spView.revision, checks: [{ pointId: firstPointId, checked: false }],
+  }), /历史版本|只读|最新/, '历史版本勾选不可写');
+  assert.equal(sp.readSellingPointsView(db, 'p', firstLibraryId).points[0]?.checked, true, '旧版本勾选保持原样');
+  assert.equal(sp.readSellingPointsView(db, 'p', latestLibraryId).points[0]?.checked, false, '最新版本勾选不被旧版本写入影响');
 
   // 4.1 整理三次都写了事实里没有的数字时，保留分组、把详解换回事实句，别让整轮提取白跑。
   const repairOrganizeCalls: string[] = [];
@@ -786,6 +798,15 @@ try {
           reply = Array.isArray(prompt.items)
             ? { items: prompt.items.map((item: { itemId: string; claim: string }) => ({ itemId: item.itemId, evidenceQuote: item.claim })) }
             : { quote: prompt.claim };
+        } else if (prompt.task === 'summarize_product_selling_points') {
+          const groupIds = (prompt.groups as Array<{ id: string }>).map(group => group.id);
+          reply = {
+            productSummary: '产品包含坐垫结构。',
+            themes: [{
+              title: '坐垫结构', detail: '支撑坐垫', kind: 'core', groupIds,
+              visibleRequirements: [{ text: '看坐垫支撑结构', groupIds }],
+            }],
+          };
         } else {
           assert.equal(prompt.task, 'organize_product_selling_points');
           feedback.push(prompt.feedback);
@@ -1673,6 +1694,590 @@ try {
 
     const recovered = await runConcurrencyProject('retry-concurrency-recover', 2, 1);
     assert.equal(recovered.maxAfterFailure, 2, '连续成功后恢复回原并发上限');
+  }
+
+  // 19. 跨批全局归纳：30 条已核验事实分两批整理后做一次全局归纳；概括/主题/可见要求/仅资料/事实引用/证据位置分开保存。
+  {
+    const project = 'summary-xc2a-batches';
+    seedLiveMixcutProjects({ db }, [project]);
+    await importDetailPageImage(db, project, { sourceName: 'XC2A-详情.jpg', bytes: pageA });
+    const overrides: Record<number, { title: string; fact: string; evidenceQuote: string; limits: ViralSellingPointLimit[] }> = {
+      0: { title: '加高软包', fact: '加高软包床头，靠背高度 104cm', evidenceQuote: '加高软包床头 靠背高度 104cm 仅 XC2A 款', limits: [{ kind: 'model', text: '仅 XC2A 款' }] },
+      5: { title: '波浪床头', fact: '床头采用波浪造型', evidenceQuote: '床头采用波浪造型', limits: [{ kind: 'model', text: '仅 XC2A 款' }] },
+      18: { title: '松木排骨架配置一', fact: '排骨架宽 147 mm，采用 11 根新西兰松木', evidenceQuote: '147 mm 11 根新西兰松木 适用配置：A 排骨架', limits: [{ kind: 'spec', text: '适用配置：A 排骨架' }] },
+      19: { title: '搭配床头柜', fact: '可搭配 XC1B-A 床头柜，带一个抽屉', evidenceQuote: '搭配 XC1B-A 床头柜 带一个抽屉 XC1B-A 床头柜为搭配商品，不属于 XC2A 床的配置', limits: [{ kind: 'model', text: 'XC1B-A 床头柜为搭配商品，不属于 XC2A 床的配置' }] },
+      20: { title: '肩颈承托', fact: '加高软包向后靠可承托肩颈', evidenceQuote: '加高软包 向后靠 承托肩颈', limits: [{ kind: 'model', text: '仅 XC2A 款' }] },
+      22: { title: '芬兰松排骨架配置二', fact: '排骨架宽 100 mm，采用 15 根芬兰松木', evidenceQuote: '100 mm 15 根芬兰松木 适用配置：B 排骨架', limits: [{ kind: 'spec', text: '适用配置：B 排骨架' }] },
+      23: { title: '靠背高度资料', fact: '另一版本标注靠背高度 108cm', evidenceQuote: '靠背高度 108cm 仅 XC2A-B 款', limits: [{ kind: 'model', text: '仅 XC2A-B 款' }] },
+      25: { title: '波浪造型床头', fact: '床头拱顶带波浪造型', evidenceQuote: '波浪造型床头 拱顶', limits: [{ kind: 'model', text: '仅 XC2A 款' }] },
+    };
+    const fillerLabels = '甲乙丙丁戊己庚辛壬癸子丑寅卯辰巳午未申酉戌亥';
+    let fillerCursor = 0;
+    const xc2aFacts = Array.from({ length: 30 }, (_, index) => {
+      const override = overrides[index];
+      if (override) return override;
+      const label = fillerLabels[fillerCursor++]!;
+      return {
+        title: `床身资料${label}`, fact: `说明资料${label}${label}`, evidenceQuote: `卧室说明${label}${label}`,
+        limits: [{ kind: 'other' as const, text: `限定${label}` }],
+      };
+    });
+    const organizeBatches: string[][] = [];
+    const summaryInputs: Array<{
+      groupCount: number; titles: string[]; factIds: string[][]; limitTexts: string[]; productContext: string;
+    }> = [];
+    const xc2aModel = makeModel({
+      id: 'summary-xc2a-model',
+      extract: async () => ({
+        productName: '轻法式软包木床 XC2A', category: '床', brand: '林氏家居',
+        points: xc2aFacts.map((fact, index) => ({
+          title: fact.title, fact: fact.fact, evidenceQuote: fact.evidenceQuote, limits: fact.limits,
+          tileRefs: [`tile_${(index % 2) + 1}`], confidence: 'high',
+        })),
+      }),
+      recheckQuote: claim => claim,
+      organize: facts => {
+        organizeBatches.push(facts.map(fact => fact.id));
+        return facts.map(fact => ({ title: fact.title, detail: fact.fact, factIds: [fact.id] }));
+      },
+      summarize: input => {
+        summaryInputs.push({
+          groupCount: input.groups.length, titles: input.groups.map(group => group.title),
+          factIds: input.groups.map(group => group.factIds), limitTexts: input.groups.map(group => group.limits.map(limit => limit.text).join('|')),
+          productContext: input.productContext,
+        });
+        const g = (...titles: string[]) => titles.map(title => {
+          const group = input.groups.find(item => item.title === title);
+          assert(group, `归纳输入应包含 ${title}`);
+          return group!.id;
+        });
+        const used = new Set(['加高软包', '肩颈承托', '靠背高度资料', '波浪床头', '波浪造型床头', '松木排骨架配置一', '芬兰松排骨架配置二', '搭配床头柜']);
+        return {
+          productSummary: '这款 XC2A 床以加高软包与波浪床头为特点，排骨架配置分款可选。',
+          themes: [
+            {
+              title: '加高软包，坐靠时托住肩颈',
+              detail: '加高软包用于坐靠承托肩颈；靠背高度有不同资料表述，引用数字前需核对原文。',
+              kind: 'core', groupIds: g('加高软包', '肩颈承托', '靠背高度资料'),
+              visibleRequirements: [{ text: '人物向后靠，侧面看肩颈与软包接触的位置', groupIds: g('加高软包', '肩颈承托') }],
+            },
+            {
+              title: '波浪床头与复古造型', detail: '床头为带拱顶的波浪造型。', kind: 'core',
+              groupIds: g('波浪床头', '波浪造型床头'),
+              visibleRequirements: [{ text: '床头正面看拱顶与波浪造型', groupIds: g('波浪床头', '波浪造型床头') }],
+            },
+            {
+              title: '床架支撑与可选配置',
+              detail: '配置一排骨架宽 147 mm，11 根新西兰松木；配置二排骨架宽 100 mm，15 根芬兰松木。',
+              kind: 'core', groupIds: g('松木排骨架配置一', '芬兰松排骨架配置二'),
+              visibleRequirements: [{ text: '掀开床垫看排骨架木条与根数', groupIds: g('松木排骨架配置一', '芬兰松排骨架配置二') }],
+            },
+            {
+              title: '搭配 XC1B-A 床头柜', detail: '可搭配 XC1B-A 床头柜，带一个抽屉；属于搭配商品。',
+              kind: 'info_only', groupIds: g('搭配床头柜'),
+            },
+            {
+              title: '其余床身资料', detail: '其余床身资料仅作写稿依据。', kind: 'info_only',
+              groupIds: input.groups.filter(group => !used.has(group.title)).map(group => group.id),
+            },
+          ],
+        };
+      },
+    });
+    const summarized = await sp.organizeSellingPointExtraction(db, project, { expectedRevision: 0 }, xc2aModel);
+    assert.equal(summarized.run?.state, 'completed', summarized.run?.message ?? '跨批归纳应完成');
+    assert.equal(organizeBatches.length, 2, '30 条事实按每批不超过 20 条拆成两批');
+    assert.equal(summaryInputs.length, 1, '跨批整理后只做一次全局归纳');
+    assert.equal(summaryInputs[0]!.groupCount, 30, '全局归纳看到全部组');
+    assert.match(summaryInputs[0]!.productContext, /XC2A/);
+    assert(summaryInputs[0]!.limitTexts.some(text => text.includes('适用配置：A 排骨架')), '归纳输入带每组的限定');
+    assert(summaryInputs[0]!.factIds.every(ids => ids.length > 0), '归纳输入带每组事实编号');
+    assert.equal(summarized.points.length, 30, '每条可勾选事实仍独立保存');
+    const summary = summarized.summary;
+    assert(summary, '必须保存产品概括和主题，而不是只存展示字符串');
+    assert.equal(summary.version, 'viral-selling-point-summary/1');
+    assert.match(summary.productSummary, /XC2A/);
+    assert.equal(summarized.library?.summary?.productSummary, summary.productSummary, '版本读回同一份摘要');
+    assert.equal(summary.themes.length, 5);
+    const factIds = new Set(summarized.points.map(point => point.id));
+    const referenced = summary.themes.flatMap(theme => theme.factIds);
+    assert.equal(referenced.length, 30, '每条事实恰好被一个主题引用');
+    assert.equal(new Set(referenced).size, 30, '事实引用无重复');
+    assert([...referenced].every(id => factIds.has(id)), '事实引用全部指向本版本已保存事实');
+    assert.deepEqual([...referenced].sort(), [...factIds].sort(), '无失联引用');
+    const idsOfTitles = (...titles: string[]) => titles.map(title => {
+      const point = summarized.points.find(item => item.title === title);
+      assert(point, `应有事实 ${title}`);
+      return point!.id;
+    });
+    const foamTheme = summary.themes.find(theme => theme.title.includes('加高软包'));
+    assert(foamTheme, '加高软包与肩颈承托合并成一个主题');
+    assert.deepEqual([...foamTheme!.factIds].sort(), idsOfTitles('加高软包', '肩颈承托', '靠背高度资料').sort(),
+      '跨批重复的同一购买理由合并到同一标题并保留全部依据');
+    assert.equal(summary.themes.filter(theme => theme.title.includes('波浪')).length, 1, '波浪床头只列一次');
+    const waveTheme = summary.themes.find(theme => theme.title.includes('波浪'))!;
+    assert.deepEqual([...waveTheme.factIds].sort(), idsOfTitles('波浪床头', '波浪造型床头').sort(), '波浪主题保留两处引用');
+    assert.equal(foamTheme!.kind, 'core');
+    assert(foamTheme!.visibleRequirements.length >= 1, '核心卖点带可见画面要求');
+    assert(foamTheme!.visibleRequirements.every(req => req.id.length > 0 && req.factIds.length > 0
+      && req.factIds.every(id => foamTheme!.factIds.includes(id))), '可见要求 ID 与事实引用都在本主题内');
+    const frameTheme = summary.themes.find(theme => theme.title.includes('床架支撑'));
+    assert(frameTheme, '不同款排骨架归入同一支撑主题但事实仍分开');
+    assert.deepEqual([...frameTheme!.factIds].sort(), idsOfTitles('松木排骨架配置一', '芬兰松排骨架配置二').sort());
+    assert.match(frameTheme!.detail, /147 mm/, '配置一尺寸保留');
+    assert.match(frameTheme!.detail, /100 mm/, '配置二尺寸保留');
+    const slabA = summarized.points.find(point => point.title === '松木排骨架配置一')!;
+    const slabB = summarized.points.find(point => point.title === '芬兰松排骨架配置二')!;
+    assert.equal(slabA.factText, '排骨架宽 147 mm，采用 11 根新西兰松木');
+    assert.deepEqual(slabA.limits, [{ kind: 'spec', text: '适用配置：A 排骨架' }], '配置一的限定只跟配置一');
+    assert.equal(slabB.factText, '排骨架宽 100 mm，采用 15 根芬兰松木');
+    assert.deepEqual(slabB.limits, [{ kind: 'spec', text: '适用配置：B 排骨架' }], '配置二的限定只跟配置二');
+    const nightstandTheme = summary.themes.find(theme => theme.title.includes('XC1B-A'));
+    assert(nightstandTheme, '搭配床头柜单独成资料主题');
+    assert.equal(nightstandTheme!.kind, 'info_only');
+    assert.deepEqual(nightstandTheme!.visibleRequirements, [], '仅资料主题不要求实拍画面');
+    assert.equal(frameTheme!.factIds.includes(idsOfTitles('搭配床头柜')[0]), false, '搭配床头柜不并入床架配置');
+    const restTheme = summary.themes.find(theme => theme.title === '其余床身资料');
+    assert.equal(restTheme?.kind, 'info_only');
+    assert.deepEqual(restTheme?.visibleRequirements, []);
+    const uid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+    assert(summary.themes.every(theme => uid.test(theme.id)), '主题 ID 是稳定 UUID');
+    const visibleRequirements = sp.listSellingPointVisibleRequirements(summary);
+    assert.equal(visibleRequirements.length, 3, '三条核心主题各有一个可见要求，可单独读取');
+    assert(visibleRequirements.every(req => uid.test(req.id) && uid.test(req.themeId) && req.themeTitle && req.factIds.length > 0));
+    const foamPoint = summarized.points.find(point => point.title === '加高软包')!;
+    assert.equal(foamPoint.checked, true, '新版本事实默认独立勾选');
+    assert.deepEqual(foamPoint.limits, [{ kind: 'model', text: '仅 XC2A 款' }], '事实限定原样保留');
+    assert.equal(foamPoint.evidence, '加高软包床头 靠背高度 104cm 仅 XC2A 款', '详情页原文依据保留');
+    assert.deepEqual(foamPoint.evidenceRefs, [{ pageIndex: 0, tileRef: 'tile_1' }], '事实带页码与切片证据位置');
+    assert.equal(foamPoint.factText, '加高软包床头，靠背高度 104cm');
+    assert.equal(summarized.run?.counts.modelCalls, 9, '1 次看图 + 5 次带数字/型号核验 + 2 次整理 + 1 次归纳');
+  }
+
+  // 20. 只勾选部分事实：补摘要/升级不隐式全选，未勾选同组事实不被摘要带回；旧库无摘要可浏览；版本绑定。
+  {
+    const project = 'summary-selection-upgrade';
+    seedLiveMixcutProjects({ db }, [project]);
+    await importDetailPageImage(db, project, { sourceName: '选择升级.jpg', bytes: pageA });
+    const facts = [
+      { title: '加高软包', fact: '加高软包床头', evidenceQuote: '加高软包床头', limits: [] as ViralSellingPointLimit[] },
+      { title: '肩颈承托', fact: '靠背可承托肩颈', evidenceQuote: '靠背承托肩颈', limits: [] as ViralSellingPointLimit[] },
+      { title: '波浪床头', fact: '床头采用波浪造型', evidenceQuote: '床头采用波浪造型', limits: [] as ViralSellingPointLimit[] },
+      { title: '床头置物', fact: '床头可放绘本', evidenceQuote: '床头可放置绘本', limits: [] as ViralSellingPointLimit[] },
+    ];
+    const summaryFor = (groups: ViralSellingPointSummaryInputGroup[], suffix = ''): ViralSellingPointSummaryDraft => {
+      const idOf = (title: string) => {
+        const group = groups.find(item => item.title === title);
+        assert(group, `归纳输入缺少 ${title}`);
+        return group!.id;
+      };
+      const foamGroups = [idOf('加高软包'), idOf('肩颈承托')];
+      return {
+        productSummary: '这款床有加高软包、波浪床头和床头置物位置。',
+        themes: [
+          {
+            title: `加高软包与肩颈承托${suffix}`, detail: '加高软包用于坐靠并承托肩颈。', kind: 'core',
+            groupIds: foamGroups,
+            visibleRequirements: [{ text: '人物向后靠，侧面看肩颈与软包接触', groupIds: foamGroups }],
+          },
+          {
+            title: `波浪床头${suffix}`, detail: '床头采用波浪造型。', kind: 'core', groupIds: [idOf('波浪床头')],
+            visibleRequirements: [{ text: '床头正面看波浪造型', groupIds: [idOf('波浪床头')] }],
+          },
+          {
+            title: `床头置物资料${suffix}`, detail: '床头可放绘本。', kind: 'info_only', groupIds: [idOf('床头置物')],
+          },
+        ],
+      };
+    };
+    const makeSelectionModel = (summarizeCalls: string[], suffix = '') => makeModel({
+      id: 'summary-selection-model',
+      extract: async () => ({
+        productName: '轻法式木床 XC2A', category: '床', brand: '林氏家居',
+        points: facts.map(item => ({
+          title: item.title, fact: item.fact, evidenceQuote: item.evidenceQuote, limits: item.limits,
+          tileRefs: ['tile_1'], confidence: 'high',
+        })),
+      }),
+      organize: inputFacts => inputFacts.map(fact => ({ title: fact.title, detail: fact.fact, factIds: [fact.id] })),
+      summarize: input => {
+        summarizeCalls.push('summarize');
+        return summaryFor(input.groups, suffix);
+      },
+    });
+    const firstCalls: string[] = [];
+    const initial = await sp.organizeSellingPointExtraction(db, project, { expectedRevision: 0 }, makeSelectionModel(firstCalls));
+    assert.equal(initial.run?.state, 'completed', initial.run?.message ?? '初始抽取应完成');
+    assert.equal(firstCalls.length, 1);
+    assert.equal(initial.points.length, 4);
+    assert.equal(initial.points.every(point => point.checked), true, '新版本事实默认独立勾选');
+    const libraryId = initial.library!.id;
+    const factId = (title: string, view: typeof initial) => {
+      const point = view.points.find(item => item.title === title);
+      assert(point, `应有事实 ${title}`);
+      return point!.id;
+    };
+    const shoulderId = factId('肩颈承托', initial);
+    const checked = sp.updateSellingPointChecks(db, project, {
+      libraryId, expectedRevision: initial.revision, checks: [{ pointId: shoulderId, checked: false }],
+    });
+    assert.equal(checked.points.find(point => point.title === '肩颈承托')?.checked, false);
+    assert.equal(checked.points.filter(point => point.checked).length, 3, '只取消一条，不隐式保持全选');
+    assert.deepEqual(checked.summary, initial.summary, '改勾选不改摘要内容');
+    assert.equal(sp.checkedSellingPointFacts(checked).length, 3);
+    assert.equal(sp.checkedSellingPointFacts(checked).some(point => point.id === shoulderId), false, '未勾选事实不进入写稿事实');
+    const checkedThemes = sp.checkedSellingPointThemes(checked);
+    assert.deepEqual(checkedThemes.map(theme => theme.title), ['波浪床头', '床头置物资料'],
+      '部分勾选的主题整组不进入写稿上下文，完全选中的主题保留');
+    const writeContext = sp.sellingPointWriteContext(checked);
+    assert.equal(writeContext.facts.length, 3);
+    assert.deepEqual(writeContext.themes.map(theme => theme.title), ['波浪床头', '床头置物资料']);
+    assert.equal(writeContext.productSummary, null, '有未勾选事实时不返回覆盖全库的产品概括');
+    const serializedContext = JSON.stringify(writeContext);
+    assert.doesNotMatch(serializedContext, /肩颈承托|背可承托肩颈|加高软包与肩颈承托/, '未勾选同组事实不能被摘要标题或详解带回');
+    writeContext.facts[0]!.factText = '调用方篡改';
+    assert.notEqual(checked.points.find(point => point.id === writeContext.facts[0]!.id)!.factText, '调用方篡改',
+      '写稿上下文返回副本，不能反写商品事实');
+    assert.equal(sp.checkedSellingPointThemes({ ...checked, summary: null }).length, 0, '无摘要旧库仍可只读事实，主题为空');
+
+    // 模拟升级前的旧库：reportJson 没有 summary，但已有勾选、限定和证据位置。
+    const row = db.prepare('SELECT reportJson FROM live_mixcut_viral_selling_point_libraries WHERE id=?')
+      .get(libraryId) as { reportJson: string };
+    const legacyReport = JSON.parse(row.reportJson) as Record<string, unknown>;
+    delete legacyReport.summary;
+    db.prepare('UPDATE live_mixcut_viral_selling_point_libraries SET reportJson=? WHERE id=?')
+      .run(JSON.stringify(legacyReport), libraryId);
+    const legacyBefore = db.prepare('SELECT reportJson FROM live_mixcut_viral_selling_point_libraries WHERE id=?')
+      .get(libraryId) as { reportJson: string };
+    const callsBeforeRead = firstCalls.length;
+    const legacyView = sp.readSellingPointsView(db, project, libraryId);
+    assert.equal(legacyView.summary, null, '旧库无摘要按 null 读取');
+    assert.equal(legacyView.library?.summary, null);
+    assert.equal(legacyView.points.length, 4, '旧库没有摘要仍可浏览每条事实');
+    assert.equal(legacyView.points.find(point => point.id === shoulderId)?.checked, false, '旧库保留原部分勾选');
+    assert.deepEqual(legacyView.points.find(point => point.id === shoulderId)?.limits, []);
+    assert.equal(legacyView.points.some(point => point.evidenceRefs.length > 0), true, '旧库事实仍能读证据位置');
+    assert.equal(firstCalls.length, callsBeforeRead, '读取旧库不会自动触发付费模型调用');
+    const legacyAfter = db.prepare('SELECT reportJson FROM live_mixcut_viral_selling_point_libraries WHERE id=?')
+      .get(libraryId) as { reportJson: string };
+    assert.equal(legacyAfter.reportJson, legacyBefore.reportJson, '读取旧库不写库');
+
+    // 补摘要失败：旧报告、空摘要状态和部分勾选都不被改写。
+    const failingUpgrade = makeModel({
+      id: 'summary-selection-model',
+      extract: async () => { throw new Error('补摘要不应重新提取'); },
+      summarize: () => { throw new Error('模拟归纳失败'); },
+    });
+    await assert.rejects(() => sp.summarizeSellingPointLibrary(db, project,
+      { libraryId, expectedRevision: checked.revision }, failingUpgrade));
+    const afterFailedUpgrade = db.prepare('SELECT reportJson FROM live_mixcut_viral_selling_point_libraries WHERE id=?')
+      .get(libraryId) as { reportJson: string };
+    assert.equal(afterFailedUpgrade.reportJson, legacyBefore.reportJson, '补摘要失败不改写旧报告');
+    const viewAfterFailedUpgrade = sp.readSellingPointsView(db, project, libraryId);
+    assert.equal(viewAfterFailedUpgrade.summary, null);
+    assert.equal(viewAfterFailedUpgrade.points.find(point => point.id === shoulderId)?.checked, false, '补摘要失败不改勾选');
+
+    // 显式补摘要：只调用文本归纳，不重新提取，不动 checked / factText / limits / pointMeta。
+    const upgradeCalls: string[] = [];
+    const upgradeModel = makeModel({
+      id: 'summary-selection-model',
+      extract: async () => { throw new Error('补摘要不应重新提取详情页图片'); },
+      organize: () => { throw new Error('补摘要不应重新整理事实'); },
+      summarize: input => {
+        upgradeCalls.push('summarize');
+        return summaryFor(input.groups, '升级');
+      },
+    });
+    const upgraded = await sp.summarizeSellingPointLibrary(db, project,
+      { libraryId, expectedRevision: checked.revision }, upgradeModel);
+    assert.equal(upgradeCalls.length, 1, '只发一次纯文本归纳调用');
+    assert.equal(upgraded.points.length, 4, '补摘要不新增/删除事实');
+    assert.deepEqual(upgraded.points.map(point => point.id), initial.points.map(point => point.id), '事实身份和版本内引用不变');
+    assert.equal(upgraded.points.find(point => point.id === shoulderId)?.checked, false, '补摘要后原有部分勾选不被重置为全选');
+    assert.equal(upgraded.points.filter(point => point.checked).length, 3);
+    assert.equal(upgraded.summary?.themes[0]?.title, '加高软包与肩颈承托升级');
+    assert.equal(upgraded.library?.report.pointMeta?.[shoulderId]?.evidenceRefs?.[0]?.tileRef, 'tile_1', '原有证据位置保留');
+    const upgradedSummaryJson = JSON.stringify(upgraded.summary);
+    const upgradedThemeIds = upgraded.summary!.themes.map(theme => theme.id);
+
+    // 再次提取生成新版本：新版本有独立主题 ID，旧版本摘要和部分勾选保持只读不变。
+    const secondCalls: string[] = [];
+    const second = await sp.organizeSellingPointExtraction(db, project,
+      { expectedRevision: upgraded.revision }, makeSelectionModel(secondCalls, '第二版'));
+    assert.equal(second.run?.state, 'completed', second.run?.message ?? '第二版应完成');
+    assert.equal(second.revision, upgraded.revision + 1);
+    assert.equal(second.points.every(point => point.checked), true, '新版本按既有语义默认全选');
+    assert.deepEqual(second.summary?.themes.map(theme => theme.id).every(id => !upgradedThemeIds.includes(id)), true,
+      '主题 ID 绑定各自版本，不复用旧版本 ID');
+    const oldViewAgain = sp.readSellingPointsView(db, project, libraryId);
+    assert.equal(JSON.stringify(oldViewAgain.summary), upgradedSummaryJson, '新版本发布不修改旧版本摘要');
+    assert.equal(oldViewAgain.points.find(point => point.id === shoulderId)?.checked, false, '旧版本部分勾选保持');
+    assert.equal(oldViewAgain.library?.revision, upgraded.revision, '回看旧版本仍指向旧版本');
+    assert.equal(oldViewAgain.revision, second.revision, '视图的 revision 表示当前最新可用版本号');
+    assert.equal(second.summary?.themes.length, 3);
+    assert.equal(JSON.stringify(oldViewAgain.summary) === JSON.stringify(second.summary), false);
+  }
+
+  // 21. 摘要漏项/越界/未核验数字/功效/型号/截断/中断：不发布半成品，旧版持续可用；显式续提可恢复，不自动重提。
+  {
+    const project = 'summary-failure-recovery';
+    seedLiveMixcutProjects({ db }, [project]);
+    await importDetailPageImage(db, project, { sourceName: '摘要恢复.jpg', bytes: pageA });
+    const failurePage: ViralRawPageExtraction = {
+      productName: '轻法式木床 XC2A', category: '床', brand: '林氏家居', points: [
+        { title: '加高软包', fact: '加高软包床头', evidenceQuote: '加高软包床头', tileRefs: ['tile_1'], limits: [], confidence: 'high' },
+        { title: '波浪床头', fact: '床头采用波浪造型', evidenceQuote: '床头采用波浪造型', tileRefs: ['tile_1'], limits: [], confidence: 'high' },
+      ],
+    };
+    const groupDraft = (groups: ViralSellingPointSummaryInputGroup[], extraDetail = ''): ViralSellingPointSummaryDraft => {
+      const ids = groups.map(group => group.id);
+      return {
+        productSummary: '这款床有加高软包和波浪床头。',
+        themes: [{
+          title: '加高软包与波浪床头', detail: `加高软包床头，床头采用波浪造型。${extraDetail}`, kind: 'core',
+          groupIds: ids, visibleRequirements: [{ text: '看床头软包与波浪造型', groupIds: ids }],
+        }],
+      };
+    };
+    type SummarizeFn = (input: Parameters<NonNullable<ViralSellingPointVisionModel['summarize']>>[0]) =>
+      ViralSellingPointSummaryDraft | Promise<ViralSellingPointSummaryDraft>;
+    const modelWithSummarize = (id: string, summarize: SummarizeFn,
+      counters?: { summarize: number; extract: number; organize: number }) => makeModel({
+      id,
+      extract: async () => {
+        if (counters) counters.extract += 1;
+        return failurePage;
+      },
+      organize: inputFacts => {
+        if (counters) counters.organize += 1;
+        return inputFacts.map(fact => ({ title: fact.title, detail: fact.fact, factIds: [fact.id] }));
+      },
+      summarize: async input => {
+        if (counters) counters.summarize += 1;
+        return summarize(input);
+      },
+    });
+    const baseline = await sp.organizeSellingPointExtraction(db, project,
+      { expectedRevision: 0 }, modelWithSummarize('summary-failure-model', input => groupDraft(input.groups)));
+    assert.equal(baseline.run?.state, 'completed', baseline.run?.message ?? '初版摘要应完成');
+    const baselineRevision = baseline.revision;
+    const baselineLibraryId = baseline.library!.id;
+    const baselineSummaryJson = JSON.stringify(baseline.summary);
+    assert(baselineSummaryJson.includes('加高软包与波浪床头'));
+    const assertOldVersionIntact = (view: typeof baseline, label: string, latest = baselineRevision) => {
+      assert.equal(view.revision, latest, `${label}: 最新可用版本不再前进`);
+      assert.equal(view.library?.id, baselineLibraryId, `${label}: 旧版仍是当前可回退版本`);
+      assert.equal(view.library?.revision, baselineRevision, `${label}: 旧版版本号不变`);
+      assert.equal(JSON.stringify(view.summary), baselineSummaryJson, `${label}: 旧版摘要不变`);
+      assert.equal(view.points.length, 2, `${label}: 旧版事实完整`);
+    };
+
+    const badCases: Array<{ name: string; draft: (groups: ViralSellingPointSummaryInputGroup[]) => ViralSellingPointSummaryDraft; issue: RegExp }> = [
+      {
+        name: '漏项',
+        draft: groups => groupDraft([groups[0]!]),
+        issue: /遗漏了事实编号/,
+      },
+      {
+        name: '越界',
+        draft: groups => {
+          const draft = groupDraft(groups);
+          draft.themes[0]!.groupIds.push('G99');
+          return draft;
+        },
+        issue: /未知事实编号「G99」/,
+      },
+      { name: '未核验数字', draft: groups => groupDraft(groups, '质保 20 年。'), issue: /数字「20」/ },
+      { name: '未核验功效', draft: groups => groupDraft(groups, '可抑菌。'), issue: /说法「抑菌」/ },
+      { name: '未核验型号', draft: groups => groupDraft(groups, '适用于 XC9Z。'), issue: /型号「XC9Z」/ },
+    ];
+    for (const item of badCases) {
+      const counters = { summarize: 0, extract: 0, organize: 0 };
+      const failed = await sp.organizeSellingPointExtraction(db, project, {
+        expectedRevision: baselineRevision, intent: { mode: 'fresh' },
+      }, modelWithSummarize('summary-failure-model', input => item.draft(input.groups), counters));
+      assert.equal(failed.run?.state, 'failed', `${item.name} 应失败收尾`);
+      assert.match(failed.run?.message ?? '', item.issue, `${item.name} 说明最终校验原因`);
+      assert.equal(counters.summarize, 3, `${item.name} 不合格时带反馈最多三次`);
+      assert.equal(failed.publishedLibraryId ?? null, null, `${item.name} 不发布半成品版本`);
+      assertOldVersionIntact(failed, item.name);
+      const callsAfterFail = counters.summarize;
+      const reread = sp.readSellingPointsView(db, project);
+      assertOldVersionIntact(reread, `${item.name} 重读`);
+      assert.equal(counters.summarize, callsAfterFail, `${item.name} 失败后读取不自动重提`);
+      assert.equal(reread.run?.state, 'failed');
+    }
+
+    // 模型截断：整轮失败、旧版可用，不会把被截断的摘要发布出去。
+    const { ProviderDiagnosticError } = await import('../lib/script-providers/error-diagnostics.ts');
+    const truncatedCounters = { summarize: 0, extract: 0, organize: 0 };
+    const truncated = await sp.organizeSellingPointExtraction(db, project, {
+      expectedRevision: baselineRevision, intent: { mode: 'fresh' },
+    }, modelWithSummarize('summary-failure-model', () => {
+      throw new ProviderDiagnosticError('output_truncated', '模型输出达到最大 Token 上限被截断', null);
+    }, truncatedCounters));
+    assert.equal(truncated.run?.state, 'failed');
+    assert.match(truncated.run?.message ?? '', /截断|输出/);
+    assert.equal(truncatedCounters.summarize, 1, '截断是终止错误，不原样重试');
+    assert.equal(truncated.publishedLibraryId ?? null, null);
+    assertOldVersionIntact(truncated, '截断');
+    assert.equal(truncated.points.length, 2);
+
+    // 摘要途中停止：中止在飞请求，草案版本丢弃，旧版保持可用。
+    let summaryStarted: (() => void) | null = null;
+    const summaryStartedPromise = new Promise<void>(resolve => { summaryStarted = resolve; });
+    const cancelCounters = { summarize: 0, extract: 0, organize: 0 };
+    const pending = sp.organizeSellingPointExtraction(db, project, {
+      expectedRevision: baselineRevision, intent: { mode: 'fresh' },
+    }, modelWithSummarize('summary-failure-model', input => new Promise((_, reject) => {
+      summaryStarted?.();
+      input.signal.addEventListener('abort', () => reject(new DOMException('已停止', 'AbortError')), { once: true });
+    }), cancelCounters));
+    await summaryStartedPromise;
+    const running = sp.readSellingPointsView(db, project);
+    assert.equal(running.run?.state, 'running');
+    assert.equal(running.run?.counts.modelCalls, 2, '看图、整理各一次已计入；在飞摘要调用结束后才计入');
+    sp.cancelSellingPointExtraction(db, project, {
+      runId: running.run!.id, expectedRevision: running.revision,
+      modelIdentity: { id: 'summary-failure-model', name: '假卖点视觉', model: 'fake-selling/1' },
+    });
+    const cancelled = await pending;
+    assert.equal(cancelled.run?.state, 'cancelled');
+    assert.equal(cancelCounters.summarize, 1);
+    assert.equal(cancelled.publishedLibraryId ?? null, null);
+    assertOldVersionIntact(cancelled, '中断');
+    assert.equal(cancelled.resume.available, true, '中断后保留可继续断点');
+
+    // 显式续提：复用已完成的页面/批次，只重做整理和归纳；成功后才发布新版，旧版保持只读可回退。
+    const recoveryCounters = { summarize: 0, extract: 0, organize: 0 };
+    const recovered = await sp.organizeSellingPointExtraction(db, project, {
+      expectedRevision: baselineRevision, intent: { mode: 'resume', runId: cancelled.run!.id },
+    }, modelWithSummarize('summary-failure-model', input => groupDraft(input.groups), recoveryCounters));
+    assert.equal(recovered.run?.state, 'completed', recovered.run?.message ?? '显式续提应恢复完成');
+    assert.equal(recoveryCounters.extract, 0, '续提不重新看详情页图片');
+    assert.equal(recoveryCounters.summarize, 1);
+    assert.equal(recovered.run?.progress.reusedPages, 1);
+    assert.equal(recovered.revision, baselineRevision + 1);
+    assert.equal(recovered.summary?.productSummary, '这款床有加高软包和波浪床头。');
+    assertOldVersionIntact(sp.readSellingPointsView(db, project, baselineLibraryId), '续提发布新版后', baselineRevision + 1);
+
+    // 数字冲突：同主题里 104cm 与 108cm 两个来源并存，摘要不能只挑一个；并列写清后允许。
+    const conflictProject = 'summary-number-conflict';
+    seedLiveMixcutProjects({ db }, [conflictProject]);
+    await importDetailPageImage(db, conflictProject, { sourceName: '数字冲突.jpg', bytes: pageA });
+    const conflictFacts = [
+      { title: '靠背高度 A 资料', fact: '靠背高度 104 cm', evidenceQuote: '靠背高度 104 cm', limits: [{ kind: 'other' as const, text: 'A 资料' }] },
+      { title: '靠背高度 B 资料', fact: '靠背高度 108 cm', evidenceQuote: '靠背高度 108 cm', limits: [{ kind: 'other' as const, text: 'B 资料' }] },
+    ];
+    const conflictPage: ViralRawPageExtraction = {
+      productName: '轻法式木床 XC2A', category: '床', brand: '林氏家居',
+      points: conflictFacts.map(item => ({ ...item, tileRefs: ['tile_1'], confidence: 'high' })),
+    };
+    const makeConflictModel = (detail: string) => makeModel({
+      id: 'summary-conflict-model',
+      extract: async () => conflictPage,
+      recheckQuote: claim => claim,
+      organize: inputFacts => inputFacts.map(fact => ({ title: fact.title, detail: fact.fact, factIds: [fact.id] })),
+      summarize: input => {
+        const ids = input.groups.map(group => group.id);
+        return {
+          productSummary: '这款床的靠背高度有两种资料标注。',
+          themes: [{
+            title: '靠背高度资料', detail, kind: 'core', groupIds: ids,
+            visibleRequirements: [{ text: '看靠背高度资料如何标注', groupIds: ids }],
+          }],
+        };
+      },
+    });
+    const conflictFailed = await sp.organizeSellingPointExtraction(db, conflictProject,
+      { expectedRevision: 0, intent: { mode: 'fresh' } }, makeConflictModel('靠背高度为 104 cm。'));
+    assert.equal(conflictFailed.run?.state, 'failed');
+    assert.match(conflictFailed.run?.message ?? '', /104.*108|108.*104/, '数字冲突不能只写其中一个');
+    assert.equal(conflictFailed.revision, 0, '冲突未解决不发布第一版');
+    const conflictFixed = await sp.organizeSellingPointExtraction(db, conflictProject,
+      { expectedRevision: 0, intent: { mode: 'fresh' } }, makeConflictModel('资料标注靠背高度 104 cm 与 108 cm 两种，按适用款核对。'));
+    assert.equal(conflictFixed.run?.state, 'completed', conflictFixed.run?.message ?? '并列写清两个数字应通过');
+    assert.match(conflictFixed.summary!.themes[0]!.detail, /104 cm.*108 cm/);
+    assert.deepEqual(conflictFixed.points.map(point => point.limits[0]?.text).sort(), ['A 资料', 'B 资料'], '两个冲突来源各自保留');
+  }
+
+  // 22. 真实适配器的归纳请求：不带图片、只给组编号/简短标题/事实编号/限定；宽容字段名后仍映射到本版本事实。
+  {
+    const { getDb, closeDb } = await import('../lib/db.ts');
+    const { resolveSellingPointModel } = await import('../lib/live-mixcut/viral/extract-model.ts');
+    const project = 'summary-real-adapter';
+    seedLiveMixcutProjects({ db }, [project]);
+    await importDetailPageImage(db, project, { sourceName: '适配器归纳.jpg', bytes: pageA });
+    const seen: Array<{ task: string; imageParts: number; body: Record<string, unknown> | null }> = [];
+    const originalFetch = globalThis.fetch;
+    try {
+      getDb().prepare(`INSERT INTO script_providers
+        (id,name,baseUrl,apiKey,model,supportsVision,isBuiltin) VALUES (?,?,?,?,?,1,0)`)
+        .run(project, '归纳适配器', 'https://fixture.invalid/v1', 'fixture', 'fixture');
+      globalThis.fetch = async (_url, init) => {
+        const body = JSON.parse(String(init?.body)) as { messages: Array<{ role: string; content: unknown }> };
+        const content = body.messages[1]!.content;
+        const text = typeof content === 'string' ? content : (content as Array<{ type: string; text?: string }>)
+          .find(part => part.type === 'text')!.text!;
+        const prompt = JSON.parse(text) as Record<string, unknown>;
+        const imageParts = typeof content === 'string' ? 0
+          : (content as Array<{ type: string }>).filter(part => part.type === 'image_url').length;
+        const task = String(prompt.task);
+        seen.push({ task, imageParts, body: task === 'summarize_product_selling_points' ? prompt : null });
+        let reply: unknown;
+        if (task === 'extract_detail_page_selling_points') {
+          reply = {
+            productName: '轻法式木床 XC2A', category: '床', brand: '林氏家居', sellingPoints: [
+              { title: '加高软包', factText: '加高软包床头', evidenceQuote: '加高软包床头', tileRefs: ['tile_1'], limits: [], confidence: 'high' },
+              { title: '波浪床头', factText: '床头采用波浪造型', evidenceQuote: '床头采用波浪造型', tileRefs: ['tile_2'], limits: [], confidence: 'high' },
+            ],
+          };
+        } else if (task === 'organize_product_selling_points') {
+          const facts = prompt.facts as Array<{ id: string }>;
+          reply = { sellingPoints: [{ title: '床头设计', detail: '加高软包床头，床头采用波浪造型。', factIds: facts.map(fact => fact.id) }] };
+        } else {
+          assert.equal(task, 'summarize_product_selling_points');
+          // 故意用别名（summary/name/description/type/factIds/requirements/facts）模拟模型换字段名。
+          reply = {
+            summary: '这款床有加高软包和波浪床头。',
+            themes: [{
+              name: '床头设计', description: '加高软包床头，床头采用波浪造型。', type: 'core',
+              factIds: ['G1'], requirements: [{ requirement: '看床头软包与波浪造型', facts: ['G1'] }],
+            }],
+          };
+        }
+        return Response.json({ choices: [{ message: { content: JSON.stringify(reply) } }] });
+      };
+      const model = await resolveSellingPointModel(project);
+      const view = await sp.organizeSellingPointExtraction(db, project, { expectedRevision: 0 }, model);
+      assert.equal(view.run?.state, 'completed', view.run?.message ?? '真实适配器归纳应完成');
+      assert.deepEqual(seen.map(item => item.task), [
+        'extract_detail_page_selling_points', 'organize_product_selling_points', 'summarize_product_selling_points',
+      ]);
+      const summaryRequest = seen.find(item => item.task === 'summarize_product_selling_points')!;
+      assert.equal(summaryRequest.imageParts, 0, '归纳是纯文本请求，不带任何图片');
+      const prompt = summaryRequest.body!;
+      assert.equal(prompt.task, 'summarize_product_selling_points');
+      assert.match(String(prompt.productContext), /XC2A/);
+      const groups = prompt.groups as Array<Record<string, unknown>>;
+      assert.equal(groups.length, 1);
+      assert.deepEqual(Object.keys(groups[0]!).sort(), ['factIds', 'id', 'limits', 'title'], '归纳只带组编号、简短标题、事实编号和限定');
+      assert.equal(groups[0]!.id, 'G1');
+      assert.equal(groups[0]!.title, '床头设计');
+      assert.deepEqual(groups[0]!.factIds, ['F1', 'F2']);
+      assert.equal(JSON.stringify(groups).includes('加高软包床头'), false, '不向归纳模型重复传事实长文');
+      assert.equal(view.summary?.productSummary, '这款床有加高软包和波浪床头。');
+      assert.equal(view.summary?.themes[0]?.title, '床头设计');
+      assert.equal(view.summary?.themes[0]?.kind, 'core');
+      assert.equal(view.summary?.themes[0]?.factIds.length, 1, '映射到已保存事实行（两条原始事实整理成一行）');
+      assert.equal(view.summary?.themes[0]?.factIds[0], view.points[0]!.id);
+      assert.equal(view.summary?.themes[0]?.visibleRequirements[0]?.text, '看床头软包与波浪造型');
+      assert.deepEqual(view.summary?.themes[0]?.visibleRequirements[0]?.factIds, [view.points[0]!.id]);
+      assert.equal(view.run?.counts.modelCalls, 3, '提取、整理、归纳各一次');
+    } finally {
+      globalThis.fetch = originalFetch;
+      closeDb();
+    }
   }
 
   console.log('viral-selling-points: 切片计划、详情页导入与顺序、本地规则、提取流水线、版本、勾选、停止继续、跨商品拦截、提不到卖点、退出状态通过');

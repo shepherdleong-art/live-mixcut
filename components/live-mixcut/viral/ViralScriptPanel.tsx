@@ -3,12 +3,15 @@
 import type { ReactNode } from 'react';
 import SellingPointPanel from './SellingPointPanel';
 import type { ScriptWriteNavigation } from './WriteScriptPanel';
+import type { SellingPointLibraryLocateTarget } from './use-selling-point-library';
+import type { TopicWriteHandler } from './topic-write-bridge';
 
 /** 第一步脚本区的两种来源：导入脚本表（现有流程） / AI 写脚本（本功能）。 */
 export type ViralScriptSource = 'import' | 'viral';
 
 export default function ViralScriptPanel({ projectId, batchId, source, onSourceChange, readOnly, importView, navigation, onInputChanged,
-  materialRevision, aiModelId, onModelLock, onOpenMaterials, onManualAdd, manualAddBusy }: {
+  materialRevision, aiModelId, onModelLock, onOpenMaterials, onManualAdd, manualAddBusy, active = true,
+  onLocateMaterial, returnNonce, onWriteScripts }: {
   projectId: string;
   batchId: string;
   source: ViralScriptSource;
@@ -27,6 +30,14 @@ export default function ViralScriptPanel({ projectId, batchId, source, onSourceC
   /** 打开「手动添加脚本」窗口；空批次和已有脚本批次共用。 */
   onManualAdd: () => void;
   manualAddBusy?: boolean;
+  /** 当前「准备脚本」页签是否可见；不可见时不输出卖点库 DOM（组件仍挂载保留状态）。 */
+  active?: boolean;
+  /** 卖点库定位到原素材库（第二步/受控面板），由外层任务页切到第一步并选中素材。 */
+  onLocateMaterial?: (target: SellingPointLibraryLocateTarget, source: 'preparation' | 'scripts' | 'control') => void;
+  /** 从素材库返回时递增：恢复卖点库原展开/筛选/滚动/平台/焦点，受控面板按需重开。 */
+  returnNonce?: number;
+  /** 工单 10 写稿交接回调（未绑定时策划页明确禁用「AI 写脚本」）。 */
+  onWriteScripts?: TopicWriteHandler;
 }) {
   const choice = (value: ViralScriptSource, title: string) => {
     const selected = source === value;
@@ -47,9 +58,10 @@ export default function ViralScriptPanel({ projectId, batchId, source, onSourceC
       </button>
     </div>
     {source === 'import' ? importView : <>
-      <SellingPointPanel navigation={navigation} projectId={projectId} batchId={batchId} readOnly={readOnly}
+      <SellingPointPanel active={active} variant="scripts" navigation={navigation} projectId={projectId} batchId={batchId} readOnly={readOnly}
         onOpenMaterials={onOpenMaterials}
-        materialRevision={materialRevision} aiModelId={aiModelId} onModelLock={onModelLock} onMaterialChanged={onInputChanged} />
+        materialRevision={materialRevision} aiModelId={aiModelId} onModelLock={onModelLock} onMaterialChanged={onInputChanged}
+        onLocateMaterial={onLocateMaterial} returnNonce={returnNonce} onWriteScripts={onWriteScripts} />
     </>}
   </div>;
 }

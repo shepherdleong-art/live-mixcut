@@ -48,11 +48,11 @@ export async function createProductionFixture(options = {}) {
   mediaCommand(['-f', 'lavfi', '-i', 'sine=frequency=440:duration=2:sample_rate=48000', '-ac', '1', '-c:a', 'pcm_s16le', voiceWav]);
   const calls = [];
   const errors = [];
-  const pendingJudgments = [], pendingVision = [], pendingColumns = [];
-  const controls = { failAsr: false, failTtsMatch: null, holdJudgment: false, holdVision: false, holdColumns: false,
+  const pendingJudgments = [], pendingTts = [], pendingVision = [], pendingColumns = [];
+  const controls = { failAsr: false, failTtsMatch: null, holdTtsMatch: null, holdJudgment: false, holdJudgmentMatch: null, holdVision: false, holdColumns: false,
     // 工单 07：让包含这个标记的文案句拿不到候选，用来在真实生产 UI 里造一句缺口。
-    gapLineMatch: null, pendingJudgments,
-    release() { for (const list of [pendingJudgments, pendingVision, pendingColumns]) for (const resolve of list.splice(0)) resolve(); } };
+    gapLineMatch: null, pendingJudgments, pendingTts,
+    release() { for (const list of [pendingJudgments, pendingTts, pendingVision, pendingColumns]) for (const resolve of list.splice(0)) resolve(); } };
   const fixture = https.createServer({ cert: fs.readFileSync(cert), key: fs.readFileSync(key) }, async (request, response) => {
     try {
       const chunks = [];
@@ -106,20 +106,71 @@ export async function createProductionFixture(options = {}) {
             // controls.gapLineMatch 打开时，含该标记的句子返回空候选，用来在真实生产 UI
             // 里复现「这句缺镜」；默认关闭，不影响其他用例。
             const materials = Array.isArray(prompt.materials) ? prompt.materials : [];
+            const v2 = prompt.structureVersion === 'formula-line-matching/2';
+            const issued = Array.isArray(prompt.candidates) ? prompt.candidates : [];
             calls.push({ kind: 'line_matching', model: payload.model, lines: prompt.script.lines,
-              materials: materials.map(item => item.code) });
-            answer = { lines: prompt.script.lines.map(line => ({
-              lineIndex: line.lineIndex,
-              candidates: controls.gapLineMatch && String(line.text).includes(controls.gapLineMatch) ? []
-                : materials.map(item => ({ code: item.code, score: 8, subject: null, detail: null,
-                  action: null, moment: null })),
-            })) };
+              materials: materials.map(item => item.code), structureVersion: prompt.structureVersion ?? 'legacy' });
+            if (v2) {
+              // 新规则（试跑开关）按 candidateId 作答：普通展示句不要求动作证明，
+              // 每个已发放候选都可判为 eligible，取段窗由服务端按 take-policy 计算。
+              answer = { lines: prompt.script.lines.map(line => ({
+                lineIndex: line.lineIndex,
+                need: { kind: 'display', explicit: false, subject: null, detail: null, action: null,
+                  location: null, beforeStates: [], afterStates: [] },
+                candidates: controls.gapLineMatch && String(line.text).includes(controls.gapLineMatch) ? []
+                  : issued.map(item => ({ candidateId: item.candidateId, score: 8, matchedFactIds: [] })),
+              })) };
+            } else {
+              answer = { lines: prompt.script.lines.map(line => ({
+                lineIndex: line.lineIndex,
+                candidates: controls.gapLineMatch && String(line.text).includes(controls.gapLineMatch) ? []
+                  : materials.map(item => ({ code: item.code, score: 8, subject: null, detail: null,
+                    action: null, moment: null })),
+              })) };
+            }
           } else if (prompt.kind === 'formula_judgment') {
             calls.push({ kind: 'judgment', model: payload.model, lines: prompt.script.lines,
               voiceOvers: prompt.voiceOvers, materials: prompt.materials.map(item => item.assetId) });
-            if (controls.holdJudgment) await new Promise(resolve => { pendingJudgments.push(resolve); });
+            // holdJudgmentMatch：只挂起提示里包含该标记的那一条（用于「另一条仍在后台配镜时继续编辑」）；
+            // 默认 null，与布尔 holdJudgment 一样在 release() 时统一放行。
+            if (controls.holdJudgment
+              || (controls.holdJudgmentMatch && JSON.stringify(prompt).includes(controls.holdJudgmentMatch))) {
+              await new Promise(resolve => { pendingJudgments.push(resolve); });
+            }
             answer = { similar: prompt.voiceOvers.some(item => item.logicalCode === 'VO1') ? [{ lineIndex: 0, logicalCode: 'VO1' }] : [],
               bestVo: null, related: prompt.script.lines.map(line => ({ lineIndex: line.lineIndex, assetIds: prompt.materials.map(item => item.assetId) })) };
+          } else if (prompt.kind === 'viral_template_analysis') {
+            calls.push({ kind: 'template_analysis', model: payload.model });
+            answer = { 说话感觉: '像朋友聊天', 开头词: ['你家'], 句长: '短句', 钩子套路: '先问一句', 结尾方式: '给理由', 禁用词: ['绝了'] };
+          } else if (prompt.kind === 'viral_point_filter') {
+            calls.push({ kind: 'point_filter', model: payload.model });
+            answer = { keep: Array.from({ length: prompt.sellingPoints?.length ?? 0 }, (_, index) => index + 1) };
+          } else if (prompt.kind === 'viral_draft') {
+            // 方案 C 按选题写稿：只回固定合成文案，围绕传入的策划场景/痛点/买家问题，数字与功效只用事实原文。
+            calls.push({ kind: 'draft', model: payload.model, topicPlan: prompt.topicPlan, buyerQuestion: prompt.buyerQuestion, prompt });
+            const t = prompt.topicPlan ?? {};
+            const sceneText = String(t.scene ?? '床边收纳').replace(/[^\u4e00-\u9fff]/g, '');
+            const tail = sceneText.slice(-2);
+            const anchor = sceneText.slice(-4);
+            const cta = `点下方链接看看${tail}。`;
+            const segments = [
+              { label: '钩子', text: `${t.scene ?? '床边收纳'}。`, refs: [], evidenceRefs: [], actionRefs: [] },
+              { label: '痛点', text: `${t.painPoint ?? '书没处放'}。`, refs: [], evidenceRefs: [], actionRefs: [] },
+              { label: '卖点', text: `${anchor}时床头置物板可放绘本。`, refs: [1], evidenceRefs: [1], actionRefs: [] },
+              { label: '逼单', text: cta, refs: [], evidenceRefs: [], actionRefs: [] },
+            ];
+            answer = { title: sceneText.slice(0, 10), coverTitleParts: { primary: String(t.primaryPointTitle ?? '床头置物').slice(0, 12), secondary: '床头好收纳' },
+              note: `围绕「${t.audience?.name ?? ''}」的场景回答；保留模板结构。`,
+              buyerQuestion: { id: prompt.buyerQuestion?.id ?? 'tq', text: prompt.buyerQuestion?.text ?? String(t.buyerQuestion ?? '') },
+              ending: { type: 'cta', text: cta }, segments };
+          } else if (prompt.kind === 'viral_repair') {
+            calls.push({ kind: 'repair', model: payload.model });
+            answer = prompt.currentDraft;
+          } else if (prompt.kind === 'viral_ranking') {
+            calls.push({ kind: 'ranking', model: payload.model });
+            const codes = (prompt.materials ?? []).map(item => item.code);
+            answer = { lines: (prompt.lines ?? []).map(line => ({ lineIndex: line.lineIndex,
+              candidates: codes.map(code => ({ code, score: 8 })), voiceOverIndex: null })) };
           } else throw new Error(`Unknown chat request kind: ${prompt.kind}`);
         }
         response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ choices: [{ message: { content: JSON.stringify(answer) } }] }));
@@ -150,6 +201,9 @@ export async function createProductionFixture(options = {}) {
           return;
         }
         calls.push({ kind: 'tts', text: payload.input, voice: payload.voice });
+        if (controls.holdTtsMatch && payload.input.includes(controls.holdTtsMatch)) {
+          await new Promise(resolve => { pendingTts.push(resolve); });
+        }
         response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ output: { audio: { data: fs.readFileSync(voiceWav).toString('base64') } } }));
       } else if (request.url === '/v1/audio/transcriptions') {
         const form = await new Request('https://127.0.0.1/transcription', { method: 'POST', headers: request.headers, body: bytes }).formData();
@@ -209,7 +263,8 @@ export async function createProductionFixture(options = {}) {
     assert(response.ok, `${url}: ${response.status}: ${JSON.stringify(value)}`);
     return value;
   }
-  async function prepareMixed({ productCode = 'PREVIEW05', scriptRows = [[1, '本地验收', 2, 6, 'VO1 G1', '坐得稳。\n轻松擦洗。']], copyCounts = [1], analyzeMaterials = true, audioMode = 'mixed', aiScripts = false } = {}) {
+  async function prepareMixed({ productCode = 'PREVIEW05', scriptRows = [[1, '本地验收', 2, 6, 'VO1 G1', '坐得稳。\n轻松擦洗。']], copyCounts = [1], analyzeMaterials = true, audioMode = 'mixed', aiScripts = false,
+    packagingMode = 'none', packagingTemplateIds = [], lutId = null, bgm = { mode: 'none', trackIds: [] }, platform = null } = {}) {
     const callsBefore = calls.length;
     const { project } = await request('/api/live-mixcut/projects', { storeCode: 'K店', productCode, editorName: '技术验收' });
     const base = `/api/live-mixcut/batches/${project.batchId}`;
@@ -267,9 +322,11 @@ export async function createProductionFixture(options = {}) {
     const key = inputs.scripts.rows[0].key;
     const saved = await request(`${base}/formula/settings${q}`, { expectedInputRevision: settings.inputRevision,
       expectedSettingsRevision: settings.saved?.revision ?? 0, scriptsSessionId: settings.scriptsSessionId,
-      settings: { selections: inputs.scripts.rows.map((row, index) => ({ key: row.key, copies: copyCounts[index] ?? 1 })), bgm: { mode: 'none', trackIds: [] },
+      settings: { selections: inputs.scripts.rows.map((row, index) => ({ key: row.key, copies: copyCounts[index] ?? 1 })), bgm,
+        ...(platform ? { platform } : {}),
         production: { outputPreset: '3x4', audio: { mode: audioMode, tts: { providerId: 'vapi-qwen3-tts', voice: 'Cherry', speed: 1 } },
-          packaging: { mode: 'none', templateIds: [] }, cover: { mode: 'default', presetIds: [] } },
+          ...(lutId ? { lutId } : {}),
+          packaging: { mode: packagingMode, templateIds: packagingTemplateIds }, cover: { mode: 'default', presetIds: [] } },
         timing: { mode: 'reference', scope: 'total', overrideDurationSec: null, speechMarginMs: 120 } } }, 'PUT');
     return { project, provider, base, q, key, settings: saved, assets: receipt.receipts,
       taskUrl: `${origin}/live-mixcut/${project.id}`, inputFiles: [vo, still] };

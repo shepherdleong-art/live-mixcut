@@ -1,0 +1,13 @@
+{
+  "projectId": "d9ae2491-20a0-4112-b1bb-98e050e95434",
+  "batchId": "07f353fc-de8a-4b6e-9b22-e64cc7394eb3",
+  "calls": [
+    "viral_ranking"
+  ],
+  "reviewStates": {
+    "scheduled": "scheduled",
+    "confirmed": "confirmed"
+  },
+  "pageErrors": [],
+  "fixtureErrors": []
+}

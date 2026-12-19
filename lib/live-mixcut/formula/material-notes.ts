@@ -32,9 +32,14 @@ import type { FormulaVerifiedCandidate } from './candidate-media.ts';
 import { inFormulaAnalysisScope, readFormulaAnalysisScope, type FormulaAnalysisScope } from './analysis-scope.ts';
 import {
   listAllFormulaMaterialAnalyses, listFormulaMaterialAnalyses, listFormulaAssetDurations, materialProfileObservation,
-  saveFormulaMaterialAnalysis, saveFormulaMaterialAnalysisBoundary,
+  saveFormulaMaterialAnalysis, saveFormulaMaterialAnalysisBoundary, saveFormulaMaterialSellingPointEvidence,
   type FormulaMaterialAnalysis,
 } from './material-analysis.ts';
+import { readSellingPointVisionReadiness } from '../viral/selling-points.ts';
+import {
+  hasSellingPointEvidenceForContext, hasSellingPointEvidenceForRequest, readMaterialSellingPointEvidenceSet,
+  sellingPointVisionRequest, type SellingPointVisionRequest,
+} from './material-selling-point-evidence.ts';
 import { isVoiceOver } from '../scheduling/text.ts';
 import { cleanSourceSpeech } from '../source-speech-clean.ts';
 import { parseMaterialFilename } from './parse.ts';
@@ -241,6 +246,32 @@ function sleepUnlessAborted(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
+/** 工单 05：该素材分析运行是否由当前数据库句柄在进程内实际驱动（用于区分重启遗留的孤儿运行）。 */
+export function isFormulaMaterialAnalysisRunActive(db: Database.Database, runId: string): boolean {
+  return Boolean(activeAnalyses.get(db)?.has(runId));
+}
+
+/**
+ * 工单 05：把当前进程/数据库句柄里没有实际执行者的「运行中」素材分析标为已停止。
+ * 只更新运行状态，不删除任何已保存结果、不调用模型；下次继续分析时只补未完成项。
+ */
+export function settleOrphanedFormulaMaterialAnalysisRuns(db: Database.Database, projectId: string, batchId: string): number {
+  const collection = getFormulaCollection(db, projectId, batchId);
+  if (!collection) return 0;
+  const rows = db.prepare("SELECT id FROM live_mixcut_formula_material_organize_runs WHERE collectionId=? AND state='running'")
+    .all(collection.id) as Array<{ id: string }>;
+  let settled = 0;
+  const now = new Date().toISOString();
+  for (const row of rows) {
+    if (activeAnalyses.get(db)?.has(row.id)) continue;
+    const result = db.prepare(`UPDATE live_mixcut_formula_material_organize_runs
+      SET state='cancelled',message=?,updatedAt=? WHERE id=? AND state='running'`)
+      .run('上次分析因应用退出中断，已保存结果保留，可继续未完成项', now, row.id);
+    settled += result.changes;
+  }
+  return settled;
+}
+
 function emptyProgress(): FormulaMaterialRunProgress {
   const boundaryCounter = (): FormulaMaterialProgressCounter => ({ total: 0, done: 0, failed: 0, reused: 0 });
   return { organize: { total: 0, done: 0, failed: 0 }, video: { total: 0, done: 0, failed: 0 },
@@ -396,6 +427,8 @@ export function readFormulaMaterialNotes(db: Database.Database, projectId: strin
   }
   const profiles = collection ? db.prepare('SELECT * FROM live_mixcut_formula_material_profiles WHERE collectionId=? ORDER BY revision DESC').all(collection.id) as ProfileRow[] : [];
   const analyses = listFormulaMaterialAnalyses(db, projectId);
+  const sellingPointReadiness = collection ? readSellingPointVisionReadiness(db, projectId) : null;
+  const targetedVisionContext = sellingPointReadiness?.state === 'targeted' ? sellingPointReadiness.context : null;
   // 旧缓存没有提示词身份。同一原片登记过多个来源时，不能确定旧回答属于哪个编号。
   const hasLegacyObservations = [...analyses.values()].some(entry => !entry.profilePromptKey && !entry.profileVariants);
   const legacyAliases = new Set(hasLegacyObservations ? (db.prepare(`SELECT b.assetId FROM live_mixcut_formula_asset_bindings b
@@ -458,6 +491,8 @@ export function readFormulaMaterialNotes(db: Database.Database, projectId: strin
     const legacyInput = firstRecordedInput.get(binding.id);
     const profileObservation = materialProfileObservation(storedAnalysis ?? undefined, materialProfilePromptKey(source),
       !legacyAliases.has(binding.assetId) && (!legacyInput || legacyInput === inputFingerprint));
+    const missingTargetedEvidence = Boolean(targetedVisionContext && storedAnalysis
+      && !hasSellingPointEvidenceForContext(storedAnalysis.analysis.sellingPointEvidence, targetedVisionContext));
     const observation = storedAnalysis ?? allAnalyses.get(binding.contentFingerprint);
     const folderAssignment = folderAssignments.get(binding.assetId);
     const folderClassification = folderClassifications.get(binding.assetId);
@@ -534,7 +569,7 @@ export function readFormulaMaterialNotes(db: Database.Database, projectId: strin
       || Boolean(!folderAssignment || folderAssignment.origin !== 'manual')
       && !classificationTerminal
       && (!analysisHasFolders || folderClassification?.status === 'invalid' || folderClassification?.status === 'failed')
-      || boundaryNeedsModel;
+      || boundaryNeedsModel || missingTargetedEvidence;
     const classification: FormulaMaterialFolderClassificationView | null = folderAssignment?.origin === 'manual'
       ? {
         status: 'manual',
@@ -570,7 +605,7 @@ export function readFormulaMaterialNotes(db: Database.Database, projectId: strin
       foldersRevision: folderAssignment?.revision ?? 0,
       foldersOrigin: folderAssignment?.origin ?? null,
       classification,
-      needsModel, needsVideoObservation: !profileObservation,
+      needsModel, needsVideoObservation: !profileObservation || missingTargetedEvidence,
       voiceType: resolvedVoice.status,
       voiceTypeSource: resolvedVoice.source,
       voiceTypeReason: resolvedVoice.reason,
@@ -746,14 +781,28 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
     }
     if (!collection) throw new BatchDomainError('invalid_input', '请先导入可用的正式视频');
     const analyses = listFormulaMaterialAnalyses(db, projectId);
+    const sellingPointReadiness = readSellingPointVisionReadiness(db, projectId);
+    const targetedContext = sellingPointReadiness.state === 'targeted' ? sellingPointReadiness.context : null;
+    const targetedRequest: SellingPointVisionRequest | null = targetedContext && model
+      ? sellingPointVisionRequest(targetedContext, model) : null;
     const bindingDecisions = readFormulaLunaBindingDecisions(db, collection.id,
       candidates.map(item => item.bindingId));
     const assetRanges = readFormulaAssetRanges(db, projectId, batchId);
     const candidateAssetIds = [...new Set(candidates.map(item => item.source.assetId))];
     const folderAssignments = readFormulaMaterialFolderAssignments(db, collection.id, candidateAssetIds);
     const folderClassifications = readFormulaMaterialFolderClassifications(db, collection.id, candidateAssetIds);
-    // 只补缺失的画面观察；旧边界可以本地应用新规则。
-    const pendingVideo = candidates.filter(item => item.needsVideoObservation);
+    // 只补缺失的画面观察；已就绪卖点库但缺当前库版本/模型/配置定向证据的也要重取一次。
+    const targetedRefreshIds = new Set<string>();
+    if (targetedContext) {
+      for (const item of candidates) {
+        if (item.needsVideoObservation) continue;
+        const row = analyses.get(item.source.contentFingerprint);
+        const matched = targetedRequest && row
+          ? hasSellingPointEvidenceForRequest(row.analysis.sellingPointEvidence, targetedRequest) : false;
+        if (!matched) targetedRefreshIds.add(item.bindingId);
+      }
+    }
+    const pendingVideo = candidates.filter(item => item.needsVideoObservation || targetedRefreshIds.has(item.bindingId));
     // 归类缺口：没有人工用途、也没有当前词表版本的完成归类；旧版本要按已有观察重判。
     const pendingClassification = input.reviewBoundaryOnly ? [] : candidates.filter(item => {
       const assignment = folderAssignments.get(item.source.assetId);
@@ -769,6 +818,10 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
       return !(analysis && !record && hasCachedFolders);
     });
     const needsClassifier = pendingClassification.some(item => !item.needsVideoObservation);
+    // 工单 03：代理就绪但卖点库尚未就绪时不抢跑、不发起任何模型调用（也不占用额度）。
+    if (sellingPointReadiness.state === 'waiting' && (pendingVideo.length > 0 || needsClassifier)) {
+      throw new BatchDomainError('conflict', sellingPointReadiness.reason);
+    }
     // 非口播也可能录到画外拍摄口令。复用同服务缓存；无音轨不调用识别服务。
     const speechService = captureFormulaSpeechService();
     const speechIdentityJson = JSON.stringify(speechService.identity);
@@ -826,6 +879,7 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
       candidates, pendingVideo, pendingClassification, pendingSpeech,
       analyses, folderAssignments, folderClassifications, speechService, visionModel,
       speechIdentityJson, speechCaches, progress, bindingDecisions, assetRanges,
+      targetedContext, targetedRequest, targetedRefreshIds,
       skipped: candidates.length - pendingVideo.length };
   }).immediate();
   const controller = new AbortController();
@@ -1330,6 +1384,8 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
     const analyzeVideo = async (item: FormulaMaterialNoteItem) => {
       const timeoutMs = input.visionTimeoutMs ?? VISION_TIMEOUT_MS;
       const visionModel = started.visionModel;
+      const targetedContext = started.targetedContext;
+      const targetedRequest = started.targetedRequest;
       let candidate: FormulaVerifiedCandidate | null = null;
       const itemSignal = AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]);
       try {
@@ -1340,8 +1396,12 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
         if (!candidate) throw new BatchDomainError('invalid_input', '原片无法核验，请检查素材后重试');
         const fingerprint = item.source.contentFingerprint;
         const promptKey = materialProfilePromptKey(item.source);
-        const shared = materialProfileObservation(evidenceAnalyses.get(fingerprint), promptKey);
-        if (shared) {
+        const sharedRow = evidenceAnalyses.get(fingerprint);
+        const shared = materialProfileObservation(sharedRow, promptKey);
+        // 定向结论严格绑定卖点库版本/摘要需求指纹 + 模型/配置：换模型、换容量/配置或需求变化都不能复用旧结论。
+        const targetedSatisfied = !targetedContext || Boolean(targetedRequest && sharedRow
+          && hasSellingPointEvidenceForRequest(sharedRow.analysis.sellingPointEvidence, targetedRequest));
+        if (shared && targetedSatisfied) {
           assertRunActive();
           if (!inputIsCurrent(item)) { markSuperseded(item); return; }
           recheckFormulaCandidateCached(db, projectId, candidate);
@@ -1362,10 +1422,17 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
               combinedBoundary: Boolean(input.lunaBoundary),
               dynamicGrid: input.dynamicGrid,
               actionEvidence: input.actionEvidence,
+              ...(targetedRequest ? { sellingPointVision: targetedRequest } : {}),
             }));
           }, true);
           media.check();
           assertVideoContentAnalysis(observed);
+          if (targetedRequest) {
+            const observedSet = readMaterialSellingPointEvidenceSet(observed.sellingPointEvidence);
+            if (!observedSet || !hasSellingPointEvidenceForRequest(observedSet, targetedRequest)) {
+              throw new Error('所选画面模型未返回本次卖点库要求的逐项画面证据，请重试或更换模型');
+            }
+          }
           const durationUs = media.clock?.timing.durationUs ?? candidate.media.videoDurationUs ?? candidate.media.durationUs;
           const boundary = resolveAutomaticVideoBoundary({ durationUs,
             speech: boundarySpeechCaches.get(fingerprint), plannedLine: item.plannedLine,
@@ -1376,10 +1443,17 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
           itemSignal.throwIfAborted();
           assertRunActive();
           // 先按内容存下分析结果：说明写入失败也不用来回重花模型费。
-          const saved = saveFormulaMaterialAnalysis(db, projectId, {
+          let saved = saveFormulaMaterialAnalysis(db, projectId, {
             contentFingerprint: fingerprint, analysis, profilePromptKey: promptKey,
             provider: { id: visionModel.id, name: visionModel.name, model: visionModel.model },
           });
+          if (targetedRequest) {
+            const mappedSet = readMaterialSellingPointEvidenceSet(analysis.sellingPointEvidence);
+            if (!mappedSet || !hasSellingPointEvidenceForRequest(mappedSet, targetedRequest)) {
+              throw new Error('画面分析的卖点证据无法映射回原片时间，请重试');
+            }
+            saved = saveFormulaMaterialSellingPointEvidence(db, projectId, { contentFingerprint: fingerprint, set: mappedSet });
+          }
           evidenceAnalyses.set(fingerprint, saved);
           if (!inputIsCurrent(item)) { markSuperseded(item); return; }
           recheckFormulaCandidateCached(db, projectId, candidate);

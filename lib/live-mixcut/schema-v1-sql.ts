@@ -53,6 +53,23 @@ export const FORMULA_SPEECH_OWNER_SQL = `CREATE TRIGGER IF NOT EXISTS live_mixcu
             AND json_extract(slot.value,'$.candidate.contentFingerprint')=NEW.contentFingerprint)
         BEGIN SELECT RAISE(ABORT, 'formula speech source owner mismatch'); END`;
 
+/**
+ * 选题计划状态表（工单 08）：每个任务+批次一行，JSON 文档 + 乐观锁 revision。
+ * 新装库由 v1 建表；已有 v1 库由 topic-plan-store 首次写库时按同一份 DDL 非破坏性补建
+ * （只读打开旧批次不建表、不改数据）。人群/场景/痛点/买家问题等只是计划 JSON，不写回商品事实。
+ */
+export const LIVE_MIXCUT_VIRAL_TOPIC_PLANS_TABLE_SQL = `
+CREATE TABLE IF NOT EXISTS live_mixcut_viral_topic_plans (
+  projectId TEXT NOT NULL REFERENCES live_mixcut_projects(id) ON DELETE CASCADE,
+  batchId TEXT NOT NULL REFERENCES live_mixcut_productions(id) ON DELETE CASCADE,
+  revision INTEGER NOT NULL DEFAULT 0 CHECK(revision >= 0),
+  documentJson TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(documentJson)),
+  createdAt TEXT NOT NULL,
+  updatedAt TEXT NOT NULL,
+  PRIMARY KEY(projectId, batchId)
+);
+`;
+
 export const LIVE_MIXCUT_SCHEMA_V1_SQL = `
 CREATE TABLE IF NOT EXISTS live_mixcut_projects (
   id TEXT PRIMARY KEY,
@@ -1049,6 +1066,8 @@ CREATE TABLE IF NOT EXISTS live_mixcut_lut_catalog (
   createdAt TEXT NOT NULL,
   updatedAt TEXT NOT NULL
 );
+
+${LIVE_MIXCUT_VIRAL_TOPIC_PLANS_TABLE_SQL};
 
 CREATE INDEX IF NOT EXISTS idx_live_mixcut_productions_project
         ON live_mixcut_productions(projectId, updatedAt);

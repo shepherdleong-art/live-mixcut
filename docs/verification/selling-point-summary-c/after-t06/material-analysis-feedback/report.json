@@ -1,0 +1,22 @@
+{
+  "running": {
+    "completed": 1,
+    "failed": 0,
+    "pending": 1
+  },
+  "finished": {
+    "state": "completed",
+    "completed": 1,
+    "errors": 0
+  },
+  "successCard": "画面分析完成",
+  "failedCard": "画面分析失败",
+  "calls": [
+    "G13_道具演示_无人出镜.mp4",
+    "G1_展示_无人出镜.mp4",
+    "G13_道具演示_无人出镜.mp4",
+    "G13_道具演示_无人出镜.mp4"
+  ],
+  "pageErrors": [],
+  "fixtureErrors": []
+}

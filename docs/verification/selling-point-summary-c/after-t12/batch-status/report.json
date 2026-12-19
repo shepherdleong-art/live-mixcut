@@ -1,0 +1,355 @@
+{
+  "checks": [
+    "生成后留在生成设置，明细默认收起，矮窗口下三页签与设置区仍可到达",
+    "就绪后从进度面板进入审片，预览区是有画面的成片",
+    "completed generation keeps observing real formal render and automatically publishes video/cover",
+    "formal failure is visible, preserves publication, and UI retry automatically exports the new current render",
+    "界面点一次生成后从零条就绪推进到部分就绪：停留页签、四类数量、待补入口与主动审片都在",
+    "partial and total failure agree across APIs; independent blank/completed siblings are unchanged",
+    "停止批次后已就绪成片仍算就绪，并能从进度面板进入有画面的审片",
+    "pause/stop are separate control states and late replies do not complete stopped work",
+    "retry advances only its current batch from partial to completed",
+    "opening an input revision keeps historical/current completed results intact",
+    "new input has independent running state and plan IDs; old completed outputs are not counted",
+    "real service restart preserves each aggregate and starts no duplicate work",
+    "success is consistent in public list, live sidebar and reloaded sidebar; blank sibling stays draft"
+  ],
+  "root": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\summary-c-t12\\.t12tmp\\t\\live-mixcut-production-O7ZGqb",
+  "buildId": "XiKGOnGHtLWwtprz6XJCb",
+  "completedWorkspace": {
+    "batch": {
+      "id": "d0330e4e-2d42-4c04-ab8a-7ead724587f4",
+      "name": "20261218-K店-STATUS-实拍混剪-技术验收",
+      "status": "completed",
+      "controlState": "running",
+      "currentVersionId": "b8d0792d-c38c-4f0d-9a02-2aeefd9fc8c9"
+    },
+    "counts": {
+      "total": 1,
+      "reviewable": 1,
+      "draftPreviewable": 0,
+      "approvable": 1,
+      "approved": 0,
+      "processing": 0,
+      "needsAttention": 1,
+      "failed": 0
+    }
+  },
+  "list": {
+    "projectId": "57e49b21-5db2-4601-8ada-99266e467113",
+    "batches": [
+      {
+        "id": "d0330e4e-2d42-4c04-ab8a-7ead724587f4",
+        "projectId": "57e49b21-5db2-4601-8ada-99266e467113",
+        "name": "20261218-K店-STATUS-实拍混剪-技术验收",
+        "createdAt": "2026-12-18T15:23:44.926Z",
+        "updatedAt": "2026-12-18T15:23:50.728Z",
+        "status": "completed",
+        "currentVersionId": "b8d0792d-c38c-4f0d-9a02-2aeefd9fc8c9",
+        "progressJson": "{\"succeeded\":8,\"failed\":0,\"total\":8}",
+        "deletedAt": null,
+        "controlState": "running",
+        "archivedAt": null,
+        "planningMode": "formula",
+        "batchExportDirName": ""
+      },
+      {
+        "id": "2a99425b-90a1-4e86-9f32-1585ed88445d",
+        "projectId": "57e49b21-5db2-4601-8ada-99266e467113",
+        "name": "空白批次",
+        "createdAt": "2026-12-18T15:23:46.928Z",
+        "updatedAt": "2026-12-18T15:23:46.928Z",
+        "status": "draft",
+        "currentVersionId": null,
+        "progressJson": "{}",
+        "deletedAt": null,
+        "controlState": "running",
+        "archivedAt": null,
+        "planningMode": "formula",
+        "batchExportDirName": ""
+      }
+    ]
+  },
+  "sidebar": "20261218-K店-STATUS-实拍混剪-技术验收\n已完成 · 已生成\n归档",
+  "uiAutoPublication": {
+    "exportResponses": [
+      {
+        "batchId": "d0330e4e-2d42-4c04-ab8a-7ead724587f4",
+        "published": 0,
+        "alreadyPublished": 0,
+        "pending": 1,
+        "failed": 0,
+        "skipped": 0,
+        "items": [
+          {
+            "planId": "a7806ec6-c78f-47c0-bdca-c578934dc51b",
+            "status": "render_queued",
+            "taskId": "5ad48ff9-a94f-47af-964c-f8a0f37fecf4"
+          }
+        ]
+      },
+      {
+        "batchId": "d0330e4e-2d42-4c04-ab8a-7ead724587f4",
+        "published": 1,
+        "alreadyPublished": 0,
+        "pending": 0,
+        "failed": 0,
+        "skipped": 0,
+        "items": [
+          {
+            "planId": "a7806ec6-c78f-47c0-bdca-c578934dc51b",
+            "status": "published",
+            "videoArtifactId": "c6199cbf-4816-4acc-903d-e6773a2d33ec",
+            "coverArtifactId": "9584e9fe-19e0-46ec-80de-747028f12a23",
+            "videoRelativePath": "live-mixcut\\exports\\20261218-K店-STATUS-实拍混剪-技术验收\\成片\\STATUS-脚本1-第01份-无包装.mp4",
+            "coverRelativePath": "live-mixcut\\exports\\20261218-K店-STATUS-实拍混剪-技术验收\\成片\\STATUS-脚本1-第01份-无包装-封面.jpg"
+          }
+        ]
+      },
+      {
+        "batchId": "d0330e4e-2d42-4c04-ab8a-7ead724587f4",
+        "published": 0,
+        "alreadyPublished": 0,
+        "pending": 1,
+        "failed": 0,
+        "skipped": 0,
+        "items": [
+          {
+            "planId": "a7806ec6-c78f-47c0-bdca-c578934dc51b",
+            "status": "render_queued",
+            "taskId": "b64a3096-6b59-4fe4-abcb-e265618e7c74"
+          }
+        ]
+      },
+      {
+        "batchId": "d0330e4e-2d42-4c04-ab8a-7ead724587f4",
+        "published": 0,
+        "alreadyPublished": 0,
+        "pending": 1,
+        "failed": 0,
+        "skipped": 0,
+        "items": [
+          {
+            "planId": "a7806ec6-c78f-47c0-bdca-c578934dc51b",
+            "status": "rendering",
+            "taskId": "b64a3096-6b59-4fe4-abcb-e265618e7c74",
+            "progress": {
+              "phase": "preflight",
+              "description": "重新核验冻结谱系、原片与 LUT",
+              "percent": null
+            }
+          }
+        ]
+      },
+      {
+        "batchId": "d0330e4e-2d42-4c04-ab8a-7ead724587f4",
+        "published": 1,
+        "alreadyPublished": 0,
+        "pending": 0,
+        "failed": 0,
+        "skipped": 0,
+        "items": [
+          {
+            "planId": "a7806ec6-c78f-47c0-bdca-c578934dc51b",
+            "status": "published",
+            "videoArtifactId": "e287e16c-e4fe-4d3a-a2b1-ecd6f276abaa",
+            "coverArtifactId": "026878b7-2cad-47ac-9fa6-1af323602bfc",
+            "videoRelativePath": "live-mixcut\\exports\\20261218-K店-STATUS-实拍混剪-技术验收\\成片\\STATUS-脚本1-第01份-无包装-v2.mp4",
+            "coverRelativePath": "live-mixcut\\exports\\20261218-K店-STATUS-实拍混剪-技术验收\\成片\\STATUS-脚本1-第01份-无包装-v2-封面.jpg"
+          }
+        ]
+      }
+    ],
+    "video": {
+      "id": "c6199cbf-4816-4acc-903d-e6773a2d33ec",
+      "outputVersionId": "d63cd826-d5b8-44ab-a176-9b21381f3745",
+      "kind": "video",
+      "relativePath": "live-mixcut\\exports\\20261218-K店-STATUS-实拍混剪-技术验收\\成片\\STATUS-脚本1-第01份-无包装.mp4",
+      "checksum": "sha256:da2296be74df6ab7f6f2d3280e4ed23fb932c262579fbdf725c5cf3e2ab5f72c",
+      "createdAt": "2026-12-18T15:23:59.226Z"
+    },
+    "cover": {
+      "id": "9584e9fe-19e0-46ec-80de-747028f12a23",
+      "outputVersionId": "d63cd826-d5b8-44ab-a176-9b21381f3745",
+      "kind": "cover",
+      "relativePath": "live-mixcut\\exports\\20261218-K店-STATUS-实拍混剪-技术验收\\成片\\STATUS-脚本1-第01份-无包装-封面.jpg",
+      "checksum": "sha256:b52fe7913194f5bd2cf0bd708fa35e133bb28aa5e01f7ca7d2a20ee34881f5b3",
+      "createdAt": "2026-12-18T15:23:59.226Z"
+    },
+    "retryVideo": {
+      "id": "e287e16c-e4fe-4d3a-a2b1-ecd6f276abaa",
+      "outputVersionId": "d63cd826-d5b8-44ab-a176-9b21381f3745",
+      "kind": "video",
+      "relativePath": "live-mixcut\\exports\\20261218-K店-STATUS-实拍混剪-技术验收\\成片\\STATUS-脚本1-第01份-无包装-v2.mp4",
+      "checksum": "sha256:1b3f8686b51bad72f576ab6f874a322d44b78d1cf993e51a093b22409a5af292",
+      "createdAt": "2026-12-18T15:24:07.505Z"
+    }
+  },
+  "calls": [
+    {
+      "kind": "columns",
+      "model": "fixture-model"
+    },
+    {
+      "kind": "asr",
+      "bytes": 128078
+    },
+    {
+      "kind": "vision",
+      "model": "fixture-model",
+      "images": 25
+    },
+    {
+      "kind": "vision",
+      "model": "fixture-model",
+      "images": 17
+    },
+    {
+      "kind": "judgment",
+      "model": "fixture-model",
+      "lines": [
+        {
+          "lineIndex": 0,
+          "text": "坐得稳。"
+        },
+        {
+          "lineIndex": 1,
+          "text": "轻松擦洗。"
+        }
+      ],
+      "voiceOvers": [
+        {
+          "logicalCode": "VO1",
+          "speechText": "坐得稳",
+          "plannedLine": "坐得稳。"
+        }
+      ],
+      "materials": [
+        "99dd6399-8398-45b2-9894-54843806d4fa"
+      ]
+    },
+    {
+      "kind": "tts",
+      "text": "轻松擦洗。",
+      "voice": "Cherry"
+    },
+    {
+      "kind": "alignment",
+      "text": "轻松擦洗。",
+      "bytes": 192078
+    },
+    {
+      "kind": "columns",
+      "model": "fixture-model"
+    },
+    {
+      "kind": "asr",
+      "bytes": 128078
+    },
+    {
+      "kind": "vision",
+      "model": "fixture-model",
+      "images": 25
+    },
+    {
+      "kind": "vision",
+      "model": "fixture-model",
+      "images": 17
+    },
+    {
+      "kind": "judgment",
+      "model": "fixture-model",
+      "lines": [
+        {
+          "lineIndex": 0,
+          "text": "收纳更方便。"
+        }
+      ],
+      "voiceOvers": [],
+      "materials": [
+        "282cb503-2110-48fc-89f2-7f86f361c740"
+      ]
+    },
+    {
+      "kind": "judgment",
+      "model": "fixture-model",
+      "lines": [
+        {
+          "lineIndex": 0,
+          "text": "坐得稳。"
+        },
+        {
+          "lineIndex": 1,
+          "text": "轻松擦洗。"
+        }
+      ],
+      "voiceOvers": [
+        {
+          "logicalCode": "VO1",
+          "speechText": "坐得稳",
+          "plannedLine": "坐得稳。"
+        }
+      ],
+      "materials": [
+        "282cb503-2110-48fc-89f2-7f86f361c740"
+      ]
+    },
+    {
+      "kind": "tts_failed",
+      "text": "轻松擦洗。"
+    },
+    {
+      "kind": "tts",
+      "text": "收纳更方便。",
+      "voice": "Cherry"
+    },
+    {
+      "kind": "alignment",
+      "text": "收纳更方便。",
+      "bytes": 192078
+    },
+    {
+      "kind": "tts_failed",
+      "text": "轻松擦洗。"
+    },
+    {
+      "kind": "tts",
+      "text": "轻松擦洗。",
+      "voice": "Cherry"
+    },
+    {
+      "kind": "alignment",
+      "text": "轻松擦洗。",
+      "bytes": 192078
+    },
+    {
+      "kind": "judgment",
+      "model": "fixture-model",
+      "lines": [
+        {
+          "lineIndex": 0,
+          "text": "坐得稳。"
+        },
+        {
+          "lineIndex": 1,
+          "text": "轻松擦洗。"
+        },
+        {
+          "lineIndex": 2,
+          "text": "暂停后继续1。"
+        }
+      ],
+      "voiceOvers": [
+        {
+          "logicalCode": "VO1",
+          "speechText": "坐得稳",
+          "plannedLine": "坐得稳。"
+        }
+      ],
+      "materials": [
+        "282cb503-2110-48fc-89f2-7f86f361c740"
+      ]
+    }
+  ],
+  "fixtureErrors": []
+}

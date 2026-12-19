@@ -1,0 +1,4 @@
+﻿PASS live-mixcut-schema-compaction.test.ts 7s
+PASS live-mixcut-schema-backup.test.ts 1s
+
+2/2 通过

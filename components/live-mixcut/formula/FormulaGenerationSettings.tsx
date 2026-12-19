@@ -7,7 +7,7 @@ import type { ViralDraftSelection } from '../viral/ViralDraftReview';
 import { FORMULA_DEFAULT_BGM, FORMULA_MAX_OUTPUTS, formulaScriptOwnPlatform, formulaScriptPlatformReady,
   type FormulaBgmMode, type FormulaSettings } from '@/lib/live-mixcut/formula/settings';
 import { VIRAL_PLATFORMS, type ViralPlatform } from '@/lib/live-mixcut/viral/platforms';
-import { defaultFormulaProductionSettings, formulaProductionSettingsError } from '@/lib/live-mixcut/formula/production-settings';
+import { defaultFormulaProductionSettings, formulaProductionSettingsError, type FormulaProductionSettings } from '@/lib/live-mixcut/formula/production-settings';
 import FormulaProductionSettingsPanel from './FormulaProductionSettingsPanel';
 import FormulaExternalNarrationPanel from './FormulaExternalNarrationPanel';
 import { defaultFormulaTimingSettings } from '@/lib/live-mixcut/formula/timing-settings';
@@ -38,6 +38,78 @@ function summarizeMissingByCode(
   return { sources: codes.reduce((count, code) => count + missingByCode[code], 0), summary: messages.join('；') };
 }
 
+function productionFromView(next: FormulaSettingsView): ReturnType<typeof defaultFormulaProductionSettings> {
+  const savedProduction = next.draft?.settings.production ?? next.saved?.settings.production;
+  if (savedProduction) return { ...savedProduction, cover: { mode: 'default', presetIds: [] } };
+  const base = defaultFormulaProductionSettings();
+  return { ...base, audio: { ...base.audio, mode: next.batchVoiceMode === 'narration' ? 'narration' : 'mixed' } };
+}
+
+/** 已保存的共享勾选/份数；签名带保存修订，供另一页签显式保存后回来时识别。 */
+function selectionFromView(next: FormulaSettingsView) {
+  const previous = next.saved && !next.stale
+    ? next.saved.settings.selections : next.scripts.map(row => ({ key: row.key, copies: 1 }));
+  const counts = new Map(previous.map(item => [item.key, item.copies]));
+  const fixed = new Set(next.fixedCopiesOneKeys);
+  return {
+    keys: [...new Set(previous.map(item => item.key))],
+    copies: Object.fromEntries(next.scripts.map(row => [row.key, fixed.has(row.key) ? '1'
+      : String(counts.get(row.key) ?? 1)])),
+    signature: JSON.stringify({ stale: next.stale, revision: next.saved?.revision ?? null,
+      items: previous.map(item => [item.key, item.copies]).sort() }),
+  };
+}
+
+type FormulaAudioSettings = FormulaProductionSettings['audio'];
+
+/**
+ * 生成设置快照：用于和已保存设置逐字段比较「是否尚未保存」。
+ * 只包含会随保存/生成落库的选择（试验开关不随设置保存，不计入）。
+ * 认稿确认（viralDraft）也是选择的一部分：保存 / 生成后由核稿流程确认并保存为正式勾选。
+ */
+function settingsSignatureOf(input: {
+  selections: ReadonlyArray<{ key: string; copies: number | string }>;
+  platform: string;
+  music: FormulaSettings['bgm'];
+  production: FormulaProductionSettings;
+  viralDraft?: ViralDraftSelection | null;
+  fixedCopiesOneKeys: ReadonlySet<string>;
+}): string {
+  const draft = input.viralDraft ?? null;
+  const selections = draft
+    ? [...new Set(draft.scriptIds)].sort().map(key => [key, 1] as const)
+    : input.selections
+      .map(item => [item.key, input.fixedCopiesOneKeys.has(item.key) ? 1 : Number(item.copies)] as const)
+      .sort((left, right) => left[0].localeCompare(right[0]));
+  return JSON.stringify({
+    draft: draft ? { runId: draft.runId, scriptIds: [...new Set(draft.scriptIds)].sort(), updatedAtById: draft.updatedAtById, ready: draft.ready } : null,
+    selections,
+    platform: input.platform,
+    music: input.music,
+    production: input.production,
+  });
+}
+
+function audioImpactText(from: FormulaAudioSettings, to: FormulaAudioSettings, selectedCount: number, externalNarration: boolean): string {
+  const parts: string[] = [];
+  if (from.mode !== to.mode) {
+    if (to.mode === 'narration') {
+      parts.push(`声音方式已改为「统一配音」：所选 ${selectedCount} 条脚本的原声口播将静音改由配音，已审正文保留不改；需重新配镜、配音、排时间并重新审核。`);
+    } else if (to.mode === 'mixed') {
+      parts.push(`声音方式已改为「原声＋配音」：所选 ${selectedCount} 条脚本需按新方式核对口播、重新配镜、配音、排时间并重新审核，已审正文保留不改。`);
+    } else {
+      parts.push(`声音方式已改为「${to.mode}」：所选 ${selectedCount} 条脚本需重新配镜、配音、排时间并重新审核，已审正文保留不改。`);
+    }
+  }
+  if (JSON.stringify(from.tts) !== JSON.stringify(to.tts) && to.mode !== 'original') {
+    parts.push(`配音音色/语速已变更：所选 ${selectedCount} 条脚本将重新合成配音并重排时间；已审文案、镜头、字幕与包装保留，需重新审核。`);
+  }
+  if (externalNarration && to.mode === 'narration' && from.mode !== 'narration') {
+    parts.push('已导入整篇外部录音：所选脚本统一使用外部配音，口播镜头静音只作画面；不改稿，按新方式重新配镜/排时间并重新审核。');
+  }
+  return parts.join(' ');
+}
+
 export default function FormulaGenerationSettings({ aiModelId, projectId, batchId, inputRevision, pendingImport, disabled, onEdit, onGenerated, onInputChanged, onAdjustSelection, onOpenMaterial, selectionRevision = 0, viralDraft, onViralDraftSaved }: {
   projectId: string; batchId: string; inputRevision: number; pendingImport: boolean; disabled: boolean; onEdit: (key: string) => void;
   onGenerated: () => Promise<void>; onInputChanged: () => Promise<void>;
@@ -64,7 +136,6 @@ export default function FormulaGenerationSettings({ aiModelId, projectId, batchI
   const [trialEditorial, setTrialEditorial] = useState(false);
   const [trialCutFit, setTrialCutFit] = useState(false);
   const [trialUnified, setTrialUnified] = useState(false);
-  const [dirty, setDirty] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [hasExternalNarration, setHasExternalNarration] = useState(false);
@@ -72,36 +143,65 @@ export default function FormulaGenerationSettings({ aiModelId, projectId, batchI
   const [readinessError, setReadinessError] = useState('');
   const musicInput = useRef<HTMLInputElement>(null);
   const submitting = useRef(false);
-  const url = `/api/live-mixcut/batches/${encodeURIComponent(batchId)}/formula/settings?projectId=${encodeURIComponent(projectId)}`;
+  const url = `/api/live-mixcut/batches/${encodeURIComponent(batchId)}/formula/settings?projectId=${encodeURIComponent(projectId)}`
+    + (viralDraft?.runId ? `&draftRunId=${encodeURIComponent(viralDraft.runId)}` : '');
   const readinessUrl = `/api/live-mixcut/batches/${encodeURIComponent(batchId)}/formula/script-readiness?projectId=${encodeURIComponent(projectId)}`;
   const useExternalNarration = !viralDraft && hasExternalNarration;
   const canTryUnified = !useExternalNarration && production.audio.mode === 'narration';
   const effectiveProduction = useExternalNarration && production.audio.mode !== 'narration'
     ? { ...production, audio: { ...production.audio, mode: 'narration' as const } }
     : production;
+  // 已保存快照来自视图里服务端保存的设置；未保存/过期/没有保存记录都没有干净快照。
+  const savedFixedCopiesOne = new Set(view?.fixedCopiesOneKeys ?? []);
+  const savedSignature = view?.draft && viralDraft
+    ? settingsSignatureOf({
+        selections: [], viralDraft: { runId: view.draft.runId, scriptIds: Object.keys(view.draft.updatedAtById),
+          updatedAtById: view.draft.updatedAtById, ready: true },
+        platform: view.draft.settings.platform ?? '', music: view.draft.settings.bgm,
+        production: productionFromView(view), fixedCopiesOneKeys: savedFixedCopiesOne,
+      })
+    : view?.saved && !view.stale
+    ? settingsSignatureOf({
+        selections: view.saved.settings.selections,
+        platform: view.saved.settings.platform ?? '',
+        music: view.saved.settings.bgm,
+        production: productionFromView(view),
+        fixedCopiesOneKeys: savedFixedCopiesOne,
+      })
+    : '';
+  const localSignature = settingsSignatureOf({
+    selections: [...selected].map(key => ({ key, copies: copies[key] ?? 1 })),
+    platform,
+    music,
+    production: effectiveProduction,
+    viralDraft,
+    fixedCopiesOneKeys: savedFixedCopiesOne,
+  });
+  const dirty = !savedSignature || localSignature !== savedSignature;
   const handleExternalAudioChange = useCallback((hasExternalAudio: boolean) => {
     setHasExternalNarration(hasExternalAudio);
-    if (hasExternalAudio) setDirty(true);
   }, []);
+  const serverSelectionRef = useRef('');
   const apply = useCallback((next: FormulaSettingsView, preserveLocal = false) => {
     setView(next);
+    const selection = selectionFromView(next);
     if (preserveLocal) {
       // 往返处理素材会让输入版本变化；正在调整、尚未保存的声音、包装和时长
-      // 必须留在界面上，只刷新素材就绪和版本号。
+      // 必须留在界面上，只刷新素材就绪和版本号。另一页签已保存的新勾选仍要同步。
+      if (selection.signature !== serverSelectionRef.current) {
+        serverSelectionRef.current = selection.signature;
+        setSelected(new Set(selection.keys));
+        setCopies(selection.copies);
+      }
       return;
     }
-    const previous = next.saved && !next.stale ? next.saved.settings.selections : next.scripts.map(row => ({ key: row.key, copies: 1 }));
-    setSelected(new Set(previous.map(item => item.key)));
-    const counts = new Map(previous.map(item => [item.key, item.copies]));
-    // 只有 AI 确认稿每行固定 1 份；追加到同一批次的手写稿保留自己的份数。
-    const fixed = new Set(next.fixedCopiesOneKeys);
-    setCopies(Object.fromEntries(next.scripts.map(row => [row.key, fixed.has(row.key) ? '1' : String(counts.get(row.key) ?? 1)])));
-    setPlatform(next.saved && !next.stale ? next.saved.settings.platform ?? '' : '');
-    setMusic(next.saved?.settings.bgm ?? { ...FORMULA_DEFAULT_BGM });
+    serverSelectionRef.current = selection.signature;
+    setSelected(new Set(selection.keys));
+    setCopies(selection.copies);
+    setPlatform(next.draft?.settings.platform ?? (next.saved && !next.stale ? next.saved.settings.platform ?? '' : ''));
+    setMusic(next.draft?.settings.bgm ?? next.saved?.settings.bgm ?? { ...FORMULA_DEFAULT_BGM });
     // 包装与封面是一体的：封面跟随包装模板，不再单独保存封面预设。
-    const savedProduction = next.saved?.settings.production;
-    setProduction(savedProduction ? { ...savedProduction, cover: { mode: 'default', presetIds: [] } } : defaultFormulaProductionSettings());
-    setDirty(!next.saved || next.stale);
+    setProduction(productionFromView(next));
   }, []);
   // 未保存标记放进 ref，输入版本变化时不因为闭包旧值丢掉本地改动。
   const dirtyRef = useRef(dirty);
@@ -128,14 +228,27 @@ export default function FormulaGenerationSettings({ aiModelId, projectId, batchI
       void fetch(url, { cache: 'no-store', signal: controller.signal }).then(responseBody<FormulaSettingsView>).then(next => {
         if (controller.signal.aborted) return;
         setView(next);
-        const previous = next.saved && !next.stale
-          ? next.saved.settings.selections : next.scripts.map(row => ({ key: row.key, copies: 1 }));
-        setSelected(new Set(previous.map(item => item.key)));
-        const counts = new Map(previous.map(item => [item.key, item.copies]));
-        const fixed = new Set(next.fixedCopiesOneKeys);
-        setCopies(Object.fromEntries(next.scripts.map(row => [row.key, fixed.has(row.key) ? '1'
-          : String(counts.get(row.key) ?? 1)])));
-        setDirty(true);
+        const selection = selectionFromView(next);
+        if (!dirtyRef.current) {
+          serverSelectionRef.current = selection.signature;
+          setSelected(new Set(selection.keys));
+          setCopies(selection.copies);
+          setPlatform(next.draft?.settings.platform ?? (next.saved && !next.stale ? next.saved.settings.platform ?? '' : ''));
+          setMusic(next.draft?.settings.bgm ?? next.saved?.settings.bgm ?? { ...FORMULA_DEFAULT_BGM });
+          setProduction(productionFromView(next));
+        } else if (selection.signature !== serverSelectionRef.current) {
+          // 审脚本表/「只选可生成」等页签已保存新的勾选或份数：必须同步过来，
+          // 但本页未保存的声音、包装、平台和时长设置继续保留。
+          serverSelectionRef.current = selection.signature;
+          setSelected(new Set(selection.keys));
+          setCopies(selection.copies);
+        } else {
+          // 未保存的勾选/份数与声音包装设置一样保留；脚本列表若删除了旧键，只剔除失效项。
+          const validKeys = new Set(next.scripts.map(row => row.key));
+          setSelected(current => new Set([...current].filter(key => validKeys.has(key))));
+          setCopies(current => Object.fromEntries(next.scripts.map(row => [row.key,
+            row.key in current ? current[row.key]! : next.fixedCopiesOneKeys.includes(row.key) ? '1' : '1'])));
+        }
       }).catch(err => { if (!controller.signal.aborted) setError(err instanceof Error ? err.message : '读取失败'); });
     }, 0);
     return () => { window.clearTimeout(timer); controller.abort(); };
@@ -176,7 +289,6 @@ export default function FormulaGenerationSettings({ aiModelId, projectId, batchI
         }));
       // 只调整勾选：保留下来的脚本沿用原份数，声音与包装不动。
       setSelected(new Set(result.kept));
-      setDirty(true);
       setMessage(result.message);
       const query = result.kept.map(key => `key=${encodeURIComponent(key)}`).join('&');
       setReadiness(await responseBody<FormulaScriptReadinessView>(await fetch(
@@ -204,12 +316,32 @@ export default function FormulaGenerationSettings({ aiModelId, projectId, batchI
           bgm: music, production: effectiveProduction, timing: defaultFormulaTimingSettings() } }) }));
   }
   async function save() {
-    if (!view || !view.scriptsSessionId || busy || submitting.current) return;
+    if (!view || busy || submitting.current || (!viralDraft && !view.scriptsSessionId)) return;
     submitting.current = true;
     setBusy(true); setError(''); setMessage('');
     try {
-      const next = await persistSettings(view);
-      apply(next); setMessage('设置已保存，尚未开始制作。');
+      const beforeAudio: FormulaAudioSettings = view.draft?.settings.production.audio ?? view.saved?.settings.production.audio
+        ?? { mode: view.batchVoiceMode, tts: null };
+      if (viralDraft) {
+        if (!viralDraft.ready) throw new Error('所选已审稿有空白正文或标题，请先补全并保存。');
+        const saved = await responseBody<FormulaSettingsView>(await fetch(url, {
+          method: 'PUT', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ runId: viralDraft.runId, updatedAtById: viralDraft.updatedAtById,
+            expectedInputRevision: view.inputRevision, expectedDraftRevision: view.draft?.revision ?? 0,
+            settings: { selections: viralDraft.scriptIds.map(key => ({ key, copies: 1 })), platform: platform || null,
+              bgm: music, production: effectiveProduction, timing: defaultFormulaTimingSettings() } }),
+        }));
+        apply(saved);
+        const afterAudio = saved.draft?.settings.production.audio ?? effectiveProduction.audio;
+        const impact = audioImpactText(beforeAudio, afterAudio, viralDraft.scriptIds.length, hasExternalNarration);
+        setMessage(`设置已保存，尚未开始制作。${impact}`);
+      } else {
+        const next = await persistSettings(view);
+        apply(next);
+        const afterAudio = next.saved?.settings.production.audio ?? effectiveProduction.audio;
+        const impact = audioImpactText(beforeAudio, afterAudio, next.saved?.settings.selections.length ?? selected.size, hasExternalNarration);
+        setMessage(`设置已保存，尚未开始制作。${impact}`);
+      }
     } catch (err) { setError(err instanceof Error ? err.message : '设置未保存'); }
     finally { setBusy(false); submitting.current = false; }
   }
@@ -219,7 +351,7 @@ export default function FormulaGenerationSettings({ aiModelId, projectId, batchI
     const result = await responseBody<{ confirmation: { sessionId: string }; scriptNumbers: string[] }>(await fetch(
       `/api/live-mixcut/viral/review/confirm?${query}`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ runId: draft.runId, scriptIds: draft.scriptIds, providerId: aiModelId }),
+        body: JSON.stringify({ runId: draft.runId, scriptIds: draft.scriptIds, updatedAtById: draft.updatedAtById, providerId: aiModelId }),
       }));
     const current = await responseBody<FormulaSettingsView>(await fetch(url, { cache: 'no-store' }));
     const numbers = new Set(result.scriptNumbers);
@@ -278,7 +410,7 @@ export default function FormulaGenerationSettings({ aiModelId, projectId, batchI
     finally { setBusy(false); }
   }
   function changeMode(mode: FormulaBgmMode) {
-    setMusic({ mode, trackIds: [] }); setDirty(true); setMessage('');
+    setMusic({ mode, trackIds: [] }); setMessage('');
   }
 
   const pendingScripts = !viralDraft && (pendingImport || view?.hasPendingScripts);
@@ -317,6 +449,10 @@ export default function FormulaGenerationSettings({ aiModelId, projectId, batchI
   const externalNarrationError = useExternalNarration && effectiveProduction.audio.mode !== 'narration'
     ? '这些脚本已有整篇外部配音，请使用“统一配音”后再生成。'
     : '';
+  const savedAudio: FormulaAudioSettings = view?.draft?.settings.production.audio ?? view?.saved?.settings.production.audio
+    ?? { mode: view?.batchVoiceMode ?? 'mixed', tts: null };
+  const audioImpact = view && (audioImpactText(savedAudio, effectiveProduction.audio, selectedCount, hasExternalNarration))
+    || '';
   const missingTracks = music.trackIds.some(id => !tracks.some(track => track.id === id));
   const musicError = music.mode === 'auto' && !tracks.length ? '曲库为空，请先导入音乐或改为不加音乐。'
     : music.mode === 'manual' && !music.trackIds.length ? '请至少选择一首音乐，或改为不加音乐。'
@@ -347,7 +483,8 @@ export default function FormulaGenerationSettings({ aiModelId, projectId, batchI
     <div><h2 className="text-base font-semibold text-ink">选择脚本与生成设置</h2>
       <p className="mt-1 text-sm text-ink-secondary">点「生成」会保存当前设置并开始制作。每批最多制作 1,000 条成片。</p></div>
     {error && <p role="alert" className="whitespace-pre-wrap text-sm text-fail">{error}</p>}
-    {message && <p role="status" className="text-sm text-ok">{message}</p>}
+    {message && <p role="status" className="text-sm text-ok">{message.startsWith('设置已保存，尚未开始制作。')
+      ? <><span>设置已保存，尚未开始制作。</span>{message.slice('设置已保存，尚未开始制作。'.length)}</> : message}</p>}
     {!view ? <p className="text-sm text-ink-secondary">正在读取生成设置…</p> : <>
       {!view.editable && <p className="text-sm text-ink-secondary">当前批次已开始制作，设置只读。</p>}
       {!viralDraft && view.stale && <p role="status" className="text-sm text-warn">脚本已更新，请按当前脚本重新选择并保存设置。</p>}
@@ -374,7 +511,7 @@ export default function FormulaGenerationSettings({ aiModelId, projectId, batchI
                 ? formulaScriptOwnPlatform(row.platform) ?? `${row.platform}（不限）`
                 : platform ? `${platform}（统一）` : '待选择'}</td>
               <td className="p-2"><input type="number" min={1} max={FORMULA_MAX_OUTPUTS} step={1} aria-label={`脚本 ${row.scriptNumber} 份数`} value={fixedCopiesOne.has(row.key) ? '1' : copies[row.key] ?? '1'} disabled={locked || fixedCopiesOne.has(row.key)}
-                onChange={event => { setCopies(previous => ({ ...previous, [row.key]: event.target.value })); setDirty(true); setMessage(''); }} className="w-20 rounded-lg border border-hairline bg-surface p-2 text-ink disabled:opacity-40" /></td>
+                onChange={event => { setCopies(previous => ({ ...previous, [row.key]: event.target.value })); setMessage(''); }} className="w-20 rounded-lg border border-hairline bg-surface p-2 text-ink disabled:opacity-40" /></td>
               <td className="p-2"><button type="button" className="btn-secondary whitespace-nowrap" disabled={locked} onClick={() => onEdit(row.key)}>修改脚本 {row.scriptNumber}</button></td>
             </tr>)}
             {!selected.size && <tr><td colSpan={4} className="p-3 text-sm text-ink-secondary">还没有勾选脚本。点「调整选择」回审脚本表。</td></tr>}
@@ -389,7 +526,7 @@ export default function FormulaGenerationSettings({ aiModelId, projectId, batchI
           <label htmlFor={`formula-platform-${batchId}`} className="text-sm font-medium text-ink">统一平台</label>
           <select id={`formula-platform-${batchId}`} data-testid="settings-platform-select" aria-label="统一平台"
             className="input-field max-w-56" value={platform} disabled={locked}
-            onChange={event => { setPlatform(event.target.value as ViralPlatform | ''); setDirty(true); setMessage(''); }}>
+            onChange={event => { setPlatform(event.target.value as ViralPlatform | ''); setMessage(''); }}>
             <option value="">请选择平台</option>
             {VIRAL_PLATFORMS.map(item => <option key={item} value={item}>{item}</option>)}
           </select>
@@ -399,7 +536,9 @@ export default function FormulaGenerationSettings({ aiModelId, projectId, batchI
       </section>}
       <FormulaProductionSettingsPanel value={effectiveProduction} options={view.productionOptions} disabled={locked || !hasScripts} groupId={batchId}
         forceNarration={useExternalNarration}
-        onChange={next => { setProduction(next); setDirty(true); setMessage(''); }} />
+        onChange={next => { setProduction(next); setMessage(''); }} />
+      {audioImpact && <p role="status" data-testid="voice-mode-impact"
+        className="rounded-lg border border-warn/40 bg-warn/5 px-3 py-2 text-xs leading-relaxed text-warn">{audioImpact}</p>}
       <section aria-label="背景音乐" className="space-y-2 border-t border-hairline pt-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -432,9 +571,9 @@ export default function FormulaGenerationSettings({ aiModelId, projectId, batchI
                     className="input-field h-8 w-48 text-xs" />}
                   <button type="button" className="btn-secondary" onClick={() => {
                     const merged = [...new Set([...music.trackIds, ...filteredTracks.map(track => track.id)])];
-                    setMusic({ mode: 'manual', trackIds: merged }); setDirty(true); setMessage('');
+                    setMusic({ mode: 'manual', trackIds: merged }); setMessage('');
                   }}>全选当前列表（{filteredTracks.length}）</button>
-                  <button type="button" className="btn-secondary" onClick={() => { setMusic({ mode: 'manual', trackIds: [] }); setDirty(true); setMessage(''); }}>清空音乐选择</button>
+                  <button type="button" className="btn-secondary" onClick={() => { setMusic({ mode: 'manual', trackIds: [] }); setMessage(''); }}>清空音乐选择</button>
                   <span className="text-xs text-ink-tertiary">已选 {music.trackIds.length} 首</span>
                 </div>
                 {musicCategories.length > 0 && <div className="flex flex-wrap gap-1.5">
@@ -452,7 +591,7 @@ export default function FormulaGenerationSettings({ aiModelId, projectId, batchI
                 const cat = bgmTrackCategory(track.relativePath);
                 return <label key={track.id} className="flex items-center gap-2 text-sm text-ink">
                   <input type="checkbox" aria-label={`选择音乐 ${track.filename}`} checked={music.trackIds.includes(track.id)} onChange={event => {
-                    setMusic(previous => ({ mode: 'manual', trackIds: event.target.checked ? [...previous.trackIds, track.id] : previous.trackIds.filter(id => id !== track.id) })); setDirty(true); setMessage('');
+                    setMusic(previous => ({ mode: 'manual', trackIds: event.target.checked ? [...previous.trackIds, track.id] : previous.trackIds.filter(id => id !== track.id) })); setMessage('');
                   }} /><span className="truncate">{track.filename}</span>
                   <span className="shrink-0 text-xs text-ink-tertiary">{cat ? `${cat} · ` : ''}{Math.round(track.durationUs / 1_000_000)} 秒</span>
                 </label>;
@@ -517,7 +656,7 @@ export default function FormulaGenerationSettings({ aiModelId, projectId, batchI
       {speechBlocked && <p role="status" className="text-sm text-warn">{speechMissing.summary}。</p>}
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" className="btn-primary" disabled={locked || invalidSettings || generateBlocked} onClick={() => void generate()}>{busy ? '处理中…' : '生成'}</button>
-        {!viralDraft && <button type="button" className="btn-secondary" disabled={locked || invalidSettings} onClick={() => void save()}>保存生成设置</button>}
+        <button type="button" className="btn-secondary" disabled={locked || invalidSettings || (Boolean(viralDraft) && !viralDraft!.ready)} onClick={() => void save()}>保存生成设置</button>
         <button type="button" className="btn-secondary" disabled={busy || disabled} onClick={() => void reload()}>重新读取设置</button>
         <span className="text-xs text-ink-secondary">{dirty ? '当前设置尚未保存' : '设置已保存'}</span>
       </div>

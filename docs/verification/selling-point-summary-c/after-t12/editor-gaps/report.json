@@ -1,0 +1,63 @@
+{
+  "checks": [
+    {
+      "name": "R01 four regions visible at 1280x720 and 1440x900; three splitters keyboard-adjust and reset",
+      "left0": 366.08000000000004,
+      "right0": 300,
+      "top0": 44
+    },
+    {
+      "name": "R06 focus guards: separator, input and shortcut dialog block shortcuts"
+    },
+    {
+      "name": "R06 real keys: V/B/N, ArrowRight frame, Shift+ArrowRight 10 frames, Space play/pause"
+    },
+    {
+      "name": "R05 real keys: Ctrl+B split at playhead, Ctrl+Z undo, Ctrl+Shift+Z redo, undo again"
+    },
+    {
+      "name": "R05 real keys: Delete removes selected clip, Ctrl+Z restores it"
+    },
+    {
+      "name": "R10 dual-window: stale page A submit rejected, page B revision preserved and read back after reload",
+      "dialogs": [
+        {
+          "type": "alert",
+          "message": "成片已被修改或缺少当前版本修订，请刷新后重试"
+        }
+      ]
+    }
+  ],
+  "dialogs": [
+    {
+      "type": "alert",
+      "message": "成片已被修改或缺少当前版本修订，请刷新后重试"
+    }
+  ],
+  "pageErrors": [],
+  "fixtureErrors": [],
+  "planId": "df9524ae-1e5f-4af5-aef7-40c78189d67f",
+  "calls": [
+    {
+      "kind": "columns"
+    },
+    {
+      "kind": "asr"
+    },
+    {
+      "kind": "vision"
+    },
+    {
+      "kind": "vision"
+    },
+    {
+      "kind": "judgment"
+    },
+    {
+      "kind": "tts"
+    },
+    {
+      "kind": "alignment"
+    }
+  ]
+}

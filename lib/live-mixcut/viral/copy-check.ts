@@ -11,20 +11,10 @@ import type {
   ViralSellingPoint,
   ViralSellingPointLimitInput,
 } from './planner-types.ts';
+import { CLAIM_RULES, quantityKeywordsOf } from './copy-rules.ts';
 
-/** 需要详情页依据的说法；沿用 creative studio 的说法清单，按类别合并同义说法。 */
-export const CLAIM_RULES: ReadonlyArray<{ label: string; re: RegExp }> = [
-  { label: '防猫抓', re: /防猫抓|不怕猫|抓不坏|猫抓不/ },
-  { label: '耐刮/不留痕', re: /防刮|耐刮|不留痕|没留印|刮不花|看不出痕迹/ },
-  { label: '防污/好打理', re: /防污|好打理|一擦就净|易清洁|不怕脏|耐脏/ },
-  { label: '防水', re: /防水/ },
-  { label: '承重/抗造', re: /承重|抗造|坐不坏|纹丝不动/ },
-  { label: '真皮/牛皮材质', re: /真皮|头层牛皮|半青皮|荔枝纹|牛皮/ },
-  { label: '实木/落叶松材质', re: /实木|落叶松/ },
-  { label: '填充材质', re: /鹅毛|羽绒|绒丝绵|公仔棉|乳胶|记忆棉/ },
-  { label: '认证/检测', re: /[Aa]类|甲醛|ENF|E0级|认证|专利|CNAS|质检|检测/ },
-  { label: '极限词', re: /最好|最舒服|最佳|顶级|唯一|排名第一|第一名|100%|绝对|永久|彻底|最强|百分百/ },
-];
+// 说法清单与单位/数字规则统一在 copy-rules.ts；这里继续导出以兼容既有调用方。
+export { CLAIM_RULES };
 
 const normalize = (value: string): string => String(value ?? '').normalize('NFKC').toLowerCase();
 /** 卖点原文：优先 factText，老数据没有时退回 detail。标题只是标签，不算依据。 */
@@ -32,17 +22,9 @@ const originalText = (point: ViralSellingPoint): string =>
   String(point.factText ?? '').trim() || String(point.detail ?? '').trim();
 const numbersIn = (text: string): string[] => normalize(text).match(/\d+(?:\.\d+)?/g) ?? [];
 
-/** 从限定原文里取「数字 + 单位」当判断关键词，例如「200万次耐折」取「200万」。 */
-const keywordsOf = (text: string): string[] => {
-  const matches = String(text).normalize('NFKC').match(
-    /\d+(?:\.\d+)?\s*(?:万|亿|千|百|年|天|次|倍|厘米|毫米|cm|mm|kg|公斤|米|级|%|％)?/gi,
-  );
-  return Array.from(new Set((matches ?? []).map(item => item.replace(/\s+/g, '')).filter(Boolean)));
-};
-
 /** 限定有两种写法：直接给原文，或给 { text, words }。 */
 const limitOf = (limit: ViralSellingPointLimitInput): { text: string; words: readonly string[] } =>
-  typeof limit === 'string' ? { text: limit, words: keywordsOf(limit) } : { text: limit.text, words: limit.words ?? [] };
+  typeof limit === 'string' ? { text: limit, words: quantityKeywordsOf(limit) } : { text: limit.text, words: limit.words ?? [] };
 
 /**
  * 检查一行文案。

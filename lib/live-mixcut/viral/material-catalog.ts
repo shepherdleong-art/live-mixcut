@@ -71,6 +71,16 @@ export interface ViralMaterialItem {
   missing: string[];
   /** 02：版本化动作/状态证据（原片微秒）；旧快照没有时为 null，不推定为已验证。 */
   actionEvidence?: VideoActionEvidence | null;
+  /** 04：当前展示来源的绑定与原片位置，供对照候选追溯；旧快照可能缺省。 */
+  bindingId?: string;
+  sourceId?: string | null;
+  sourceKind?: string | null;
+  sourceName?: string;
+  sourcePath?: string;
+  sourceHealth?: string;
+  sourceAvailable?: boolean;
+  usableRangeOrigin?: string | null;
+  rangeStatus?: string | null;
 }
 
 export interface ViralMaterialCatalogOptions {
@@ -267,6 +277,15 @@ function toViralMaterialItem(item: FormulaMaterialViewItem, logicalCode: string,
     wideExperience: item.wideExperience,
     sourceCodes: item.codes.map(code => code.logicalCode).sort(compareCode),
     actionEvidence: item.analysis?.actionEvidence ?? null,
+    bindingId: displaySource.bindingId,
+    sourceId: displaySource.sourceId,
+    sourceKind: displaySource.sourceKind,
+    sourceName: displaySource.sourceName,
+    sourcePath: displaySource.sourcePath,
+    sourceHealth: displaySource.health,
+    sourceAvailable: displaySource.available && !displaySource.excluded,
+    usableRangeOrigin: item.usableRangeOrigin,
+    rangeStatus: item.rangeStatus,
     missing,
   };
 }

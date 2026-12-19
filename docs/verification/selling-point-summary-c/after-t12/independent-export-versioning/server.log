@@ -1,0 +1,13 @@
+▲ Next.js 16.2.7
+- Local:         http://127.0.0.1:11081
+- Network:       http://127.0.0.1:11081
+✓ Ready in 0ms
+__CREATIVE_STUDIO_READY__ {"port":11081,"instanceId":"8e0c63b9-c5e8-480d-8bf8-2c87a960a3de"}
+[export-video] encoder=h264_nvenc
+[export-video] encoder=h264_nvenc
+[export-video] encoder=h264_nvenc
+▲ Next.js 16.2.7
+- Local:         http://127.0.0.1:11152
+- Network:       http://127.0.0.1:11152
+✓ Ready in 0ms
+__CREATIVE_STUDIO_READY__ {"port":11152,"instanceId":"50d88314-9750-4f81-bead-60d2c2e049ec"}

@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { BatchWorkspaceView } from '@/lib/live-mixcut/batch-workspace';
 import type { BatchReviewTarget } from '@/lib/live-mixcut/review-context';
 import type { BatchTimelinePreviewHandle } from '../BatchTimelinePreview';
@@ -186,7 +186,9 @@ export default function BatchUnifiedReviewWorkspace({
   const [gapFill, setGapFill] = useState<ShotGapFillSession | null>(null);
 
   // Arrangements cache: planId -> BatchOutputClipEditView
-  const [arrangements, setArrangements] = useState<Record<string, BatchOutputClipEditView>>({});
+  // 修改后的制作检查会改变提醒集合。只有在该版检查完成后读到的核对信息才可用于审核。
+  const [arrangements, setArrangements] = useState<Record<string,
+    BatchOutputClipEditView & { checkedCoverAttempt?: string | null }>>({});
   // Eye visibility map: planId -> boolean (default true)
   const [eyeMap, setEyeMap] = useState<Record<string, boolean>>({});
   // 统一预览只播放最上面的可见轨。定位后面的缺口时，让对应成片成为最上层。
@@ -213,14 +215,36 @@ export default function BatchUnifiedReviewWorkspace({
   const [undoStack, setUndoStack] = useState<EditHistoryEntry[]>([]);
   const [redoStack, setRedoStack] = useState<EditHistoryEntry[]>([]);
 
+  // 后台批量读取可能比正在编辑的条目晚返回，不能覆盖新修订或抢先显示尚未写入撤销栈的内容。
+  const loadSequence = useRef(new Map<string, number>());
+  const editingPlans = useRef(new Map<string, number>());
+  const [pendingEdits, setPendingEdits] = useState(0);
+  const queuedHistory = useRef<Array<'undo' | 'redo'>>([]);
+  const beginEdit = useCallback((planId: string) => {
+    loadSequence.current.set(planId, (loadSequence.current.get(planId) ?? 0) + 1);
+    const pending = editingPlans.current;
+    pending.set(planId, (pending.get(planId) ?? 0) + 1);
+    setPendingEdits(count => count + 1);
+    return () => {
+      const left = (pending.get(planId) ?? 1) - 1;
+      if (left) pending.set(planId, left);
+      else pending.delete(planId);
+      setPendingEdits(count => count - 1);
+    };
+  }, []);
+
   // Fetch arrangements for all films
   const loadAllArrangements = useCallback(async () => {
-    const plans = workspace.cards.map((c) => c.planId);
+    const cards = workspace.cards.filter(card => !editingPlans.current.has(card.planId));
+    const plans = cards.map(card => card.planId);
+    const sequences = new Map(plans.map(id => [id, (loadSequence.current.get(id) ?? 0) + 1]));
+    for (const [id, sequence] of sequences) loadSequence.current.set(id, sequence);
     if (plans.length === 0) return;
 
     try {
       const results = await Promise.all(
-        plans.map(async (planId) => {
+        cards.map(async (card) => {
+          const { planId } = card;
           const res = await fetch(
             `/api/live-mixcut/batches/${encodeURIComponent(batchId)}/outputs/${encodeURIComponent(
               planId
@@ -229,13 +253,16 @@ export default function BatchUnifiedReviewWorkspace({
           );
           if (!res.ok) return null;
           const data = (await res.json()) as BatchOutputClipEditView;
-          return { planId, data };
+          return { planId, data: { ...data,
+            checkedCoverAttempt: card.approvable && card.versionId === data.outputVersionId ? card.coverAttemptId : undefined,
+          } };
         })
       );
 
+      const fresh = results.filter(item => item && loadSequence.current.get(item.planId) === sequences.get(item.planId));
       setArrangements((curr) => {
         const next = { ...curr };
-        for (const item of results) {
+        for (const item of fresh) {
           if (item) next[item.planId] = item.data;
         }
         return next;
@@ -290,6 +317,7 @@ export default function BatchUnifiedReviewWorkspace({
   // Submit an edit to a film's arrangement via REST API;成功后记录撤销历史
   const handleMediaEdit = useCallback(
     async (planId: string, edit: Record<string, unknown>, undoBasis?: BatchOutputClipEditView): Promise<boolean> => {
+      const finish = beginEdit(planId);
       const beforeView = undoBasis ?? arrangements[planId] ?? null;
       try {
         const response = await fetch(
@@ -332,18 +360,22 @@ export default function BatchUnifiedReviewWorkspace({
         }
         return true;
       } catch (err) {
+        queuedHistory.current = [];
         if (edit.formulaMedia || edit.reverifyManualRange) throw err;
         alert(err instanceof Error ? err.message : '操作失败');
         return false;
+      } finally {
+        finish();
       }
     },
-    [arrangements, batchId, projectId, refreshFilmArrangement, advanceAfterGapFill, gapFill]
+    [arrangements, batchId, projectId, refreshFilmArrangement, advanceAfterGapFill, gapFill, beginEdit]
   );
 
   // Replay a restore snapshot to the backend (undo/redo shared path)
   const postRestoreSnapshot = useCallback(
     async (planId: string, snapshot: Record<string, unknown>): Promise<'ok' | 'conflict' | 'error'> => {
       const current = arrangements[planId];
+      const finish = beginEdit(planId);
       try {
         const response = await fetch(
           `/api/live-mixcut/batches/${encodeURIComponent(batchId)}/outputs/${encodeURIComponent(planId)}/clips?projectId=${encodeURIComponent(projectId)}`,
@@ -360,17 +392,21 @@ export default function BatchUnifiedReviewWorkspace({
         );
         const data = await response.json().catch(() => ({}));
         if (!response.ok) {
+          queuedHistory.current = [];
           if (data.code === 'conflict') return 'conflict';
           throw new Error(data.message || '撤销/重做失败');
         }
-        await refreshFilmArrangement(planId);
+        if (!await refreshFilmArrangement(planId)) throw new Error('未读到撤销或重做后的成片，请刷新后重试');
         return 'ok';
       } catch (err) {
+        queuedHistory.current = [];
         alert(err instanceof Error ? err.message : '操作失败');
         return 'error';
+      } finally {
+        finish();
       }
     },
-    [arrangements, batchId, projectId, refreshFilmArrangement]
+    [arrangements, batchId, projectId, refreshFilmArrangement, beginEdit]
   );
 
   const previewPoolAsset = useCallback((asset: BatchOutputPoolAssetView | null) => {
@@ -421,7 +457,8 @@ export default function BatchUnifiedReviewWorkspace({
         scriptTitle: card.scriptTitle || '未命名脚本',
         status: card.status,
         approved: card.approved,
-        approvable: card.approvable,
+        approvable: card.approvable && !!arrangement?.reviewContext
+          && arrangement.checkedCoverAttempt === card.coverAttemptId,
         reviewable: card.reviewable,
         formalOutdated: card.formalOutdated,
         coverAttemptId: card.coverAttemptId,
@@ -513,8 +550,11 @@ export default function BatchUnifiedReviewWorkspace({
     if (!reason) return;
     auditionNonceRef.current += 1;
     timelinePlaybackRef.current?.pause?.();
-    setMatchDraft(null);
-    setMatchNotice(`A/B 预演已停止：${reason}`);
+    const timer = window.setTimeout(() => {
+      setMatchDraft(null);
+      setMatchNotice(`A/B 预演已停止：${reason}`);
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [matchDraft, films, arrangements]);
 
   /** 取消 A/B 试听：停播、丢弃临时草稿，并可恢复打开前的播放头与选区（不产生编辑/历史）。 */
@@ -778,7 +818,12 @@ export default function BatchUnifiedReviewWorkspace({
   const submitDisplayedReviews = async (planIds: string[], decision: 'approved' | 'rework' | 'cancelled') => {
     const items: BatchReviewTarget[] = [];
     for (const planId of planIds) {
-      const context = films.find(film => film.planId === planId)?.arrangement?.reviewContext;
+      const film = films.find(item => item.planId === planId);
+      const context = film?.arrangement?.reviewContext;
+      if (decision === 'approved' && !film?.approvable) {
+        setReviewError('正在同步本次修改的检查结果，请核对最新提醒后再确认。');
+        return false;
+      }
       if (!context) {
         setReviewError('部分成片还没读完，请等待加载完成或刷新后再确认。');
         return false;
@@ -797,7 +842,7 @@ export default function BatchUnifiedReviewWorkspace({
   };
 
   const handleBatchReview = async (decision: 'approved' | 'rework' | 'cancelled') => {
-    if (reviewPendingRef.current || phaseEBusy !== null) return;
+    if (reviewPendingRef.current || phaseEBusy !== null || editingPlans.current.size) return;
     if (decision === 'approved' && !confirmSingleRedApproval(selectedPlanIds)) return;
     reviewPendingRef.current = true;
     setReviewPending(true);
@@ -811,7 +856,7 @@ export default function BatchUnifiedReviewWorkspace({
   };
 
   const handleToggleReview = async (planId: string, currentApproved: boolean) => {
-    if (reviewPendingRef.current || phaseEBusy !== null) return;
+    if (reviewPendingRef.current || phaseEBusy !== null || editingPlans.current.size) return;
     if (!currentApproved && !confirmSingleRedApproval([planId])) return;
     reviewPendingRef.current = true;
     setReviewPending(true);
@@ -918,8 +963,20 @@ export default function BatchUnifiedReviewWorkspace({
     }
   }, [redoStack, postRestoreSnapshot, matchDraft]);
 
-  // Global Keyboard Shortcuts (PRD T-06)：纯函数守卫输入框、封面编辑、原片监看、弹窗、分区手柄与配镜/A-B 预演。
+  // 真实保存和读取最新修订之间到达的快捷键，应在历史栈提交后再消费。
   useEffect(() => {
+    if (pendingEdits || !queuedHistory.current.length) return;
+    const timer = window.setTimeout(() => {
+      if (editingPlans.current.size) return;
+      const command = queuedHistory.current.shift();
+      if (command === 'undo') void handleUndo();
+      if (command === 'redo') void handleRedo();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [pendingEdits, handleUndo, handleRedo]);
+
+  // Global Keyboard Shortcuts (PRD T-06)：纯函数守卫输入框、封面编辑、原片监看、弹窗、分区手柄与配镜/A-B 预演。
+  useLayoutEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       const action = resolveReviewShortcut({
@@ -964,10 +1021,11 @@ export default function BatchUnifiedReviewWorkspace({
             setSelection(null);
           }
         }
-      } else if (action.type === 'undo') {
-        handleUndo();
-      } else if (action.type === 'redo') {
-        handleRedo();
+      } else if (action.type === 'undo' || action.type === 'redo') {
+        if (pendingEdits || editingPlans.current.size) {
+          if (!e.repeat) queuedHistory.current.push(action.type);
+        } else if (action.type === 'undo') void handleUndo();
+        else void handleRedo();
       } else if (action.type === 'seek-frames') {
         playhead.seek(Math.max(0, playhead.read() + action.deltaFrames / FPS));
       } else if (action.type === 'split-at-playhead') {
@@ -1013,7 +1071,7 @@ export default function BatchUnifiedReviewWorkspace({
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [coverEditorOpen, sourceSession, selection, selectedPlanId, films, playhead, handleMediaEdit, handleUndo, handleRedo,
-    inspectorTab, matchDraft, shortcutsDialogOpen]);
+    inspectorTab, matchDraft, shortcutsDialogOpen, pendingEdits]);
 
   const approvedCount = films.filter((f) => f.approved).length;
 
@@ -1110,7 +1168,7 @@ export default function BatchUnifiedReviewWorkspace({
             playhead={playhead}
             poolAssets={poolAssets}
             onToggleReview={handleToggleReview}
-            reviewBusy={reviewPending || phaseEBusy !== null}
+            reviewBusy={reviewPending || pendingEdits > 0 || phaseEBusy !== null}
             reviewError={reviewError}
             onRefreshPreview={async () => { if (previewFilm?.planId) await refreshFilmArrangement(previewFilm.planId); }}
             comparison={previewComparison}
@@ -1188,8 +1246,8 @@ export default function BatchUnifiedReviewWorkspace({
             onToggleSnap={() => setSnapEnabled((s) => !s)}
             onUndo={handleUndo}
             onRedo={handleRedo}
-            canUndo={undoStack.length > 0}
-            canRedo={redoStack.length > 0}
+            canUndo={!pendingEdits && undoStack.length > 0}
+            canRedo={!pendingEdits && redoStack.length > 0}
             poolAssets={poolAssets}
             onToggleEye={handleToggleEye}
             onTogglePlanSelect={(planId, checked) => onTogglePlan(planId, checked)}
@@ -1200,7 +1258,7 @@ export default function BatchUnifiedReviewWorkspace({
             onRowFilterChange={setRowFilter}
             onShowAll={handleShowAll}
             batchControlState={workspace.batch.controlState}
-            phaseEBusy={reviewPending ? 'review:pending' : phaseEBusy}
+            phaseEBusy={reviewPending || pendingEdits > 0 ? 'review:pending' : phaseEBusy}
             onReallocate={onReallocate}
             onRetryNarration={onRetryNarration}
             onRetryRender={onRetryRender}

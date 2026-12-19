@@ -1,0 +1,28 @@
+{
+  "projectId": "c9e2f10c-bfa8-4537-8f42-aee40ec857cc",
+  "batchId": "2eee7c3b-58c4-4007-9819-381c44526dea",
+  "calls": [
+    "point_filter",
+    "template_analysis",
+    "draft",
+    "draft",
+    "point_filter",
+    "draft",
+    "draft",
+    "draft",
+    "draft",
+    "draft",
+    "draft",
+    "draft"
+  ],
+  "runStates": {
+    "first": "completed",
+    "stopped": "cancelled",
+    "resumed": "completed",
+    "recovered": "completed",
+    "reasoning": "completed"
+  },
+  "callsTotal": 12,
+  "pageErrors": [],
+  "fixtureErrors": []
+}

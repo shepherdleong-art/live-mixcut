@@ -55,7 +55,7 @@ function ImportHarness(){
   const setModelLock=(source,value)=>setLocks(current=>({...current,[source]:value}));
   const choice={models,modelId:models.some(model=>model.id===modelId)?modelId:'',saving:false,error:'',
     choose:async id=>{setModelId(id);localStorage.setItem('ai-model',id);}};
-  return React.createElement(ImportPanel,{projectId:'p',batchId:'b',inputRevision:1,readOnly:false,onChanged:async()=>{},
+  return React.createElement(ImportPanel,{projectId:'p',batchId:'b',stepActive:true,inputRevision:1,readOnly:false,onChanged:async()=>{},
     aiModelId:modelId,onModelLock:setModelLock,aiControls:React.createElement(AiModelBar,{choice,locked})});
 }
 const IssuePanel=load(${issueId}).default;
@@ -74,7 +74,8 @@ const server=http.createServer(async(req,res)=>{
    profile={id:'v1',origin:'ai',provenance:{visualObservation:true},content:{description:'实际画面展示产品',category:'',actions:[],sellingPoints:[],speech:'unknown',evidence:[]}};
    run={id:'run',state:'completed',succeeded:1,total:1,skipped:0,errors:[]};
   }res.end(JSON.stringify(notes()));
- }else if(url.pathname.includes('/formula/material-view'))res.end(JSON.stringify({revision:1,collectionId:'collection',editable:true,items:[],codes:[]}));
+ }else if(url.pathname.includes('/formula/preparation'))res.end(JSON.stringify({editable:true,readiness:{materialCount:1,detailImageCount:0},run:null}));
+ else if(url.pathname.includes('/formula/material-view'))res.end(JSON.stringify({revision:1,collectionId:'collection',editable:true,items:[],codes:[]}));
  else if(url.pathname.includes('/formula/materials'))res.end(JSON.stringify({revision:1,bindings:[binding],codes:[]}));
  else if(url.pathname.endsWith('/selection')){
   if(req.method==='POST'){let raw='';for await(const chunk of req)raw+=chunk;requests.push(JSON.parse(raw));res.end(JSON.stringify({...selection,current:{...selection.current,result:null}}));}
